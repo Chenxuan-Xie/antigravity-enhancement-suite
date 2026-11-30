@@ -68,5 +68,10 @@
   "Preview is not available for this file type.": "此文件类型暂不支持原生预览。",
   "Inline PDF preview is not available in this environment.": "当前环境暂不支持原生内联 PDF 预览。",
   "Failed to read file content": "读取文件内容失败",
-  "File not found": "未找到该文件"
+  "File not found": "未找到该文件",
+  "Extra High": "极高",
+  "Low": "低",
+  "Medium": "中",
+  "High": "高",
+  "New": "新"
 }
