@@ -103,6 +103,10 @@ async function install(options){
   fs.writeFileSync(path.join(runtime,'antigravity-claude-skin','backup','node-bin.txt'),'\uFEFF'+process.execPath,'utf16le');
   if(options.app)process.env.AGY_APP_DIR=path.resolve(options.app);
   console.log('[Install] Installing selected plugins');installPlugins(runtime,configDir,settings.readSettings());
+  if(!test){
+    try{const synced=await require(path.join(runtime,'antigravity-claude-skin','tools','fetch-i18n.js')).syncDictionaries();console.log('[i18n] Dictionaries synced from upstream ('+synced.length+' files)');}
+    catch(error){console.log('[i18n] Dictionary sync skipped, using bundled dictionaries: '+error.message);}
+  }
   for(const builder of ['build-theme.js','build-i18n.js'])require(path.join(runtime,'antigravity-claude-skin','tools',builder));
   const core=require(path.join(runtime,'antigravity-claude-skin','tools','install-core.js'));
   const paths=require(path.join(runtime,'antigravity-claude-skin','tools','agy-paths.cjs'));

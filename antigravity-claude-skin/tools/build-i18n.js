@@ -76,10 +76,19 @@ module.exports = { buildRendererScript };
   }
 }
 
+// Later files win. The legacy v2.21.1 snapshot stays lowest so freshly synced
+// upstream dictionaries override it, and the suite overlay always wins.
+function dictPriority(file) {
+  if (file === 'v2.21.1.json') return 0;
+  if (file === 'v2.22.0_overlay.json') return 3;
+  return 1;
+}
+
 function loadDictionary() {
   const totalMap = {};
   if (fs.existsSync(dictsDir)) {
-    const files = fs.readdirSync(dictsDir).filter(f => f.endsWith('.json')).sort();
+    const files = fs.readdirSync(dictsDir).filter(f => f.endsWith('.json'))
+      .sort((a, b) => dictPriority(a) - dictPriority(b) || a.localeCompare(b));
     for (const file of files) {
       try {
         const data = JSON.parse(fs.readFileSync(path.join(dictsDir, file), 'utf8'));
