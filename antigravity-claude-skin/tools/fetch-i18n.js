@@ -5,7 +5,7 @@ const skinRoot = path.resolve(__dirname, '..');
 const i18nDir = path.join(skinRoot, 'i18n');
 const dictsDir = path.join(i18nDir, 'dicts');
 
-// Upstream project that maintains the Antigravity translation dictionaries.
+// 上游汉化词典项目，负责维护 Antigravity 的翻译词典。
 const upstream = { owner: 'Silas-02', repo: 'antigravity-desktop-cn', branch: 'main' };
 
 function authHeaders() {
@@ -21,9 +21,9 @@ async function fetchBuffer(url) {
   return Buffer.from(await res.arrayBuffer());
 }
 
-// Mirror every dictionary file the upstream project publishes, so new files
-// (for example release.json / marketplace_plugins.json in Antigravity 2.3x)
-// are picked up without editing a hardcoded list here.
+// 镜像上游发布的全部词典文件：上游新增或改名词典（例如 Antigravity 2.3x 的
+// release.json / marketplace_plugins.json）会被自动纳入，无需在此维护固定文件列表。
+// 只接受安全的纯文件名，并排除套件自有 overlay，避免被上游同名文件覆盖。
 async function syncDictionaries() {
   fs.mkdirSync(dictsDir, { recursive: true });
   const listingUrl = `https://api.github.com/repos/${upstream.owner}/${upstream.repo}/contents/dicts?ref=${upstream.branch}`;
@@ -42,7 +42,7 @@ async function syncDictionaries() {
   for (const item of files) {
     const url = `https://raw.githubusercontent.com/${upstream.owner}/${upstream.repo}/${upstream.branch}/dicts/${encodeURIComponent(item.name)}`;
     const content = await fetchBuffer(url);
-    JSON.parse(content.toString('utf8')); // refuse to write a corrupt dictionary
+    JSON.parse(content.toString('utf8')); // 校验失败则不写入，避免损坏的词典落地
     const dest = path.join(dictsDir, item.name);
     const temp = dest + '.tmp-' + process.pid;
     fs.writeFileSync(temp, content);
