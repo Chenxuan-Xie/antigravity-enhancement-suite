@@ -73,7 +73,7 @@ function installDesktopLauncher(resources, options = {}) {
     "foreach($item in $items){",
     "  if(!(Test-Path -LiteralPath $item.file)){continue}",
     "  $link=$shell.CreateShortcut($item.file);",
-    "  $owned=$link.Arguments.Contains($env:AGY_LAUNCH_SCRIPT);",
+    "  $owned=[bool]($link.Arguments -and $link.Arguments.Contains($env:AGY_LAUNCH_SCRIPT));",
     "  if(!$owned -and (Split-Path -Leaf $link.TargetPath) -ine 'Antigravity.exe'){continue}",
     "  $found++;",
     "  if(!$owned){Copy-Item -LiteralPath $item.file -Destination $item.bak -Force}",
@@ -109,7 +109,7 @@ function restoreDesktopLauncher() {
     "  @{file=(Join-Path ([Environment]::GetFolderPath('Programs')) 'Antigravity.lnk');bak=$env:AGY_STARTMENU_BACKUP},",
     "  @{file=(Join-Path (Join-Path ([Environment]::GetFolderPath('Programs')) 'Antigravity') 'Antigravity.lnk');bak=$env:AGY_STARTMENU_SUB_BACKUP}",
     ");",
-    "foreach($item in $items){if((Test-Path -LiteralPath $item.bak) -and (Test-Path -LiteralPath $item.file)){$link=$shell.CreateShortcut($item.file);if($link.Arguments.Contains($env:AGY_LAUNCH_SCRIPT)){Copy-Item -LiteralPath $item.bak -Destination $item.file -Force}}}"
+    "foreach($item in $items){if((Test-Path -LiteralPath $item.bak) -and (Test-Path -LiteralPath $item.file)){$link=$shell.CreateShortcut($item.file);if($link.Arguments -and $link.Arguments.Contains($env:AGY_LAUNCH_SCRIPT)){Copy-Item -LiteralPath $item.bak -Destination $item.file -Force}}}"
   ].join(' ')], {
     env: {
       ...process.env,

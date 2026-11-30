@@ -139,6 +139,20 @@ try{
   check(!fs.existsSync(path.join(app,'resources','app','index.js'))&&fs.existsSync(userData),'uninstall runs from installed runtime and preserves data');
   const restored=JSON.parse(fs.readFileSync(path.join(configDir,'config.json'),'utf8'));
   check(restored.unrelated.keep&&restored.plugins['third-party'].enabled&&!restored.plugins['api-model-switcher'],'uninstall restores only suite plugin entries');
+  const psProcessFiles=[
+    path.join(root,'antigravity-claude-skin','tools','register-guardian.ps1'),
+    path.join(root,'antigravity-claude-skin','tools','guardian-runtime.cjs'),
+    path.join(root,'antigravity-model-switcher','tools','reload-runtime.mjs'),
+    path.join(root,'suite','install.cjs')
+  ];
+  const unguardedCmdLine=psProcessFiles.flatMap(file=>fs.readFileSync(file,'utf8').split(/\r?\n/).filter(line=>line.includes('.CommandLine.Contains(')&&!/CommandLine\s+-and\b/.test(line)).map(line=>`${path.basename(file)}: ${line.trim()}`));
+  const launchSrc=fs.readFileSync(path.join(root,'suite','launch.cjs'),'utf8');
+  const unguardedLinkArgs=launchSrc.split(/\r?\n/).filter(line=>line.includes('$link.Arguments.Contains(')&&!/\$link\.Arguments\s+-and\b/.test(line));
+  check(unguardedCmdLine.length===0&&unguardedLinkArgs.length===0,'PowerShell process CommandLine and shortcut Arguments checks guard null values before calling .Contains()');
+  if(process.platform==='win32'){
+    const psOut=execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-Command',"$ErrorActionPreference='Stop'; @([pscustomobject]@{ProcessId=1;CommandLine=$null},[pscustomobject]@{ProcessId=2;CommandLine='node.exe C:\\x\\auto-heal-daemon.js'}) | Where-Object { $_.CommandLine -and $_.CommandLine.Contains('auto-heal-daemon.js') } | Select-Object -ExpandProperty ProcessId"],{windowsHide:true,encoding:'utf8'}).trim();
+    check(psOut==='2','PowerShell 5.1 safely skips null CommandLine entries under ErrorActionPreference Stop');
+  }
   if(fs.existsSync(path.join(os.homedir(),'.gemini','config','node_modules','sidecar_sdk','package.json'))){
     settings.writeSettings({accounts:false});
     const reservation=http.createServer();await new Promise(r=>reservation.listen(0,'127.0.0.1',r));const port=reservation.address().port;await new Promise(r=>reservation.close(r));

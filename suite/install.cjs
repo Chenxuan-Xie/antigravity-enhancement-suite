@@ -89,7 +89,7 @@ async function install(options){
     // Disable the previous recovery task before replacing its runtime. Stop only
     // guardians whose exact script paths belong to this app's existing hook.
     execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',path.join(source,'antigravity-claude-skin','tools','register-guardian.ps1'),'-Disable'],{windowsHide:true});
-    for(const dir of new Set([runtime,oldRuntime].filter(Boolean))){const guardian=path.join(dir,'antigravity-claude-skin','tools','auto-heal-daemon.js').replace(/'/g,"''");execFileSync('powershell.exe',['-NoProfile','-Command',`Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.CommandLine -and $_.CommandLine.Contains('${guardian}') } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }`],{windowsHide:true});}
+    for(const dir of new Set([runtime,oldRuntime].filter(Boolean))){const guardian=path.join(dir,'antigravity-claude-skin','tools','auto-heal-daemon.js').replace(/'/g,"''");execFileSync('powershell.exe',['-NoProfile','-Command',`Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.CommandLine -and $_.CommandLine.Contains('${guardian}') } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`],{windowsHide:true});}
     if(backend)process.kill(backend.pid);
   }
   if(source!==runtime){fs.mkdirSync(runtime,{recursive:true});console.log('[Install] Copying core files');copyRuntime(source,runtime);console.log('[Install] Preserving local data');migrateData(source,runtime);}
@@ -135,7 +135,7 @@ async function uninstall(options){
   if(options.test!=='true'){
     execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',path.join(runtime,'antigravity-claude-skin','tools','register-guardian.ps1'),'-Disable'],{windowsHide:true});
     const daemon=path.join(runtime,'antigravity-account-switcher','core','daemon.mjs').replace(/'/g,"''");
-    execFileSync('powershell.exe',['-NoProfile','-Command',`Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.CommandLine -and $_.CommandLine.Contains('${daemon}') } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }`],{windowsHide:true});
+    execFileSync('powershell.exe',['-NoProfile','-Command',`Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.CommandLine -and $_.CommandLine.Contains('${daemon}') } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`],{windowsHide:true});
   }
   const hook=path.join(manifest.resourcesDir,'app','index.js');
   if(fs.existsSync(hook)){
