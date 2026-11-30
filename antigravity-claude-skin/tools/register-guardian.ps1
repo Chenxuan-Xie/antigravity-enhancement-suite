@@ -11,7 +11,7 @@ if ($Disable) {
     }
     if (Get-ItemProperty -Path $regPath -Name $name -ErrorAction SilentlyContinue) { Remove-ItemProperty -Path $regPath -Name $name }
     $guardianScript = Join-Path $PSScriptRoot 'auto-heal-daemon.js'
-    Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.CommandLine.Contains($guardianScript) } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.CommandLine -and $_.CommandLine.Contains($guardianScript) } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
     exit 0
 }
 Set-ItemProperty -Path $regPath -Name $name -Value "wscript.exe //B //Nologo `"$vbsPath`""

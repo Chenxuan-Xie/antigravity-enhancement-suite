@@ -12,7 +12,7 @@ function guardianAlive(pid) {
     try {
         process.kill(pid, 0);
         const encoded = guardianScript.replace(/'/g, "''");
-        const check = `$p=Get-CimInstance Win32_Process -Filter 'ProcessId=${pid}'; if($p -and $p.Name -eq 'node.exe' -and $p.CommandLine.Contains('${encoded}')){'owned'}`;
+        const check = `$p=Get-CimInstance Win32_Process -Filter 'ProcessId=${pid}'; if($p -and $p.Name -eq 'node.exe' -and $p.CommandLine -and $p.CommandLine.Contains('${encoded}')){'owned'}`;
         return execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', check], { windowsHide: true, timeout: 5000, encoding: 'utf8' }).trim() === 'owned';
     } catch { return false; }
 }

@@ -13,7 +13,7 @@ try {
     if (health.service !== 'antigravity-account-switcher' || health.inproc || !Number.isInteger(health.pid)) {
         throw new Error('无法安全重启独立守护进程');
     }
-    const check = `$runtime = Get-CimInstance Win32_Process -Filter 'ProcessId = ${health.pid}'; if ($runtime -and $runtime.CommandLine.Contains('antigravity-account-switcher') -and $runtime.CommandLine.Contains('daemon.mjs')) { 'verified' }`;
+    const check = `$runtime = Get-CimInstance Win32_Process -Filter 'ProcessId = ${health.pid}'; if ($runtime -and $runtime.CommandLine -and $runtime.CommandLine.Contains('antigravity-account-switcher') -and $runtime.CommandLine.Contains('daemon.mjs')) { 'verified' }`;
     const verified = execFileSync('powershell.exe', ['-NoProfile', '-Command', check], { encoding: 'utf8', windowsHide: true }).trim();
     if (verified !== 'verified') throw new Error('守护进程身份校验失败');
     process.kill(health.pid);

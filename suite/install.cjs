@@ -83,13 +83,13 @@ async function install(options){
     const allowed=[runtime,oldRuntime,options.legacy?path.resolve(options.legacy):source].filter(Boolean);
     if(backend){
       const scripts=allowed.map(dir=>path.join(dir,'antigravity-account-switcher','core','daemon.mjs').replace(/'/g,"''"));
-      const verified=execFileSync('powershell.exe',['-NoProfile','-Command',`$p=Get-CimInstance Win32_Process -Filter 'ProcessId=${Number(backend.pid)}'; if($p -and $p.Name -eq 'node.exe' -and (@(${scripts.map(s=>"'"+s+"'").join(',')}) | Where-Object { $p.CommandLine.Contains($_) })) { 'owned' }`],{windowsHide:true,encoding:'utf8'}).trim();
+      const verified=execFileSync('powershell.exe',['-NoProfile','-Command',`$p=Get-CimInstance Win32_Process -Filter 'ProcessId=${Number(backend.pid)}'; if($p -and $p.Name -eq 'node.exe' -and $p.CommandLine -and (@(${scripts.map(s=>"'"+s+"'").join(',')}) | Where-Object { $p.CommandLine.Contains($_) })) { 'owned' }`],{windowsHide:true,encoding:'utf8'}).trim();
       if(verified!=='owned')throw Error('端口对应其他安装的后端；未停止该进程');
     }
     // Disable the previous recovery task before replacing its runtime. Stop only
     // guardians whose exact script paths belong to this app's existing hook.
     execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',path.join(source,'antigravity-claude-skin','tools','register-guardian.ps1'),'-Disable'],{windowsHide:true});
-    for(const dir of new Set([runtime,oldRuntime].filter(Boolean))){const guardian=path.join(dir,'antigravity-claude-skin','tools','auto-heal-daemon.js').replace(/'/g,"''");execFileSync('powershell.exe',['-NoProfile','-Command',`Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.CommandLine.Contains('${guardian}') } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }`],{windowsHide:true});}
+    for(const dir of new Set([runtime,oldRuntime].filter(Boolean))){const guardian=path.join(dir,'antigravity-claude-skin','tools','auto-heal-daemon.js').replace(/'/g,"''");execFileSync('powershell.exe',['-NoProfile','-Command',`Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.CommandLine -and $_.CommandLine.Contains('${guardian}') } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }`],{windowsHide:true});}
     if(backend)process.kill(backend.pid);
   }
   if(source!==runtime){fs.mkdirSync(runtime,{recursive:true});console.log('[Install] Copying core files');copyRuntime(source,runtime);console.log('[Install] Preserving local data');migrateData(source,runtime);}
@@ -135,7 +135,7 @@ async function uninstall(options){
   if(options.test!=='true'){
     execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',path.join(runtime,'antigravity-claude-skin','tools','register-guardian.ps1'),'-Disable'],{windowsHide:true});
     const daemon=path.join(runtime,'antigravity-account-switcher','core','daemon.mjs').replace(/'/g,"''");
-    execFileSync('powershell.exe',['-NoProfile','-Command',`Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.CommandLine.Contains('${daemon}') } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }`],{windowsHide:true});
+    execFileSync('powershell.exe',['-NoProfile','-Command',`Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.CommandLine -and $_.CommandLine.Contains('${daemon}') } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }`],{windowsHide:true});
   }
   const hook=path.join(manifest.resourcesDir,'app','index.js');
   if(fs.existsSync(hook)){
