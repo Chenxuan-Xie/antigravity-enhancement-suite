@@ -76,8 +76,8 @@ module.exports = { buildRendererScript };
   }
 }
 
-// Later files win. The legacy v2.21.1 snapshot stays lowest so freshly synced
-// upstream dictionaries override it, and the suite overlay always wins.
+// 后加载的文件优先：旧版 v2.21.1 快照优先级最低，让新同步的上游词典覆盖它；
+// 套件自有 overlay 始终最高。
 function dictPriority(file) {
   if (file === 'v2.21.1.json') return 0;
   if (file === 'v2.22.0_overlay.json') return 3;

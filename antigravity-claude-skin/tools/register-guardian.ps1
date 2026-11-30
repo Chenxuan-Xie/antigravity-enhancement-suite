@@ -9,8 +9,8 @@ function Test-IsAdmin {
     try { return ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) } catch { return $false }
 }
 
-# Task Scheduler denies task changes to a UAC-filtered administrator token on
-# some systems (0x80070005). Retry the same request elevated through UAC.
+# 部分系统上任务计划程序会拒绝 UAC 过滤后的管理员令牌（0x80070005），
+# 此时通过 UAC 以管理员身份重新执行同一请求。
 function Invoke-ElevatedSelf {
     $argList = @('-NoProfile','-ExecutionPolicy','Bypass','-File','"' + $PSCommandPath + '"')
     if ($Disable) { $argList += '-Disable' }

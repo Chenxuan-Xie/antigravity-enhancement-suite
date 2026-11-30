@@ -122,8 +122,8 @@ export async function handleSuiteApi(req,res,pathname) {
       // A newly launched guardian reads this flag immediately. Persist first,
       // then roll back on failure instead of starting it against an old flag.
       settings.writeSettings({guardian:patch.guardian});
-      // Enabling the guardian can raise a UAC prompt on systems where the
-      // default task folder denies task creation to a filtered admin token.
+      // 在任务文件夹拒绝 UAC 过滤令牌创建任务的系统上，开启自愈守护会触发
+      // UAC 提权确认，因此这里放宽等待时间。
       try{await run('powershell.exe',['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',script,
         ...(patch.guardian?[]:['-Disable'])],{windowsHide:true,timeout:180000});}
       catch(error){settings.writeSettings({guardian:previous.guardian});throw error;}
