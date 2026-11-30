@@ -3770,6 +3770,11 @@ function buildRendererScript(dictJson, entriesJson) {
                     newVal = valNorm.replace(/^This will permanently delete (.+?) including (\\d+) active conversations? and (\\d+) archived conversations?(?:\\. This action cannot be undone\\.)?$/i, (match, name, active, archived) => {
                         return "这将永久删除 " + name + "，包含 " + active + " 个活跃会话及 " + archived + " 个已归档会话，此操作无法撤销";
                     });
+                } else if (/^Use ([A-Za-z0-9][\\w'’.-]{1,24})$/.test(valNorm)) {
+                    // Voice picker CTA, e.g. "Use Fola": keep the voice name verbatim.
+                    const label = node && (node.nodeType === Node.TEXT_NODE ? node.parentElement : node);
+                    const button = label && label.closest && label.closest('button,[role="button"]');
+                    if (button) newVal = '使用 ' + valNorm.match(/^Use (.+)$/i)[1];
                 } else {
                     if (valNorm.length > 20) {
                         for (const [key, translated] of longEntries) {
