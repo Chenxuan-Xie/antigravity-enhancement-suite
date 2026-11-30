@@ -2,12 +2,18 @@ import settings from './settings.cjs';
 import promptsStore from './prompts.cjs';
 import pinboardStore from './pinboard.cjs';
 import filePreview from './file-preview.cjs';
+import {
+  getReverseProxyStatus,
+  saveReverseProxyConfig,
+  rotateReverseProxyApiKey,
+  syncReverseProxyState,
+} from './reverse-proxy.mjs';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import path from 'node:path';
 const run = promisify(execFile);
 export async function handleSuiteApi(req,res,pathname) {
-  if (pathname !== '/api/suite/settings' && pathname !== '/api/suite/prompts' && pathname !== '/api/suite/pinboard' && pathname !== '/api/suite/file-preview') return false;
+  if (pathname !== '/api/suite/settings' && pathname !== '/api/suite/prompts' && pathname !== '/api/suite/pinboard' && pathname !== '/api/suite/file-preview' && pathname !== '/api/suite/reverse-proxy') return false;
   const origin = req.headers?.origin || '';
   if (origin && !/^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/.test(origin)) {
     res.writeHead(403);res.end();return true;
@@ -51,6 +57,45 @@ export async function handleSuiteApi(req,res,pathname) {
       if(body.action==='clear')return send(200,{ok:true,pins:pinboardStore.clearPins()}),true;
       throw Error('Unknown pinboard action');
     }
+    if(pathname==='/api/suite/reverse-proxy'){
+      const currentSettings=settings.readSettings();
+      if(req.method==='GET'){send(200,{ok:true,proxy:getReverseProxyStatus(currentSettings.reverseProxy)});return true;}
+      if(req.method!=='POST'){send(405,{ok:false,error:'Method not allowed'});return true;}
+      const chunks=[];let size=0;
+      for await(const chunk of req){size+=chunk.length;if(size>65536)throw Error('Reverse proxy body too large');chunks.push(chunk);}
+      const body=JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      if(!body||typeof body!=='object'||Array.isArray(body))throw Error('Invalid request body');
+      let nextEnabled=currentSettings.reverseProxy;
+      if(body.action==='rotateKey'){
+        rotateReverseProxyApiKey();
+        send(200,{ok:true,proxy:getReverseProxyStatus(nextEnabled),settings:currentSettings});
+        return true;
+      }
+      if(body.port!==undefined||body.strategy!==undefined||body.poolEmails!==undefined||body.apiKey!==undefined){
+        const cfgPatch={};
+        if(body.port!==undefined)cfgPatch.port=Number(body.port);
+        if(body.strategy!==undefined)cfgPatch.strategy=body.strategy;
+        if(body.poolEmails!==undefined)cfgPatch.poolEmails=body.poolEmails;
+        if(body.apiKey!==undefined)cfgPatch.apiKey=body.apiKey;
+        saveReverseProxyConfig(cfgPatch);
+      }
+      if(typeof body.enabled==='boolean'){
+        nextEnabled=body.enabled;
+        settings.writeSettings({reverseProxy:nextEnabled});
+      }
+      if(!process.env.AGY_SUITE_TEST||body.startServer===true||body.enabled===false){
+        try{
+          const status=await syncReverseProxyState(nextEnabled);
+          send(200,{ok:true,proxy:status,settings:settings.readSettings()});
+          return true;
+        }catch(error){
+          if(typeof body.enabled==='boolean')settings.writeSettings({reverseProxy:currentSettings.reverseProxy});
+          throw error;
+        }
+      }
+      send(200,{ok:true,proxy:getReverseProxyStatus(nextEnabled),settings:settings.readSettings()});
+      return true;
+    }
     if(pathname==='/api/suite/prompts'){
       if(req.method==='GET'){send(200,{ok:true,prompts:promptsStore.listPrompts()});return true;}
       if(req.method!=='POST'){send(405,{ok:false,error:'Method not allowed'});return true;}
@@ -80,6 +125,10 @@ export async function handleSuiteApi(req,res,pathname) {
       try{await run('powershell.exe',['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',script,
         ...(patch.guardian?[]:['-Disable'])],{windowsHide:true,timeout:20000});}
       catch(error){settings.writeSettings({guardian:previous.guardian});throw error;}
+    }
+    if(patch.reverseProxy!==undefined && !process.env.AGY_SUITE_TEST) {
+      try{await syncReverseProxyState(patch.reverseProxy);}
+      catch(error){settings.writeSettings({reverseProxy:previous.reverseProxy});throw error;}
     }
     send(200,{ok:true,settings:settings.writeSettings(patch)});
   }catch(error){send(400,{ok:false,error:error.message});}

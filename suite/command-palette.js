@@ -222,6 +222,20 @@
       run: () => window.__agySuite?.save({ tokenSpeed: s.tokenSpeed === false })
     });
 
+    list.push({
+      id: 'reverse-proxy-open',
+      group: appearanceGroup,
+      title: s.reverseProxy
+        ? text('🌐 管理本地 API 反代网关（运行中 · 存在封号风险）', '🌐 Manage Local API Reverse Proxy (Running · Risk Warning)')
+        : text('🌐 配置本地 API 反代网关（默认关闭 · 按需选池）', '🌐 Configure Local API Reverse Proxy (Default Off)'),
+      badge: s.reverseProxy ? text('已开启', 'On') : text('默认关闭', 'Off'),
+      keywords: 'reverse proxy api gateway pool openai anthropic 反代 代理 账号池 网关',
+      run: () => {
+        window.__agySuite?.openCenter?.();
+        setTimeout(() => document.getElementById('agy-suite-proxy-section')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 80);
+      }
+    });
+
     // 3. Prompt Vault & Cross-Session Pinboard
     if (window.__agyPromptVault) {
       const pvGroup = text('提示词与跨会话暂存', 'PROMPTS & PINBOARD');

@@ -1,6 +1,7 @@
 import {
   getAccountsWithActiveSync,
   switchToAccount,
+  getSwitchStatus,
   startOAuthAddAccountFlow,
   getOAuthFlowStatus,
   completeOAuthManually,
@@ -95,6 +96,12 @@ export async function handleAccountApiRequest(req, res, pathname) {
       }
       const data = getAccountsWithActiveSync();
       sendJson(res, 200, { ok: true, ...data });
+      return true;
+    }
+
+    // GET /api/switch/status
+    if (pathname === "/api/switch/status" && req.method === "GET") {
+      sendJson(res, 200, { ok: true, status: getSwitchStatus() });
       return true;
     }
 

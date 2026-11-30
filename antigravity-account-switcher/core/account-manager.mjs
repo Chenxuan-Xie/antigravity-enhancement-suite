@@ -8,11 +8,32 @@ import path from "node:path";
 import tls from "node:tls";
 import { fileURLToPath } from "node:url";
 
+import { readSwitchStatus, writeSwitchStatus } from "./hot-switch-worker.mjs";
+
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.join(__dirname, "..", "data");
 const ACCOUNTS_FILE = path.join(DATA_DIR, "accounts.json");
 const WIN_CRED_PS1 = path.join(__dirname, "win-cred.ps1");
 const HOT_SWITCH_WORKER = path.join(__dirname, "hot-switch-worker.mjs");
+let activeSwitchLockUntil = 0;
+
+export function getSwitchStatus() {
+  return readSwitchStatus();
+}
+
+export function classifyRefreshError(rawMessage = "") {
+  const msg = String(rawMessage || "");
+  if (/invalid_grant|token has been expired or revoked/i.test(msg)) {
+    return "授权已失效或已被撤销 (invalid_grant)，请点击「重新授权 / 添加账号」刷新凭据。";
+  }
+  if (/unauthorized_client|invalid_client/i.test(msg)) {
+    return "OAuth 客户端不匹配，请重新通过浏览器授权该账号。";
+  }
+  if (/403|permission_denied|valid license/i.test(msg)) {
+    return "该账号权限受限或缺少 Antigravity 许可，请检查账号状态。";
+  }
+  return msg || "Token 刷新失败";
+}
 
 function readCredentialUserScope() {
   try {
@@ -437,7 +458,9 @@ export function loadAccountsStore() {
 export function saveAccountsStore(store) {
   ensureDataDir();
   store.updatedAt = new Date().toISOString();
-  fs.writeFileSync(ACCOUNTS_FILE, JSON.stringify(store, null, 2), "utf8");
+  const temp = `${ACCOUNTS_FILE}.tmp-${process.pid}-${Date.now()}`;
+  fs.writeFileSync(temp, JSON.stringify(store, null, 2), "utf8");
+  fs.renameSync(temp, ACCOUNTS_FILE);
 }
 
 /**
@@ -512,6 +535,8 @@ export function getAccountsWithActiveSync() {
       addedAt: acc.addedAt,
       lastActiveAt: acc.lastActiveAt,
       planTier: acc.planTier || "",
+      cloudCodeProject: acc.cloudCodeProject || "",
+      authError: acc.authError || "",
       quotaSummary: acc.quotaSummary || null,
     };
   });
@@ -952,9 +977,9 @@ export function mergeQuotaGroups(summaryGroups = [], geminiGroup = null) {
 
 /**
  * Resolve CloudCode companion project & subscription tier via loadCodeAssist.
- * Accounts without a pre-bound default project require `project` in quota RPC bodies.
+ * Accounts without a pre-bound default project require `project` in quota & generation RPC bodies.
  */
-async function resolveCloudCodeContext(account) {
+export async function resolveCloudCodeContext(account) {
   if (!account?.access_token) return { project: "", planTier: "" };
   const ua = getAntigravityClientUserAgent();
   for (const base of CLOUDCODE_BASES) {
@@ -1373,113 +1398,183 @@ export async function completeOAuthManually(codeOrUrl, customLabel = "") {
 }
 
 /**
- * Prepare & trigger 1-click zero-logout hot switch to the target account
+ * Ensure an account record has a fresh access_token (refreshes when expiring within `minTtlMs`).
+ * Persists refreshed credentials atomically and records structured `authError` on revocation.
  */
-export async function switchToAccount(emailOrId) {
-  // First sync current credential so we never lose the currently logged-in account!
-  getAccountsWithActiveSync();
-
+export async function ensureFreshAccountToken(emailOrId, minTtlMs = 5 * 60_000) {
   const store = loadAccountsStore();
   const target = store.accounts.find(
     (a) =>
       a.id === emailOrId ||
       (a.email && a.email.toLowerCase() === String(emailOrId).toLowerCase())
   );
+  if (!target) throw new Error(`未找到目标账号: ${emailOrId}`);
+  if (!target.refresh_token) throw new Error(`账号 ${target.email} 缺少 refresh_token，请重新授权添加`);
 
-  if (!target) {
-    throw new Error(`未找到目标账号: ${emailOrId}`);
-  }
-  if (!target.refresh_token) {
-    throw new Error(`账号 ${target.email} 缺少 refresh_token，请重新授权添加`);
-  }
-
-  // Check if access_token needs refresh (if expiring within 15 minutes or missing)
   let expiryMs = 0;
   try {
     if (target.expiry) expiryMs = new Date(target.expiry).getTime();
   } catch {}
 
-  if (!target.access_token || expiryMs < Date.now() + 15 * 60_000) {
-    const refreshed = await refreshGoogleToken(target.refresh_token, target);
-    target.access_token = refreshed.access_token;
-    target.expiry = refreshed.expiry;
-    if (refreshed.id_token) {
-      target.id_token = refreshed.id_token;
+  if (!target.access_token || expiryMs < Date.now() + minTtlMs) {
+    try {
+      const refreshed = await refreshGoogleToken(target.refresh_token, target);
+      target.access_token = refreshed.access_token;
+      target.expiry = refreshed.expiry;
+      if (refreshed.id_token) target.id_token = refreshed.id_token;
+      target.authError = "";
+      saveAccountsStore(store);
+    } catch (err) {
+      const friendly = classifyRefreshError(err.message);
+      target.authError = friendly;
+      saveAccountsStore(store);
+      throw new Error(friendly);
     }
   }
+  return target;
+}
 
-  const license = await checkAccountLicense(target);
-  if (!license.ok) {
-    throw new Error(`账号 ${target.email} 没有 Antigravity 使用许可，已保持当前账号不变。${license.message ? `（${license.message}）` : ""}`);
+/**
+ * Prepare & trigger 1-click zero-logout hot switch v2 to the target account
+ * (single-flight lock, readback verification, file-fallback sync, and language_server respawn tracking).
+ */
+export async function switchToAccount(emailOrId) {
+  const now = Date.now();
+  const prevStatus = readSwitchStatus();
+  if (
+    now < activeSwitchLockUntil ||
+    (prevStatus.inProgress && Date.now() - Date.parse(prevStatus.updatedAt || 0) < 12000)
+  ) {
+    throw new Error("正在执行账号切换，请稍候约 2 秒完成后再试");
   }
+  activeSwitchLockUntil = now + 4000;
 
-  target.lastActiveAt = new Date().toISOString();
-  saveAccountsStore(store);
-
-  const targetScope = readCredentialUserScope() ? credentialScopeForAccount(target) : "";
-
-  // Build CredentialBlob JSON compatible with both Antigravity 2.22+ (`gemini:antigravity`)
-  // and 2.28+ (`antigravity-<credential-user-scope>` + id_token_email).
-  const keyringExpiry = target.expiry || new Date(Date.now() + 3600_000).toISOString();
-  const keyringPayload = {
-    token: {
-      access_token: target.access_token,
-      token_type: "Bearer",
-      refresh_token: target.refresh_token,
-      expiry: keyringExpiry,
-      expires_in: Math.max(0, Math.floor((new Date(keyringExpiry).getTime() - Date.now()) / 1000)) || 3600,
-    },
-    auth_method: target.auth_method || "consumer",
-    id_token_email: target.email,
-  };
-  if (target.id_token) {
-    keyringPayload.id_token = target.id_token;
-  }
-
-  const payloadBase64 = Buffer.from(
-    JSON.stringify(keyringPayload),
-    "utf8"
-  ).toString("base64");
-
-  // Spawn hot-switch-worker via WMI Win32_Process.Create so it is 100% outside language_server's Job Object!
-  const scopeArg = targetScope ? ` --scope "${targetScope}"` : "";
-  const cmdLine = `"${process.execPath}" "${HOT_SWITCH_WORKER}" --email "${target.email}" --payload-b64 "${payloadBase64}"${scopeArg}`;
-  let launchedViaWmi = false;
   try {
-    const psCmd = `Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = '${cmdLine.replace(/'/g, "''")}' } | Out-Null`;
-    execFileSync(
-      "powershell.exe",
-      ["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", psCmd],
-      { windowsHide: true, stdio: "ignore", timeout: 5000 }
-    );
-    launchedViaWmi = true;
-  } catch {}
+    // First sync current credential so we never lose the currently logged-in account!
+    getAccountsWithActiveSync();
 
-  if (!launchedViaWmi) {
-    const child = spawn(
-      process.execPath,
-      [
-        HOT_SWITCH_WORKER,
-        "--email",
-        target.email,
-        "--payload-b64",
-        payloadBase64,
-        ...(targetScope ? ["--scope", targetScope] : []),
-      ],
-      {
-        detached: true,
-        stdio: "ignore",
-        windowsHide: true,
+    const store = loadAccountsStore();
+    const target = store.accounts.find(
+      (a) =>
+        a.id === emailOrId ||
+        (a.email && a.email.toLowerCase() === String(emailOrId).toLowerCase())
+    );
+
+    if (!target) {
+      throw new Error(`未找到目标账号: ${emailOrId}`);
+    }
+    if (!target.refresh_token) {
+      throw new Error(`账号 ${target.email} 缺少 refresh_token，请重新授权添加`);
+    }
+
+    // Check if access_token needs refresh (if expiring within 15 minutes or missing)
+    let expiryMs = 0;
+    try {
+      if (target.expiry) expiryMs = new Date(target.expiry).getTime();
+    } catch {}
+
+    if (!target.access_token || expiryMs < Date.now() + 15 * 60_000) {
+      try {
+        const refreshed = await refreshGoogleToken(target.refresh_token, target);
+        target.access_token = refreshed.access_token;
+        target.expiry = refreshed.expiry;
+        if (refreshed.id_token) {
+          target.id_token = refreshed.id_token;
+        }
+        target.authError = "";
+      } catch (err) {
+        const friendly = classifyRefreshError(err.message);
+        target.authError = friendly;
+        saveAccountsStore(store);
+        throw new Error(`切换失败（${target.email}）：${friendly}`);
       }
-    );
-    child.unref();
-  }
+    }
 
-  return {
-    ok: true,
-    switchedTo: target.email,
-    name: target.name,
-    label: target.label,
-    message: `正在无缝切换至 ${target.email}，窗口将在约 2 秒内自动刷新生效…`,
-  };
+    const ctx = await resolveCloudCodeContext(target);
+    if (ctx.project) target.cloudCodeProject = ctx.project;
+    if (ctx.planTier) target.planTier = ctx.planTier;
+
+    const license = await checkAccountLicense(target);
+    if (!license.ok) {
+      target.authError = license.message || "缺少 Antigravity 使用许可";
+      saveAccountsStore(store);
+      throw new Error(`账号 ${target.email} 没有 Antigravity 使用许可，已保持当前账号不变。${license.message ? `（${license.message}）` : ""}`);
+    }
+
+    target.authError = "";
+    target.lastActiveAt = new Date().toISOString();
+    saveAccountsStore(store);
+
+    const targetScope = readCredentialUserScope() ? credentialScopeForAccount(target) : "";
+
+    // Build CredentialBlob JSON compatible with both Antigravity 2.22+ (`gemini:antigravity`)
+    // and 2.28+ (`antigravity-<credential-user-scope>` + id_token_email).
+    const keyringExpiry = target.expiry || new Date(Date.now() + 3600_000).toISOString();
+    const keyringPayload = {
+      token: {
+        access_token: target.access_token,
+        token_type: "Bearer",
+        refresh_token: target.refresh_token,
+        expiry: keyringExpiry,
+        expires_in: Math.max(0, Math.floor((new Date(keyringExpiry).getTime() - Date.now()) / 1000)) || 3600,
+      },
+      auth_method: target.auth_method || "consumer",
+      id_token_email: target.email,
+    };
+    if (target.id_token) {
+      keyringPayload.id_token = target.id_token;
+    }
+
+    const payloadBase64 = Buffer.from(
+      JSON.stringify(keyringPayload),
+      "utf8"
+    ).toString("base64");
+
+    writeSwitchStatus({ inProgress: true, targetEmail: target.email, stage: "launching", verified: false, respawned: false });
+
+    // Spawn hot-switch-worker via WMI Win32_Process.Create so it is 100% outside language_server's Job Object!
+    const scopeArg = targetScope ? ` --scope "${targetScope}"` : "";
+    const cmdLine = `"${process.execPath}" "${HOT_SWITCH_WORKER}" --email "${target.email}" --payload-b64 "${payloadBase64}"${scopeArg}`;
+    let launchedViaWmi = false;
+    try {
+      const psCmd = `Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = '${cmdLine.replace(/'/g, "''")}' } | Out-Null`;
+      execFileSync(
+        "powershell.exe",
+        ["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", psCmd],
+        { windowsHide: true, stdio: "ignore", timeout: 5000 }
+      );
+      launchedViaWmi = true;
+    } catch {}
+
+    if (!launchedViaWmi) {
+      const child = spawn(
+        process.execPath,
+        [
+          HOT_SWITCH_WORKER,
+          "--email",
+          target.email,
+          "--payload-b64",
+          payloadBase64,
+          ...(targetScope ? ["--scope", targetScope] : []),
+        ],
+        {
+          detached: true,
+          stdio: "ignore",
+          windowsHide: true,
+        }
+      );
+      child.unref();
+    }
+
+    return {
+      ok: true,
+      switchedTo: target.email,
+      name: target.name,
+      label: target.label,
+      message: `正在无缝热切换至 ${target.email}（凭据双写校验 + 语言服务原地重启，约 2 秒生效）…`,
+    };
+  } catch (err) {
+    activeSwitchLockUntil = 0;
+    throw err;
+  }
 }

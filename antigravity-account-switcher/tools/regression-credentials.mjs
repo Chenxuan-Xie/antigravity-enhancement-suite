@@ -17,7 +17,14 @@ const {
   inferQuotaWindow,
   buildGeminiQuotaGroup,
   mergeQuotaGroups,
+  classifyRefreshError,
 } = await import('../core/account-manager.mjs');
+const {
+  writeFileCredentials,
+  verifyPayloadMatch,
+  writeSwitchStatus,
+  readSwitchStatus,
+} = await import('../core/hot-switch-worker.mjs');
 
 const scope = 'u1234567890abcdef';
 fs.writeFileSync(path.join(appData, 'Antigravity', 'credential-user-scope'), scope, 'utf8');
@@ -113,5 +120,38 @@ assert.equal(summaryWithDualGemini[0].buckets[1].bucketId, 'gemini-5h');
 assert.equal(summaryWithDualGemini[0].buckets[1].remainingPercent, 80);
 assert.equal(summaryWithDualGemini[1].buckets[0].bucketId, '3p-weekly');
 
+// Hot-switch v2 (Antigravity-Manager inspired) reliability checks
+const fakeHome = path.join(root, 'Home');
+fs.mkdirSync(path.join(fakeHome, '.gemini', 'antigravity-cli'), { recursive: true });
+const samplePayloadObj = {
+  token: {
+    access_token: 'ya29.fixture-access',
+    token_type: 'Bearer',
+    refresh_token: '1//fixture-refresh-token',
+    expiry: '2026-11-30T14:00:00.000Z',
+  },
+  auth_method: 'consumer',
+  id_token_email: 'hot-switch@example.test',
+  id_token: 'header.payload.sig',
+};
+const written1 = writeFileCredentials(JSON.stringify(samplePayloadObj), fakeHome);
+assert.equal(written1.length, 2);
+assert(fs.existsSync(path.join(fakeHome, '.gemini', 'jetski-standalone-oauth-token')));
+assert(fs.existsSync(path.join(fakeHome, '.gemini', 'antigravity-cli', 'antigravity-oauth-token')));
+assert(!fs.existsSync(path.join(fakeHome, '.gemini', 'oauth_creds.json')));
+// When oauth_creds.json already exists, it should also be kept in sync
+fs.writeFileSync(path.join(fakeHome, '.gemini', 'oauth_creds.json'), '{}', 'utf8');
+const written2 = writeFileCredentials(JSON.stringify(samplePayloadObj), fakeHome);
+assert.equal(written2.length, 3);
+assert.equal(JSON.parse(fs.readFileSync(path.join(fakeHome, '.gemini', 'oauth_creds.json'), 'utf8')).refresh_token, '1//fixture-refresh-token');
+assert.equal(verifyPayloadMatch(samplePayloadObj, samplePayloadObj), true);
+assert.equal(verifyPayloadMatch({ token: { refresh_token: '1//stale' }, id_token_email: 'old@example.test' }, samplePayloadObj), false);
+const statusPath = path.join(root, 'switch-status.json');
+writeSwitchStatus({ inProgress: false, targetEmail: 'hot-switch@example.test', stage: 'completed', verified: true, respawned: true }, statusPath);
+assert.equal(readSwitchStatus(statusPath).verified, true);
+assert.equal(readSwitchStatus(statusPath).respawned, true);
+assert.match(classifyRefreshError('HTTP 400: {"error":"invalid_grant"}'), /invalid_grant/);
+assert.match(classifyRefreshError('HTTP 401: unauthorized_client'), /OAuth/);
+
 fs.rmSync(root, { recursive: true, force: true });
-console.log('13 credential & Gemini weekly/5h quota checks passed.');
+console.log('22 credential, hot-switch v2 & Gemini weekly/5h quota checks passed.');

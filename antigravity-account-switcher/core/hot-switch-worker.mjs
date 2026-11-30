@@ -4,10 +4,13 @@ import path from "node:path";
 import os from "node:os";
 import { fileURLToPath } from "node:url";
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 const WIN_CRED_PS1 = path.join(__dirname, "win-cred.ps1");
 const DAEMON_JS = path.join(__dirname, "daemon.mjs");
-const LOG_FILE = path.join(__dirname, "..", "data", "switch.log");
+const DATA_DIR = path.join(__dirname, "..", "data");
+const LOG_FILE = path.join(DATA_DIR, "switch.log");
+export const SWITCH_STATUS_FILE = path.join(DATA_DIR, "switch-status.json");
 
 function log(msg) {
   try {
@@ -20,11 +23,37 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+function atomicWriteText(filePath, content) {
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  const tempPath = `${filePath}.tmp-${process.pid}-${Date.now()}`;
+  fs.writeFileSync(tempPath, content, "utf8");
+  fs.renameSync(tempPath, filePath);
+}
+
+export function writeSwitchStatus(status, statusFile = SWITCH_STATUS_FILE) {
+  try {
+    atomicWriteText(
+      statusFile,
+      JSON.stringify({ ...status, updatedAt: new Date().toISOString() }, null, 2)
+    );
+  } catch {}
+}
+
+export function readSwitchStatus(statusFile = SWITCH_STATUS_FILE) {
+  try {
+    if (!fs.existsSync(statusFile)) return { inProgress: false, stage: "idle" };
+    return JSON.parse(fs.readFileSync(statusFile, "utf8"));
+  } catch {
+    return { inProgress: false, stage: "idle" };
+  }
+}
+
 function ensureDaemonAlive() {
   try {
-    const nodeBin = (process.env.AGY_NODE_BIN && fs.existsSync(process.env.AGY_NODE_BIN))
-      ? process.env.AGY_NODE_BIN
-      : process.execPath;
+    const nodeBin =
+      process.env.AGY_NODE_BIN && fs.existsSync(process.env.AGY_NODE_BIN)
+        ? process.env.AGY_NODE_BIN
+        : process.execPath;
     const child = spawn(nodeBin, [DAEMON_JS], {
       detached: true,
       stdio: "ignore",
@@ -34,7 +63,7 @@ function ensureDaemonAlive() {
   } catch {}
 }
 
-function credentialTargets(explicitScope = "") {
+export function credentialTargets(explicitScope = "") {
   let scope = explicitScope;
   if (!scope) {
     try {
@@ -50,47 +79,163 @@ function writeCredentialUserScope(scope) {
   try {
     const appData = process.env.APPDATA || path.join(os.homedir(), "AppData", "Roaming");
     const scopeFile = path.join(appData, "Antigravity", "credential-user-scope");
-    fs.mkdirSync(path.dirname(scopeFile), { recursive: true });
-    fs.writeFileSync(scopeFile, scope, "utf8");
+    atomicWriteText(scopeFile, scope);
     log(`Credential scope set: ${scope}`);
   } catch (err) {
     log(`credential-user-scope write error: ${err.message}`);
   }
 }
 
+/**
+ * Sync standalone & CLI file-based credential fallbacks (inspired by Antigravity-Manager):
+ * - ~/.gemini/jetski-standalone-oauth-token (used by language_server when keyring is busy/unavailable)
+ * - ~/.gemini/antigravity-cli/antigravity-oauth-token (if agy CLI dir exists)
+ * - ~/.gemini/oauth_creds.json (only updated if file already exists)
+ */
+export function writeFileCredentials(rawJson, homeDir = os.homedir()) {
+  const written = [];
+  let parsed = null;
+  try {
+    parsed = JSON.parse(rawJson);
+  } catch {}
+
+  const geminiDir = path.join(homeDir, ".gemini");
+  if (fs.existsSync(geminiDir)) {
+    try {
+      const standalonePath = path.join(geminiDir, "jetski-standalone-oauth-token");
+      atomicWriteText(standalonePath, rawJson);
+      written.push(standalonePath);
+    } catch (err) {
+      log(`jetski-standalone-oauth-token write warning: ${err.message}`);
+    }
+
+    const cliDir = path.join(geminiDir, "antigravity-cli");
+    if (fs.existsSync(cliDir)) {
+      try {
+        const cliTokenPath = path.join(cliDir, "antigravity-oauth-token");
+        atomicWriteText(cliTokenPath, rawJson);
+        written.push(cliTokenPath);
+      } catch (err) {
+        log(`antigravity-oauth-token write warning: ${err.message}`);
+      }
+    }
+
+    const oauthCredsPath = path.join(geminiDir, "oauth_creds.json");
+    if (fs.existsSync(oauthCredsPath) && parsed?.token) {
+      try {
+        const expiryDateMs = Date.parse(parsed.token.expiry || "") || Date.now() + 3599_000;
+        const oauthCreds = {
+          access_token: parsed.token.access_token || "",
+          refresh_token: parsed.token.refresh_token || "",
+          scope:
+            "openid https://www.googleapis.com/auth/cloud-platform https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/userinfo.profile https://www.googleapis.com/auth/cclog https://www.googleapis.com/auth/experimentsandconfigs",
+          token_type: parsed.token.token_type || "Bearer",
+          id_token: parsed.id_token || "",
+          expiry_date: expiryDateMs,
+        };
+        atomicWriteText(oauthCredsPath, JSON.stringify(oauthCreds, null, 2));
+        written.push(oauthCredsPath);
+      } catch (err) {
+        log(`oauth_creds.json write warning: ${err.message}`);
+      }
+    }
+  }
+  return written;
+}
+
+function readSystemCredentialTarget(target) {
+  try {
+    const out = execFileSync(
+      "powershell.exe",
+      [
+        "-NoProfile",
+        "-NonInteractive",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        WIN_CRED_PS1,
+        "-Action",
+        "read",
+        "-Target",
+        target,
+      ],
+      { windowsHide: true, encoding: "utf8", timeout: 8000 }
+    ).trim();
+    if (!out || out === "NOT_FOUND" || !out.startsWith("OK:")) return null;
+    const b64 = out.slice(3).trim();
+    if (!b64) return null;
+    return JSON.parse(Buffer.from(b64, "base64").toString("utf8"));
+  } catch {
+    return null;
+  }
+}
+
+export function verifyPayloadMatch(stored, expectedPayload) {
+  if (!stored || !expectedPayload) return false;
+  const storedRefresh = stored?.token?.refresh_token || "";
+  const expectedRefresh = expectedPayload?.token?.refresh_token || "";
+  if (expectedRefresh && storedRefresh !== expectedRefresh) return false;
+  const storedEmail = String(stored?.id_token_email || "").toLowerCase();
+  const expectedEmail = String(expectedPayload?.id_token_email || "").toLowerCase();
+  if (expectedEmail && storedEmail && storedEmail !== expectedEmail) return false;
+  return Boolean(storedRefresh);
+}
+
 function writeCredentialAndStorage(email, payloadBase64, scope = "") {
+  const rawJson = Buffer.from(payloadBase64, "base64").toString("utf8");
+  let expectedPayload = null;
+  try {
+    expectedPayload = JSON.parse(rawJson);
+  } catch {}
+
   // 1. Point Antigravity 2.28+ at the target account's scoped credential and
   // write both the scoped target and the legacy `gemini:antigravity` target.
   writeCredentialUserScope(scope);
-  for (const target of credentialTargets(scope)) {
-    try {
-      execFileSync(
-        "powershell.exe",
-        [
-          "-NoProfile",
-          "-NonInteractive",
-          "-ExecutionPolicy",
-          "Bypass",
-          "-File",
-          WIN_CRED_PS1,
-          "-Action",
-          "write",
-          "-Target",
-          target,
-          "-UserName",
-          "antigravity",
-          "-PayloadBase64",
-          payloadBase64,
-        ],
-        { windowsHide: true, encoding: "utf8", timeout: 8000 }
-      );
-      log(`CredWrite ok: ${target}`);
-    } catch (err) {
-      log(`CredWrite error (${target}): ${err.message}`);
+  const targets = credentialTargets(scope);
+  let verified = false;
+
+  for (let attempt = 0; attempt < 2 && !verified; attempt++) {
+    for (const target of targets) {
+      try {
+        execFileSync(
+          "powershell.exe",
+          [
+            "-NoProfile",
+            "-NonInteractive",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            WIN_CRED_PS1,
+            "-Action",
+            "write",
+            "-Target",
+            target,
+            "-UserName",
+            "antigravity",
+            "-PayloadBase64",
+            payloadBase64,
+          ],
+          { windowsHide: true, encoding: "utf8", timeout: 8000 }
+        );
+        log(`CredWrite ok: ${target} (attempt ${attempt + 1})`);
+      } catch (err) {
+        log(`CredWrite error (${target}): ${err.message}`);
+      }
+    }
+
+    // Read-back verification (Antigravity-Manager pattern): ensure primary keyring target actually persisted
+    if (targets.length > 0 && expectedPayload) {
+      const readBack = readSystemCredentialTarget(targets[0]);
+      verified = verifyPayloadMatch(readBack, expectedPayload);
+      if (!verified) {
+        log(`CredReadBack mismatch on ${targets[0]} (attempt ${attempt + 1}), retrying...`);
+      }
+    } else {
+      verified = true;
     }
   }
 
-  // 2. Update %APPDATA%\Antigravity\app_storage.json
+  // 2. Update %APPDATA%\Antigravity\app_storage.json atomically
   try {
     const appData = process.env.APPDATA || path.join(os.homedir(), "AppData", "Roaming");
     const storagePath = path.join(appData, "Antigravity", "app_storage.json");
@@ -99,23 +244,21 @@ function writeCredentialAndStorage(email, payloadBase64, scope = "") {
       data = JSON.parse(fs.readFileSync(storagePath, "utf8"));
     }
     data["jetski.onboarding.lastLoginUsername"] = email;
-    fs.mkdirSync(path.dirname(storagePath), { recursive: true });
-    fs.writeFileSync(storagePath, JSON.stringify(data, null, 2), "utf8");
+    atomicWriteText(storagePath, JSON.stringify(data, null, 2));
   } catch (err) {
     log(`app_storage update error: ${err.message}`);
   }
 
-  // 3. Also sync ~/.gemini/antigravity-cli/antigravity-oauth-token if folder exists
-  try {
-    const cliDir = path.join(os.homedir(), ".gemini", "antigravity-cli");
-    if (fs.existsSync(cliDir)) {
-      const rawJson = Buffer.from(payloadBase64, "base64").toString("utf8");
-      fs.writeFileSync(path.join(cliDir, "antigravity-oauth-token"), rawJson, "utf8");
-    }
-  } catch {}
+  // 3. Sync standalone & CLI file-based fallback credentials
+  const syncedFiles = writeFileCredentials(rawJson);
+  if (syncedFiles.length > 0) {
+    log(`File credentials synced: ${syncedFiles.map((f) => path.basename(f)).join(", ")}`);
+  }
+
+  return { verified, targets };
 }
 
-function killLanguageServerOnly() {
+function listLanguageServerPids() {
   try {
     const out = execFileSync(
       "powershell.exe",
@@ -127,32 +270,54 @@ function killLanguageServerOnly() {
       ],
       { windowsHide: true, encoding: "utf8", timeout: 6000 }
     );
-    const pids = out
+    return out
       .split(/\r?\n/)
       .map((s) => s.trim())
       .filter((s) => /^\d+$/.test(s));
-
-    log(`Found language_server.exe PIDs: ${pids.join(", ") || "none"}`);
-    for (const pid of pids) {
-      try {
-        execFileSync("taskkill.exe", ["/F", "/PID", pid], {
-          windowsHide: true,
-          stdio: "ignore",
-          timeout: 5000,
-        });
-        log(`Killed language_server.exe PID ${pid}`);
-      } catch (e) {
-        log(`taskkill PID ${pid} warning: ${e.message}`);
-      }
-    }
-    return pids.length > 0;
   } catch (err) {
-    log(`killLanguageServerOnly error: ${err.message}`);
-    return false;
+    log(`listLanguageServerPids error: ${err.message}`);
+    return [];
   }
 }
 
+function killLanguageServerOnly() {
+  const pids = listLanguageServerPids();
+  log(`Found language_server.exe PIDs: ${pids.join(", ") || "none"}`);
+  for (const pid of pids) {
+    try {
+      execFileSync("taskkill.exe", ["/F", "/PID", pid], {
+        windowsHide: true,
+        stdio: "ignore",
+        timeout: 5000,
+      });
+      log(`Killed language_server.exe PID ${pid}`);
+    } catch (e) {
+      log(`taskkill PID ${pid} warning: ${e.message}`);
+    }
+  }
+  return pids;
+}
+
+/**
+ * Wait up to `timeoutMs` for Antigravity Electron supervisor to respawn a fresh language_server.exe PID
+ * (Antigravity-Manager pattern: guarantees the engine is actually back online instead of fire-and-forget).
+ */
+async function waitForLanguageServerRespawn(oldPids, timeoutMs = 12000) {
+  const oldSet = new Set(oldPids);
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    await sleep(350);
+    const current = listLanguageServerPids();
+    const fresh = current.filter((pid) => !oldSet.has(pid));
+    if (fresh.length > 0) {
+      return { respawned: true, newPids: fresh };
+    }
+  }
+  return { respawned: false, newPids: [] };
+}
+
 async function main() {
+  const startedAt = Date.now();
   const args = process.argv.slice(2);
   let email = "";
   let payloadBase64 = "";
@@ -168,30 +333,71 @@ async function main() {
     process.exit(1);
   }
 
-  log(`Starting seamless hot-switch to ${email}${scope ? ` (scope ${scope})` : ""}...`);
+  log(`Starting seamless hot-switch v2 to ${email}${scope ? ` (scope ${scope})` : ""}...`);
+  writeSwitchStatus({ inProgress: true, targetEmail: email, stage: "writing", verified: false, respawned: false });
   ensureDaemonAlive();
-  await sleep(180);
+  await sleep(120);
 
-  // Step 1: Pre-write credentials before killing language_server
-  writeCredentialAndStorage(email, payloadBase64, scope);
+  // Step 1: Pre-write & readback-verify credentials BEFORE killing language_server
+  let writeResult = writeCredentialAndStorage(email, payloadBase64, scope);
 
-  // Step 2: Kill only language_server.exe so Electron supervisor respawns it
-  const killed = killLanguageServerOnly();
+  // Step 2: Kill only language_server.exe so Electron supervisor respawns it in-place
+  writeSwitchStatus({
+    inProgress: true,
+    targetEmail: email,
+    stage: "restarting",
+    verified: writeResult.verified,
+    respawned: false,
+  });
+  const oldPids = killLanguageServerOnly();
 
-  // Step 3: Re-assert credentials after language_server death (in case it flushed old token on exit)
-  if (killed) {
+  // Step 3: Re-assert credentials once after language_server exits to defeat stale-token exit flushes,
+  // then wait boundedly for the supervisor to respawn a fresh language_server.exe PID.
+  let respawn = { respawned: false, newPids: [] };
+  if (oldPids.length > 0) {
     await sleep(220);
-    writeCredentialAndStorage(email, payloadBase64, scope);
-    await sleep(320);
-    writeCredentialAndStorage(email, payloadBase64, scope);
+    writeResult = writeCredentialAndStorage(email, payloadBase64, scope);
+    writeSwitchStatus({
+      inProgress: true,
+      targetEmail: email,
+      stage: "verifying",
+      verified: writeResult.verified,
+      respawned: false,
+      oldPids,
+    });
+    respawn = await waitForLanguageServerRespawn(oldPids, 12000);
+    log(
+      respawn.respawned
+        ? `Language server respawned with PID(s): ${respawn.newPids.join(", ")} in ${Date.now() - startedAt}ms`
+        : `Language server did not respawn within 12s (window may be closed or idle)`
+    );
   }
 
   ensureDaemonAlive();
-  log(`Hot-switch to ${email} completed.`);
+  const durationMs = Date.now() - startedAt;
+  writeSwitchStatus({
+    inProgress: false,
+    targetEmail: email,
+    stage: "completed",
+    verified: writeResult.verified,
+    respawned: respawn.respawned,
+    oldPids,
+    newPids: respawn.newPids,
+    durationMs,
+  });
+  log(`Hot-switch v2 to ${email} completed in ${durationMs}ms (verified=${writeResult.verified}, respawned=${respawn.respawned}).`);
   process.exit(0);
 }
 
-main().catch((err) => {
-  log(`Fatal error in hot-switch-worker: ${err.stack || err.message}`);
-  process.exit(1);
-});
+const isMain = process.argv[1] && path.resolve(process.argv[1]) === path.resolve(__filename);
+if (isMain) {
+  main().catch((err) => {
+    log(`Fatal error in hot-switch-worker: ${err.stack || err.message}`);
+    writeSwitchStatus({
+      inProgress: false,
+      stage: "failed",
+      error: err.message || String(err),
+    });
+    process.exit(1);
+  });
+}

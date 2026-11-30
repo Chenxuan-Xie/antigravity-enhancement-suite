@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { handleAccountApiRequest } from "./api-handler.mjs";
 import { getActiveModelRequestCount } from '../../antigravity-model-switcher/core/api-handler.mjs';
 import suiteSettings from '../../suite/settings.cjs';
+import { syncReverseProxyState } from '../../suite/reverse-proxy.mjs';
 import { execFile } from 'node:child_process';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -136,6 +137,15 @@ export function ensureLocalSwitcherServer() {
 
 ensureLocalSwitcherServer();
 
+// Start local opt-in API reverse proxy ONLY when explicitly enabled by the user (default OFF).
+try {
+  if (suiteSettings.readSettings().reverseProxy) {
+    syncReverseProxyState(true).catch((err) => log(`Reverse proxy auto-start warning: ${err.message}`));
+  }
+} catch (err) {
+  log(`Reverse proxy startup check warning: ${err.message}`);
+}
+
 // Recovery is optional. Without it, an installed suite backend retires when
 // its app is closed, rather than becoming an unwanted permanent background job.
 if(process.platform==='win32'&&!globalThis.__AGY_INPROC_SWITCHER__){
@@ -143,7 +153,8 @@ if(process.platform==='win32'&&!globalThis.__AGY_INPROC_SWITCHER__){
   const lifecycle=setInterval(()=>{
     if(checking||getActiveModelRequestCount()>0)return;
     try{
-      if(suiteSettings.readSettings().guardian)return;
+      const curSettings=suiteSettings.readSettings();
+      if(curSettings.guardian||curSettings.reverseProxy)return;
       const manifestFile=path.join(suiteSettings.root,'data','install-manifest.json');if(!fs.existsSync(manifestFile))return;
       const manifest=JSON.parse(fs.readFileSync(manifestFile,'utf8'));
       const exe=path.join(path.dirname(manifest.resourcesDir),'Antigravity.exe').replace(/'/g,"''");

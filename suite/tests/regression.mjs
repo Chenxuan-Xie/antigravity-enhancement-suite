@@ -2,8 +2,10 @@ import fs from 'node:fs';import path from 'node:path';import assert from 'node:a
 import {execFileSync,spawn} from 'node:child_process';import {createRequire} from 'node:module';import {fileURLToPath,pathToFileURL} from 'node:url';import os from 'node:os';
 const require=createRequire(import.meta.url),root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..');
 const scratch=path.join(root,'artifacts');fs.mkdirSync(scratch,{recursive:true});const fixture=fs.mkdtempSync(path.join(scratch,'suite-regression-'));
-process.env.AGY_SUITE_SETTINGS_FILE=path.join(fixture,'suite.json');process.env.AGY_SUITE_PROMPTS_FILE=path.join(fixture,'prompts.json');process.env.AGY_SUITE_PINBOARD_FILE=path.join(fixture,'pinboard.json');process.env.AGY_SUITE_TEST='1';process.env.AGY_MODEL_DATA_DIR=path.join(fixture,'models');
+process.env.AGY_SUITE_SETTINGS_FILE=path.join(fixture,'suite.json');process.env.AGY_SUITE_PROMPTS_FILE=path.join(fixture,'prompts.json');process.env.AGY_SUITE_PINBOARD_FILE=path.join(fixture,'pinboard.json');process.env.AGY_REVERSE_PROXY_CONFIG_FILE=path.join(fixture,'reverse-proxy.json');process.env.AGY_SUITE_TEST='1';process.env.AGY_MODEL_DATA_DIR=path.join(fixture,'models');
 const settings=require('../settings.cjs'),store=await import('../../antigravity-model-switcher/core/model-store.mjs');
+const reverseProxy=await import('../reverse-proxy.mjs');
+const accountManager=await import('../../antigravity-account-switcher/core/account-manager.mjs');
 const {createUsageAccumulator,normalizeUsage}=await import('../../antigravity-model-switcher/core/usage.mjs');
 const {handleSuiteApi}=await import('../api.mjs');const {handleModelApiRequest}=await import('../../antigravity-model-switcher/core/api-handler.mjs');
 let checks=0;const check=(condition,message)=>{assert(condition,message);checks++;console.log('PASS '+message);};
@@ -12,6 +14,69 @@ await new Promise(resolve=>api.listen(0,'127.0.0.1',resolve));const base='http:/
 const call=async(route,body,origin)=>{const res=await fetch(base+route,{method:body?'POST':'GET',headers:{'Content-Type':'application/json',...(origin?{Origin:origin}:{})},body:body?JSON.stringify(body):undefined});return {status:res.status,data:await res.json().catch(()=>null)};};
 try{
   check((await call('/api/suite/settings')).data.settings.guardian===false,'update guardian is opt-in');
+  check((await call('/api/suite/settings')).data.settings.reverseProxy===false,'API reverse proxy is opt-in and disabled by default');
+  check((await call('/api/suite/reverse-proxy',null,'https://evil.example')).status===403,'unrelated websites cannot inspect or mutate reverse proxy config');
+  const proxyInit=(await call('/api/suite/reverse-proxy')).data;
+  check(proxyInit.ok&&proxyInit.proxy.enabled===false&&proxyInit.proxy.running===false&&proxyInit.proxy.riskNotice.zh.includes('反代存在风险')&&proxyInit.proxy.riskNotice.zh.includes('封号'),'reverse proxy status defaults off and exposes explicit risk notice');
+  check((await call('/api/suite/reverse-proxy',{port:19823})).status===400,'reverse proxy rejects port collision with 19823 daemon');
+  const prevProxyKey=proxyInit.proxy.apiKey;
+  const rotatedProxy=(await call('/api/suite/reverse-proxy',{action:'rotateKey'})).data;
+  check(rotatedProxy.ok&&rotatedProxy.proxy.apiKey!==prevProxyKey&&rotatedProxy.proxy.apiKey.startsWith('sk-agy-local-'),'reverse proxy key rotation generates a fresh local key');
+  check(reverseProxy.normalizeTargetModel('anthropic/claude-opus-4.6[1m]')==='claude-opus-4-6-thinking'&&reverseProxy.normalizeTargetModel('models/gemini-2.5-pro')==='gemini-2.5-pro','reverse proxy canonicalizes Claude and Gemini client model IDs');
+  // Isolated loopback gateway E2E test with mocked upstream transport (zero live network calls)
+  {
+    const {Readable}=await import('node:stream');
+    const origAccountsPath=path.join(root,'antigravity-account-switcher','data','accounts.json');
+    const hadOrigAccounts=fs.existsSync(origAccountsPath);
+    const origAccountsBackup=hadOrigAccounts?fs.readFileSync(origAccountsPath,'utf8'):null;
+    try{
+      fs.mkdirSync(path.dirname(origAccountsPath),{recursive:true});
+      fs.writeFileSync(origAccountsPath,JSON.stringify({accounts:[
+        {id:'acc-a',email:'alpha@example.test',name:'Alpha',label:'主号',access_token:'tok-a',refresh_token:'1//ref-a',expiry:new Date(Date.now()+3600_000).toISOString(),cloudCodeProject:'proj-a'},
+        {id:'acc-b',email:'beta@example.test',name:'Beta',label:'备用',access_token:'tok-b',refresh_token:'1//ref-b',expiry:new Date(Date.now()+3600_000).toISOString(),cloudCodeProject:'proj-b'},
+        {id:'acc-c',email:'excluded@example.test',name:'Excluded',label:'未入池',access_token:'tok-c',refresh_token:'1//ref-c',expiry:new Date(Date.now()+3600_000).toISOString(),cloudCodeProject:'proj-c'}
+      ],updatedAt:new Date().toISOString()}));
+      reverseProxy.resetProxyRuntimeStateForTests();
+      const proxyCalls=[];
+      reverseProxy.setUpstreamTransportForTests(async({account,stream,model})=>{
+        proxyCalls.push({email:account.email,stream,model});
+        if(account.email==='alpha@example.test'){
+          return {status:429,headers:{'retry-after':'60'},text:'RESOURCE_EXHAUSTED'};
+        }
+        if(stream){
+          const sse=[
+            'data: '+JSON.stringify({response:{candidates:[{content:{parts:[{text:'thinking step',thought:true}]}}]}}),
+            'data: '+JSON.stringify({response:{candidates:[{content:{parts:[{text:'Hello proxy'}]},finishReason:'STOP'}],usageMetadata:{promptTokenCount:12,candidatesTokenCount:5,totalTokenCount:17}}})
+          ].join('\n\n')+'\n\n';
+          return {status:200,headers:{},stream:Readable.from([sse])};
+        }
+        return {status:200,headers:{},json:{response:{candidates:[{content:{parts:[{text:'plan',thought:true},{text:'Proxy OK'}]},finishReason:'STOP'}],usageMetadata:{promptTokenCount:10,candidatesTokenCount:4,totalTokenCount:14}}}};
+      });
+      reverseProxy.saveReverseProxyConfig({poolEmails:[],strategy:'round-robin'});
+      const started=await reverseProxy.startReverseProxyServer(0);
+      const pBase=`http://127.0.0.1:${started.activePort}`,pKey=started.apiKey;
+      check((await fetch(pBase+'/v1/chat/completions',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:'gemini-2.5-pro',messages:[{role:'user',content:'hi'}]})})).status===401,'reverse proxy rejects requests missing valid local API key');
+      check((await fetch(pBase+'/v1/chat/completions',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+pKey},body:JSON.stringify({model:'gemini-2.5-pro',messages:[{role:'user',content:'hi'}]})})).status===503,'reverse proxy returns 503 when user has not selected any accounts into the pool');
+      reverseProxy.saveReverseProxyConfig({poolEmails:['alpha@example.test','beta@example.test'],strategy:'round-robin'});
+      const oaiRes=await fetch(pBase+'/v1/chat/completions',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+pKey},body:JSON.stringify({model:'gemini-2.5-pro',messages:[{role:'user',content:'hi'}]})});
+      const oaiJson=await oaiRes.json();
+      check(oaiRes.status===200&&oaiRes.headers.get('x-agy-proxy-account')==='beta@example.test'&&oaiJson.choices[0].message.content==='Proxy OK'&&oaiJson.choices[0].message.reasoning_content==='plan'&&!proxyCalls.some(c=>c.email==='excluded@example.test'),'reverse proxy rotates around 429 cooldown to next selected pool account while excluding unselected accounts');
+      const oaiStreamText=await (await fetch(pBase+'/v1/chat/completions',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+pKey},body:JSON.stringify({model:'gemini-2.5-pro',stream:true,messages:[{role:'user',content:'hi'}]})})).text();
+      check(oaiStreamText.includes('reasoning_content')&&oaiStreamText.includes('Hello proxy')&&oaiStreamText.includes('[DONE]'),'reverse proxy translates streaming OpenAI SSE with reasoning_content');
+      const antRes=await (await fetch(pBase+'/v1/messages',{method:'POST',headers:{'Content-Type':'application/json','x-api-key':pKey},body:JSON.stringify({model:'claude-sonnet-4.6',max_tokens:128,messages:[{role:'user',content:'hi'}]})})).json();
+      check(antRes.type==='message'&&antRes.content.some(b=>b.type==='thinking')&&antRes.content.some(b=>b.type==='text'&&b.text==='Proxy OK'),'reverse proxy translates Anthropic /v1/messages responses cleanly');
+      const antStreamText=await (await fetch(pBase+'/v1/messages',{method:'POST',headers:{'Content-Type':'application/json','x-api-key':pKey},body:JSON.stringify({model:'claude-sonnet-4.6',stream:true,max_tokens:128,messages:[{role:'user',content:'hi'}]})})).text();
+      check(antStreamText.includes('event: message_start')&&antStreamText.includes('thinking_delta')&&antStreamText.includes('text_delta')&&antStreamText.includes('event: message_stop'),'reverse proxy translates Anthropic SSE streaming events');
+      const gemRes=await (await fetch(pBase+'/v1beta/models/gemini-2.5-pro:generateContent?key='+encodeURIComponent(pKey),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({contents:[{role:'user',parts:[{text:'hi'}]}]})})).json();
+      check(gemRes.candidates?.[0]?.content?.parts?.some(p=>p.text==='Proxy OK'),'reverse proxy serves native Gemini v1beta endpoints');
+      await reverseProxy.stopReverseProxyServer();
+    }finally{
+      reverseProxy.setUpstreamTransportForTests(null);
+      await reverseProxy.stopReverseProxyServer();
+      if(hadOrigAccounts)fs.writeFileSync(origAccountsPath,origAccountsBackup,'utf8');
+      else fs.rmSync(origAccountsPath,{force:true});
+    }
+  }
   const themeCss=fs.readFileSync(path.join(root,'antigravity-claude-skin','src','claude-core.css'),'utf8');
   check(/\.surface-composer\.rounded-2xl\.bg-card-border\s*\{[^}]*overflow:\s*visible/.test(themeCss),'composer allows native / and @ menus to overflow');
   check(/--shell-canvas:\s*#F0EEE6\s*!important/.test(themeCss)&&/--shell-canvas:\s*#161514\s*!important/.test(themeCss)&&/--glass:\s*#2B2A27\s*!important/.test(themeCss),'inset shell sidebar and glass surfaces define light parchment and dark charcoal tokens');

@@ -24,7 +24,7 @@ function migrateData(from,to){
     const input=path.join(from,name,'data'),output=path.join(to,name,'data');
     if(fs.existsSync(input)&&path.resolve(input)!==path.resolve(output))copyTree(input,output,file=>!file.endsWith('.log')&&!/\.tmp/.test(file),false);
   }
-  for(const dataFile of ['suite-prompts.json','suite-pinboard.json']){
+  for(const dataFile of ['suite-prompts.json','suite-pinboard.json','reverse-proxy.json']){
     const srcFile=path.join(from,'data',dataFile),dstFile=path.join(to,'data',dataFile);
     if(fs.existsSync(srcFile)&&path.resolve(srcFile)!==path.resolve(dstFile)&&!fs.existsSync(dstFile))copyTree(srcFile,dstFile,()=>true,false);
   }
