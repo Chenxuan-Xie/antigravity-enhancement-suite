@@ -3771,9 +3771,9 @@ function buildRendererScript(dictJson, entriesJson) {
                         return "这将永久删除 " + name + "，包含 " + active + " 个活跃会话及 " + archived + " 个已归档会话，此操作无法撤销";
                     });
                 } else if (/^Use(?: ([A-Za-z0-9][\\w'’.-]{1,24}))?$/.test(valNorm)) {
-                    // Voice picker CTA, e.g. "Use Fola": keep the voice name verbatim.
-                    // React may split the label into "Use " + "Fola" text nodes, so a
-                    // bare "Use" node is handled by checking the button's full text.
+                    // 语音选择器按钮（如 "Use Fola"）：语音名保持原样。
+                    // React 可能把文案拆成 "Use " + "Fola" 两个文本节点，
+                    // 因此裸 "Use" 节点需要结合按钮全文判断。
                     const label = node && (node.nodeType === Node.TEXT_NODE ? node.parentElement : node);
                     const button = label && label.closest && label.closest('button,[role="button"]');
                     if (button) {
