@@ -1,4 +1,4 @@
-(()=>{if(window.__agyRendererBundleId==="6b898d6ac2ee0fbf2c2389024003733b27bc5bcb528e54654b82c395ccbad2aa"&&window.__agySuite)return;if(window.__AGY_MODEL_SWITCHER?.getState().isSendingCustomChat)return;
+(()=>{if(window.__agyRendererBundleId==="47c2526bf002c921c8a4192d41f041d11398ce1057c4749bcf932b975371a00d"&&window.__agySuite)return;if(window.__AGY_MODEL_SWITCHER?.getState().isSendingCustomChat)return;
 window.__agySuiteModules={i18n:function(){
 '__ANTIGRAVITY_CHINESE_LOCALIZATION_START__';
 (() => {
@@ -3791,11 +3791,18 @@ window.__agySuiteModules={i18n:function(){
                     newVal = valNorm.replace(/^This will permanently delete (.+?) including (\d+) active conversations? and (\d+) archived conversations?(?:\. This action cannot be undone\.)?$/i, (match, name, active, archived) => {
                         return "这将永久删除 " + name + "，包含 " + active + " 个活跃会话及 " + archived + " 个已归档会话，此操作无法撤销";
                     });
-                } else if (/^Use ([A-Za-z0-9][\w'’.-]{1,24})$/.test(valNorm)) {
+                } else if (/^Use(?: ([A-Za-z0-9][\w'’.-]{1,24}))?$/.test(valNorm)) {
                     // Voice picker CTA, e.g. "Use Fola": keep the voice name verbatim.
+                    // React may split the label into "Use " + "Fola" text nodes, so a
+                    // bare "Use" node is handled by checking the button's full text.
                     const label = node && (node.nodeType === Node.TEXT_NODE ? node.parentElement : node);
                     const button = label && label.closest && label.closest('button,[role="button"]');
-                    if (button) newVal = '使用 ' + valNorm.match(/^Use (.+)$/i)[1];
+                    if (button) {
+                        const full = (button.textContent || '').replace(/\s+/g, ' ').trim();
+                        const inlineName = valNorm.match(/^Use (.+)$/i)?.[1];
+                        if (inlineName) newVal = '使用 ' + inlineName;
+                        else if (/^Use [A-Za-z0-9][\w'’.-]{1,24}$/.test(full)) newVal = '使用 ';
+                    }
                 } else {
                     if (valNorm.length > 20) {
                         for (const [key, translated] of longEntries) {
@@ -16774,4 +16781,4 @@ window.__agySuiteModules.tokenSpeed=function(){
   };
 })();
 
-window.__agyRendererBundleId="6b898d6ac2ee0fbf2c2389024003733b27bc5bcb528e54654b82c395ccbad2aa";})();
+window.__agyRendererBundleId="47c2526bf002c921c8a4192d41f041d11398ce1057c4749bcf932b975371a00d";})();
