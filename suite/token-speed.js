@@ -859,7 +859,7 @@
       session.calibratedUsage = d.usage || null;
       commitSession(session);
       relayConvSessions.delete(cid);
-      scheduleRender();
+      renderAll();
     } else if (d.phase === 'abort') {
       const session = relayConvSessions.get(cid);
       if (session && !session.finished) {

@@ -188,7 +188,8 @@ try{
   const installArgs=[path.join(download,'suite','install.cjs'),'--runtime',runtime,'--config',configDir,'--app',app,'--modules','i18n','--guardian','false','--test','true'];
   execFileSync(process.execPath,installArgs,{env,windowsHide:true,stdio:'inherit'});
   const installed=JSON.parse(fs.readFileSync(path.join(runtime,'data','suite-settings.json'),'utf8'));
-  check(installed.i18n&&!installed.skin&&!installed.accounts&&!installed.api&&!installed.guardian,'install can select localization alone without background tasks');
+  check(installed.i18n&&!installed.skin&&!installed.accounts&&!installed.api&&!installed.reverseProxy&&!installed.guardian,'install can select localization alone without background tasks or reverse proxy');
+  check(fs.existsSync(path.join(runtime,'antigravity-reverse-proxy','core','proxy-server.mjs'))&&fs.existsSync(path.join(runtime,'antigravity-reverse-proxy','core','proxy-panel.js')),'standalone antigravity-reverse-proxy module files copy cleanly into installed runtime');
   const hook=fs.readFileSync(path.join(app,'resources','app','index.js'),'utf8');
   check(hook.includes(JSON.stringify(path.join(runtime,'antigravity-claude-skin','tools','native-bootstrap.cjs')))&&!hook.includes(download),'bootstrap references only the fixed installed runtime');
   check(fs.readFileSync(path.join(app,'resources','app.asar')).equals(archive),'installation leaves the official ASAR byte-identical');

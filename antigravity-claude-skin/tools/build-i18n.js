@@ -286,6 +286,10 @@ function buildI18nBundle() {
   if (fs.existsSync(tokenSpeedPath)) {
     js += '\nwindow.__agySuiteModules.tokenSpeed=function(){\n' + fs.readFileSync(tokenSpeedPath, 'utf8') + '\n};';
   }
+  const reverseProxyPanelPath = path.join(skinRoot, '..', 'antigravity-reverse-proxy', 'core', 'proxy-panel.js');
+  if (fs.existsSync(reverseProxyPanelPath)) {
+    js += '\n' + fs.readFileSync(reverseProxyPanelPath, 'utf8') + '\n';
+  }
   js += fs.readFileSync(path.join(skinRoot,'..','suite','control-center.js'),'utf8');
   const commandPalettePath = path.join(skinRoot, '..', 'suite', 'command-palette.js');
   if (fs.existsSync(commandPalettePath)) {

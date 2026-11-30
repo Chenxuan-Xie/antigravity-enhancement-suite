@@ -4,14 +4,14 @@
 
 <br />
 
-<img src="../../assets/banner-hero.svg" width="100%" alt="Antigravity Enhancement Suite — Claude Parchment Theme, 2,155+ Localization, Multi-Account Hot-Switch v2, Opt-In Reverse Proxy Pool & Productivity Suite" />
+<img src="../../assets/banner-hero.svg" width="100%" alt="Antigravity Enhancement Suite — Claude Parchment Theme, 2,867+ Localization, Multi-Account Hot-Switch v2, Standalone Reverse Proxy Module & Productivity Suite" />
 
 <br />
 
 <p align="center">
   <img src="https://img.shields.io/badge/Antigravity-v2.22--v2.33%2B-D97757?style=for-the-badge" alt="Antigravity v2.22-v2.33+" />
   <img src="https://img.shields.io/badge/Platform-Windows%2010%2F11-0078D6?style=for-the-badge" alt="Windows 10/11" />
-  <img src="https://img.shields.io/badge/Translations-2%2C155%2B-2E7D47?style=for-the-badge" alt="2,155+ translations" />
+  <img src="https://img.shields.io/badge/Translations-2%2C867%2B-2E7D47?style=for-the-badge" alt="2,867+ translations" />
   <img src="https://img.shields.io/badge/app.asar-Zero%20Modification-6F5B4B?style=for-the-badge" alt="Zero app.asar modification" />
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/License-MIT-141413?style=for-the-badge" alt="License MIT" /></a>
 </p>
@@ -20,7 +20,7 @@
   <a href="#-feature-panorama"><strong>✨ Highlights</strong></a> &nbsp;·&nbsp;
   <a href="#-visual-gallery"><strong>🎨 Gallery</strong></a> &nbsp;·&nbsp;
   <a href="#-quick-start"><strong>🚀 Quick Start</strong></a> &nbsp;·&nbsp;
-  <a href="#5-local-api-reverse-proxy-default-off--use-with-caution"><strong>🌐 Reverse Proxy</strong></a> &nbsp;·&nbsp;
+  <a href="#5-standalone-module-local-api-reverse-proxy-antigravity-reverse-proxy-default-off"><strong>🌐 Reverse Proxy</strong></a> &nbsp;·&nbsp;
   <a href="#️-architecture"><strong>🏗️ Architecture</strong></a> &nbsp;·&nbsp;
   <a href="#-privacy--security"><strong>🔒 Security</strong></a>
 </p>
@@ -41,7 +41,7 @@
     </td>
     <td width="50%" valign="top">
       <h3>🇨🇳 Full Simplified Chinese i18n 2.0</h3>
-      <p>Extends <a href="https://github.com/Silas-02/antigravity-desktop-cn">antigravity-desktop-cn</a> for v2.22–v2.33+ with <strong>2,155+ static entries + dynamic pattern engine</strong> covering the main UI, account plan settings, accessibility turn counters, and native menus—reversibly toggling back to English without touching code blocks or user text.</p>
+      <p>Automatically stays synced with <a href="https://github.com/Silas-02/antigravity-desktop-cn">antigravity-desktop-cn</a> (with daily upstream sync workflow), covering Antigravity v2.22–v2.33+ with <strong>2,867+ static entries + dynamic pattern engine</strong> across the main UI, plugin marketplace, account settings, and menus.</p>
     </td>
   </tr>
   <tr>
@@ -60,8 +60,8 @@
       <p>Includes <strong>⚡ Inline Output Speed Monitor (<code>tok/s</code>)</strong>, <strong>📂 Universal Side-Panel Preview (PDF / Word / Excel / PPT / UTF-16 / ZIP / SQLite / ipynb)</strong>, <strong>⇄ Turn-to-Turn Code Diff</strong>, <strong>🎨 Zero-Trust HTML/SVG Sandbox</strong>, <strong>📌 Cross-Session Pinboard (<code>Alt+B</code>)</strong>, <strong>🛡️ Secret Leak Shield</strong>, <strong>✦ Prompt Vault (<code>Alt+P</code>)</strong>, <strong>🧘 Zen Focus (<code>Alt+Z</code>)</strong>, and <strong>⌘ Command Palette (<code>Alt+K</code>)</strong>.</p>
     </td>
     <td width="50%" valign="top">
-      <h3>🌐 Local API Reverse Proxy (Default Off)</h3>
-      <p>An <strong>opt-in, default-off</strong> loopback gateway (<code>127.0.0.1:19824</code>) inside Control Center: hand-pick which authorized Google accounts join the proxy pool, serving <strong>OpenAI (<code>/v1</code>) · Anthropic (<code>/v1/messages</code>) · Gemini (<code>/v1beta</code>)</strong> with local API key auth, round-robin / highest-quota / sticky routing, and automatic <code>429</code> failover.<br /><sub>⚠️ Reverse-proxying carries feature-suspension or account-ban risk.</sub></p>
+      <h3>🌐 Standalone Module: Local API Reverse Proxy (Default Off)</h3>
+      <p>Packaged as an independent module under <code>antigravity-reverse-proxy/</code> (<strong>default OFF</strong> in both installer and Control Center) with its own dedicated management dialog &amp; optional sidebar entry: hand-pick authorized Google accounts into a loopback (<code>127.0.0.1</code>) <strong>OpenAI · Anthropic · Gemini</strong> pool with local key auth &amp; <code>429</code> failover.<br /><sub>⚠️ Reverse-proxying carries feature-suspension or account-ban risk.</sub></p>
     </td>
   </tr>
 </table>
@@ -98,19 +98,19 @@
 
 ---
 
-### 🎛️ Control Center · Opt-In Local API Reverse Proxy Pool
+### 🎛️ Control Center · Standalone `antigravity-reverse-proxy` Module (Default Off)
 
 <table>
   <tr>
     <td width="50%" align="center" valign="top">
-      <img src="../../assets/suite-control-center.png" width="100%" alt="Enhancement Suite Control Center with 14 independent toggles and typography settings" />
+      <img src="../../assets/suite-control-center.png" width="100%" alt="Enhancement Suite Control Center with 5 independent modules and 14 toggles" />
       <br />
-      <sub><strong>🎛️ Enhancement Suite Control Center</strong><br />Quick-action shortcut pills, 14 independent module/UI switches, and live font/size/width controls.</sub>
+      <sub><strong>🎛️ Enhancement Suite Control Center</strong><br />Quick-action shortcut pills, 5 independent module cards (14 switches total), and live font/size/width controls.</sub>
     </td>
     <td width="50%" align="center" valign="top">
-      <img src="../../assets/showcase-reverse-proxy.png" width="100%" alt="Control Center Local API Reverse Proxy panel with prominent risk warning, default-off switch, and per-account pool checkboxes" />
+      <img src="../../assets/showcase-reverse-proxy.png" width="100%" alt="Standalone antigravity-reverse-proxy management modal with ban-risk notice, per-account pool picker, and one-click OpenAI/Anthropic/Gemini endpoint copy" />
       <br />
-      <sub><strong>🌐 Opt-In Local API Reverse Proxy (Default Off)</strong><br />Prominent ban-risk notice, per-account pool checkboxes, port/routing controls, and rotatable local API key.</sub>
+      <sub><strong>🌐 Standalone Reverse Proxy Modal (Default Off)</strong><br />Dedicated dialog + optional sidebar entry when enabled · ban-risk notice · per-account checkboxes · 3-protocol endpoints.</sub>
     </td>
   </tr>
 </table>
@@ -248,8 +248,9 @@ powershell -ExecutionPolicy Bypass -File .\install-all.ps1 -RuntimeDir "D:\AppsD
 
 ## 📚 Feature Guides
 
-### 1. Claude Dual Theme &amp; 2,155+ Localization (`antigravity-claude-skin`)
+### 1. Claude Dual Theme &amp; 2,867+ Localization (`antigravity-claude-skin`)
 - Switch Light (`#FAF9F5`), Dark (`#1F1E1D`), or Follow System live inside Control Center, together with Serif / Sans reply fonts, font sizes, and Standard (`51rem`) / Wide (`68rem`) / Full (`92%`) reading widths.
+- Installer automatically syncs upstream dictionaries from `Silas-02/antigravity-desktop-cn` (falling back gracefully to bundled 2,867+ entries offline), and the optional update guardian automatically retries via UAC elevation on strict Windows Task Scheduler ACLs (`0x80070005`).
 - Dynamic Windows system proxy inheritance routes language-server traffic smoothly while keeping loopback pages direct; never mutates global environment variables.
 
 ### 2. Multi-Account Hot-Switch v2 (`antigravity-account-switcher`)
@@ -268,14 +269,14 @@ Inspired by `Antigravity-Manager`'s production switching pipeline, hot-switch v2
 - **📂 Universal Side-Panel Preview (`suite/side-preview.js` &amp; `suite/file-preview.cjs`)**: Zero-dependency previews for **PDF (`HTTP 206` streaming)**, **`.docx` / `.xlsx` / `.pptx`**, **UTF-16LE / UTF-16BE / GB18030**, **Jupyter `.ipynb`**, **`.zip` / `.whl` / `.vsix` archives**, **SQLite3 schemas**, and large-file head+tail sampling, plus rich preview pills for `.csv` / `.tsv` / `.jsonl` / `.svg` / `.html` and workspace-external `file://#L10-L20` side drawers.
 - **⇄ Code Evolution Diff · 🎨 Zero-Trust HTML/SVG Sandbox · 📊 Excel TSV/CSV Export · 📌 Pinboard (`Alt+B`) · 🛡️ Secret Leak Shield**: Inline line-level diffs across turns, opaque `sandbox="allow-scripts"` (`connect-src 'none'`) HTML/SVG live previews, UTF-8 BOM CSV exports, pre-send secret redaction, and dual-theme bookish HTML session reports.
 
-### 5. Local API Reverse Proxy (Default Off · Use with Caution)
+### 5. Standalone Module: Local API Reverse Proxy (`antigravity-reverse-proxy`, Default Off)
 
 > [!WARNING]
 > **⚠️ Important Risk Warning**: Reverse-proxying carries risk and **may result in your account's Antigravity features being suspended or your Google account being banned**.
-> This feature is **disabled by default** and never opens a listener unless you explicitly enable it inside Control Center and select accounts into the pool.
+> `antigravity-reverse-proxy` is packaged as a **standalone optional module** that is **disabled by default** in both the installer and Control Center—it opens no port and mounts no sidebar entry until you explicitly enable it.
 
-1. **Per-Account Pool Selection**: Open **Control Center → Local API Reverse Proxy** to inspect every authorized Google account (with plan tier, Gemini quota %, and live stats) and explicitly check only the accounts you want to include in the proxy pool.
-2. **Loopback-Only &amp; Local API Key Auth**: Binds strictly to `127.0.0.1` (default port `19824`, configurable) with a randomly generated rotatable local key (`sk-agy-local-...`).
+1. **Independent Module &amp; Dedicated Panel**: Lives under [`antigravity-reverse-proxy/`](../../antigravity-reverse-proxy/README.md) with isolated config in `antigravity-reverse-proxy/data/reverse-proxy.json`. Open via Control Center's **⚙️ Pool &amp; Config** button (or `Alt+K`), and when enabled, a dedicated **🌐 Local API Proxy** sidebar entry appears automatically.
+2. **Per-Account Pool Selection &amp; Loopback Key Auth**: Hand-pick authorized Google accounts with individual checkboxes, bound strictly to `127.0.0.1` (default port `19824`) and protected by a rotatable local key (`sk-agy-local-...`).
 3. **Multi-Protocol Endpoints &amp; 429 Failover**:
    - **OpenAI**: `http://127.0.0.1:19824/v1/chat/completions` &amp; `/v1/models` (streaming SSE, `reasoning_content`, `tool_calls`)
    - **Anthropic**: `http://127.0.0.1:19824/v1/messages` (streaming `thinking_delta`, `text_delta`, `tool_use`)
@@ -299,22 +300,24 @@ flowchart LR
     subgraph Desktop["Windows Desktop · Zero app.asar Modification"]
       Launch["launch.cjs Shortcut Wrapper<br/>Dynamic Proxy + Loopback CDP"] --> Boot["boot-on-launch.cjs<br/>1–2s Non-Destructive Inject"]
       Boot --> UI["Modular Renderer Runtime"]
-      UI --> Skin["🎨 Claude Theme<br/>& 2,155+ i18n"]
+      UI --> Skin["🎨 Claude Theme<br/>& 2,867+ i18n"]
       UI --> Tools["📑 Productivity Suite<br/>Speed / Preview / Diff / Pinboard"]
       UI --> AccUI["👥 Account Cards & Capsule"]
       UI --> RelayUI["🔌 Relay Menu & Race"]
-      Control["🎛️ Control Center<br/>14 Independent Toggles"] -. "Live Hot-Toggle" .-> UI
+      UI --> ProxyUI["🌐 Standalone Reverse Proxy UI<br/>⚠️ Default Off"]
+      Control["🎛️ Control Center<br/>5 Independent Modules · 14 Toggles"] -. "Live Hot-Toggle" .-> UI
     end
 
     subgraph LocalDaemon["Loopback Local Services (127.0.0.1)"]
       Daemon["daemon.mjs (:19823)<br/>Settings / Accounts / Relay / Preview"]
       HotSwitch["hot-switch-worker.mjs<br/>Dual-Write + Readback + LS Respawn"]
-      Proxy["reverse-proxy.mjs (:19824)<br/>⚠️ Default Off · Selectable Account Pool"]
+      Proxy["antigravity-reverse-proxy (:19824)<br/>⚠️ Standalone Module · Default Off"]
     end
 
     AccUI <--> Daemon
     RelayUI <--> Daemon
     Tools <--> Daemon
+    ProxyUI <--> Daemon
     Daemon --> HotSwitch
     Control -. "Starts Only When Enabled" .-> Proxy
 ```

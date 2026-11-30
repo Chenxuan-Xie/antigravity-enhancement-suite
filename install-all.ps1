@@ -12,21 +12,28 @@ if (([version]((& $nodeBin --version).Trim().TrimStart('v'))).Major -lt 22) { th
 if (-not $Modules -and -not $NoUi) {
     Add-Type -AssemblyName System.Windows.Forms
     $form = New-Object System.Windows.Forms.Form
-    $form.Text = 'Antigravity Enhancement Suite'; $form.Width = 440; $form.Height = 330
+    $form.Text = 'Antigravity Enhancement Suite'; $form.Width = 480; $form.Height = 375
     $form.StartPosition = 'CenterScreen'; $form.FormBorderStyle = 'FixedDialog'; $form.MaximizeBox = $false
     $choices = @{}
-    $moduleLabels = @('Claude theme / Claude 皮肤','Chinese localization / 中文汉化','Account switcher / 多账号切换','API model switcher / API 中转切换')
-    $moduleKeys = @('skin','i18n','accounts','api')
-    for ($i = 0; $i -lt 4; $i++) {
+    $moduleLabels = @(
+        'Claude theme / Claude 皮肤',
+        'Chinese localization / 中文汉化',
+        'Account switcher / 多账号切换',
+        'API model switcher / API 中转切换',
+        'API reverse proxy / 本地 API 反代（默认关闭·有封号风险）'
+    )
+    $moduleKeys = @('skin','i18n','accounts','api','reverseProxy')
+    for ($i = 0; $i -lt $moduleKeys.Count; $i++) {
         $choice = New-Object System.Windows.Forms.CheckBox
-        $choice.Text = $moduleLabels[$i]; $choice.Left = 22; $choice.Top = 20 + $i * 36; $choice.Width = 380; $choice.Checked = $true
+        $choice.Text = $moduleLabels[$i]; $choice.Left = 22; $choice.Top = 18 + $i * 36; $choice.Width = 430
+        $choice.Checked = ($moduleKeys[$i] -ne 'reverseProxy')
         $form.Controls.Add($choice); $choices[$moduleKeys[$i]] = $choice
     }
     $guardianChoice = New-Object System.Windows.Forms.CheckBox
-    $guardianChoice.Text = 'Update recovery task / 更新自愈计划任务（可选）'; $guardianChoice.Left = 22; $guardianChoice.Top = 168; $guardianChoice.Width = 390
+    $guardianChoice.Text = 'Update recovery task / 更新自愈计划任务（可选）'; $guardianChoice.Left = 22; $guardianChoice.Top = 204; $guardianChoice.Width = 420
     $form.Controls.Add($guardianChoice)
     $button = New-Object System.Windows.Forms.Button
-    $button.Text = 'Install / 安装'; $button.Left = 260; $button.Top = 225; $button.Width = 130; $button.DialogResult = 'OK'
+    $button.Text = 'Install / 安装'; $button.Left = 300; $button.Top = 266; $button.Width = 130; $button.DialogResult = 'OK'
     $form.Controls.Add($button); $form.AcceptButton = $button
     if ($form.ShowDialog() -ne 'OK') { exit 0 }
     $Modules = (($moduleKeys | Where-Object { $choices[$_].Checked }) -join ',')

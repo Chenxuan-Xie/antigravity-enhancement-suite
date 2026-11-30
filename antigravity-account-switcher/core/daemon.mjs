@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { handleAccountApiRequest } from "./api-handler.mjs";
 import { getActiveModelRequestCount } from '../../antigravity-model-switcher/core/api-handler.mjs';
 import suiteSettings from '../../suite/settings.cjs';
-import { syncReverseProxyState } from '../../suite/reverse-proxy.mjs';
+import { syncReverseProxyState } from '../../antigravity-reverse-proxy/core/proxy-server.mjs';
 import { execFile } from 'node:child_process';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));

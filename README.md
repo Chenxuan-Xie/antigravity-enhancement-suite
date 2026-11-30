@@ -4,14 +4,14 @@
 
 <br />
 
-<img src="./assets/banner-hero.svg" width="100%" alt="Antigravity Enhancement Suite — Claude 书卷风换肤、2155+ 全量汉化、多账号热切 v2、可选本机 API 反代池与效率套件" />
+<img src="./assets/banner-hero.svg" width="100%" alt="Antigravity Enhancement Suite — Claude 书卷风换肤、2867+ 全量汉化、多账号热切 v2、独立本机 API 反代组件与效率套件" />
 
 <br />
 
 <p align="center">
   <img src="https://img.shields.io/badge/Antigravity-v2.22--v2.33%2B-D97757?style=for-the-badge" alt="适用版本 Antigravity v2.22-v2.33+" />
   <img src="https://img.shields.io/badge/Platform-Windows%2010%2F11-0078D6?style=for-the-badge" alt="平台 Windows 10/11" />
-  <img src="https://img.shields.io/badge/i18n-2%2C155%2B%20%E8%AF%8D%E6%9D%A1-2E7D47?style=for-the-badge" alt="汉化词条 2155+" />
+  <img src="https://img.shields.io/badge/i18n-2%2C867%2B%20%E8%AF%8D%E6%9D%A1-2E7D47?style=for-the-badge" alt="汉化词条 2867+" />
   <img src="https://img.shields.io/badge/app.asar-%E9%9B%B6%E6%94%B9%E5%86%99%E6%97%A0%E6%8D%9F-6F5B4B?style=for-the-badge" alt="官方 app.asar 零改写" />
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-141413?style=for-the-badge" alt="License MIT" /></a>
 </p>
@@ -20,7 +20,7 @@
   <a href="#-核心能力全景"><strong>✨ 核心亮点</strong></a> &nbsp;·&nbsp;
   <a href="#-精美界面与功能画廊"><strong>🎨 界面画廊</strong></a> &nbsp;·&nbsp;
   <a href="#-快速开始一键安装"><strong>🚀 一键安装</strong></a> &nbsp;·&nbsp;
-  <a href="#五本地-api-反代网关默认关闭--谨慎使用"><strong>🌐 API 反代网关</strong></a> &nbsp;·&nbsp;
+  <a href="#五独立功能组件本地-api-反代网关-antigravity-reverse-proxy默认关闭"><strong>🌐 独立反代组件</strong></a> &nbsp;·&nbsp;
   <a href="#️-工作原理与系统架构"><strong>🏗️ 系统架构</strong></a> &nbsp;·&nbsp;
   <a href="#-隐私与安全边界"><strong>🔒 安全声明</strong></a>
 </p>
@@ -41,7 +41,7 @@
     </td>
     <td width="50%" valign="top">
       <h3>🇨🇳 简体中文全量汉化 2.0</h3>
-      <p>融合 <a href="https://github.com/Silas-02/antigravity-desktop-cn">antigravity-desktop-cn</a> 并补齐 v2.22–v2.33+ 最新词库（<strong>2,155+ 条静态词条 + 动态参数化句式引擎</strong>），覆盖主界面、账户套餐页、轮次无障碍提示、顶栏/右键/托盘菜单；关闭即可无损秒回英文，绝不误翻代码与用户输入。</p>
+      <p>融合并自动跟随上游 <a href="https://github.com/Silas-02/antigravity-desktop-cn">antigravity-desktop-cn</a>（含每日同步工作流），完整补齐 Antigravity v2.22–v2.33+（<strong>2,867+ 条静态词条 + 动态参数化句式引擎</strong>），覆盖主界面、插件市场、账户套餐页、轮次无障碍提示与原生菜单；关闭即无损还原英文。</p>
     </td>
   </tr>
   <tr>
@@ -60,8 +60,8 @@
       <p>包含 <strong>⚡ 模型旁实时 <code>tok/s</code> 输出测速</strong>、<strong>📂 侧边万能文件无损预览（PDF / Word / Excel / PPT / UTF-16 / ZIP / SQLite / ipynb）</strong>、<strong>⇄ 同会话代码演进 Diff</strong>、<strong>🎨 零信任 HTML/SVG 沙盒</strong>、<strong>📌 跨会话暂存匣 (<code>Alt+B</code>)</strong>、<strong>🛡️ 发送前密钥防漏护栏</strong>、<strong>✦ 参数化提示词库 (<code>Alt+P</code>)</strong>、<strong>🧘 沉浸阅读 (<code>Alt+Z</code>)</strong> 与 <strong>⌘ 全能命令面板 (<code>Alt+K</code>)</strong>。</p>
     </td>
     <td width="50%" valign="top">
-      <h3>🌐 本机 API 反代网关（默认关闭）</h3>
-      <p>控制中心内置<strong>默认关闭</strong>的本机回环（<code>127.0.0.1</code>）反代池：可自由勾选已授权的 Google 账号入池，提供 <strong>OpenAI (<code>/v1</code>) · Anthropic (<code>/v1/messages</code>) · Gemini (<code>/v1beta</code>)</strong> 三协议兼容接口、随机本地 Key 鉴权、轮询/高配额/粘性调度及 <code>429</code> 自动故障转移。<br /><sub>⚠️ 反代存在封禁或封号风险，请充分评估后按需开启。</sub></p>
+      <h3>🌐 独立组件：本地 API 反代网关（默认关闭）</h3>
+      <p>作为独立功能模块 <code>antigravity-reverse-proxy/</code>（安装器与控制中心均为<strong>默认关闭</strong>的独立组件），拥有专属管理面板与可选侧栏入口：自由勾选已授权 Google 账号入池，提供 <strong>OpenAI (<code>/v1</code>) · Anthropic (<code>/v1/messages</code>) · Gemini (<code>/v1beta</code>)</strong> 三协议回环网关（<code>127.0.0.1</code>）、本机 Key 鉴权与 <code>429</code> 自动故障转移。<br /><sub>⚠️ 反代存在封禁或封号风险，请充分评估后按需开启。</sub></p>
     </td>
   </tr>
 </table>
@@ -98,19 +98,19 @@
 
 ---
 
-### 🎛️ 增强套件控制中心 · 本机 API 反代账号池（默认关闭）
+### 🎛️ 增强套件控制中心 · 独立功能组件 `antigravity-reverse-proxy`（默认关闭）
 
 <table>
   <tr>
     <td width="50%" align="center" valign="top">
-      <img src="./assets/suite-control-center.png" width="100%" alt="增强套件控制中心：14 项独立功能开关与 4 项外观排版设置" />
+      <img src="./assets/suite-control-center.png" width="100%" alt="增强套件控制中心：五大独立功能模块与 14 项细粒度开关" />
       <br />
-      <sub><strong>🎛️ 增强套件控制中心</strong><br />顶部快捷键胶囊 + 14 项独立模块/显示开关 + 字体/字号/阅读宽度即时生效。</sub>
+      <sub><strong>🎛️ 增强套件控制中心</strong><br />顶部快捷键胶囊 + 五大独立模块开关 + 字体/字号/阅读宽度即时生效；点击反代卡片「⚙️ 配置账号池」直达独立管理面板。</sub>
     </td>
     <td width="50%" align="center" valign="top">
-      <img src="./assets/showcase-reverse-proxy.png" width="100%" alt="控制中心本地 API 反代网关：显眼风险警告、默认关闭开关与可勾选多账号反代池" />
+      <img src="./assets/showcase-reverse-proxy.png" width="100%" alt="独立组件 antigravity-reverse-proxy 管理面板：显眼风险警示、默认关闭总开关、逐账号勾选反代池与三协议一键复制" />
       <br />
-      <sub><strong>🌐 可选本机 API 反代池（默认关闭）</strong><br />顶部红色风险警示 + 逐账号勾选入池 + 端口/调度策略/本地 Key 一键复制与重置。</sub>
+      <sub><strong>🌐 独立组件：本地 API 反代网关（默认关闭）</strong><br />独立弹窗与启用后专属侧栏入口 · 红色封号风险警示 · 自选账号池 · OpenAI / Anthropic / Gemini 三协议一键复制。</sub>
     </td>
   </tr>
 </table>
@@ -251,8 +251,10 @@ powershell -ExecutionPolicy Bypass -File .\install-all.ps1 -RuntimeDir "D:\AppsD
 
 ## 📚 详细功能指南
 
-### 一、Claude 书卷双色皮肤与 2,155+ 全量汉化 (`antigravity-claude-skin`)
+### 一、Claude 书卷双色皮肤与 2,867+ 全量汉化 (`antigravity-claude-skin`)
 - **三档皮肤模式**：在控制中心「外观设置」随时切换 `☀️ 白天（羊皮纸浅色）`、`🌙 黑夜（暖炭黑深色）` 或 `💻 跟随系统`（同步原生标题栏深浅色）。
+- **自动跟随上游词典**：安装器会自动尝试从 `Silas-02/antigravity-desktop-cn` 拉取最新词典（断网自动回退使用内置 2,867+ 词条），完整覆盖 Antigravity 2.3x 插件市场与新版设置页。
+- **自愈计划任务兼容加固**：在严格任务计划 ACL 系统上遇到 `0x80070005` 权限拒绝时，守护注册脚本会自动拉起 UAC 提权重试且避免重复弹窗。
 - **离线衬线排版与阅读宽度**：支持「跟随主题 / 书卷衬线体 / 现代无衬线体」、「小 / 标准 / 大」字号，以及「标准书卷 `51rem` / 宽屏代码 `68rem` / 全宽画布 `92%`」实时切换。
 - **动态代理继承**：桌面与开始菜单启动器每次启动自动读取当前 Windows 系统代理并绕过本机回环地址，不写入全局环境变量，也不保存任何代理节点 IP。
 - 开发者修改源码样式或词典后，运行 `powershell -ExecutionPolicy Bypass -File .\live-reload.ps1` 即可保留数据原地热更新。
@@ -290,15 +292,17 @@ powershell -ExecutionPolicy Bypass -File .\install-all.ps1 -RuntimeDir "D:\AppsD
 
 ---
 
-### 五、本地 API 反代网关（默认关闭 · 谨慎使用）
+### 五、独立功能组件：本地 API 反代网关 (`antigravity-reverse-proxy`，默认关闭)
 
 > [!WARNING]
 > **⚠️ 重要风险提示**：使用本地 API 反代存在风险，**可能导致您的账号 Antigravity 功能被封禁或 Google 账号被封号**。
-> 本功能在安装后**默认保持关闭状态**，不会主动监听反代端口；仅当您充分了解并自愿承担风险，在「增强套件控制中心」手动启用并勾选账号后才会工作。
+> `antigravity-reverse-proxy` 作为**独立可选功能组件**提供，在安装器与控制中心中均**默认关闭**，不会主动监听反代端口或挂载侧栏入口；仅当您充分了解并自愿承担风险后手动开启才会启用。
 
-1. **自主勾选反代账号池**：打开 **「增强套件控制中心」→「本地 API 反代」**，系统会列出所有已授权的 Google 账号（显示套餐徽标、Gemini 剩余额度与实时代理统计）。您可以自由勾选仅将部分或全部账号加入反代池，未勾选的账号绝不会被反代调用。
-2. **严格本机回环 + 本地 Key 鉴权**：反代网关仅绑定 `127.0.0.1`（默认端口 `19824`，可自定义），自动生成高熵本机 Key（`sk-agy-local-...`，支持随时一键复制或重置），所有外部客户端请求必须携带 `Authorization: Bearer <Key>`、`x-api-key` 或 `?key=<Key>`。
-3. **三协议兼容与自动故障转移**：
+1. **独立组件化入口与配置隔离**：
+   - 独立存放于 [`antigravity-reverse-proxy/`](./antigravity-reverse-proxy/README.md)，配置独立保存在 `antigravity-reverse-proxy/data/reverse-proxy.json`（已默认 `.gitignore` 保护）。
+   - 在 **「增强套件控制中心 → 独立功能模块」** 中拥有独立卡片与 **「⚙️ 配置账号池」** 按钮（也可通过 `Alt+K` 直达）；开启后会在左侧边栏挂载专属 **「🌐 本地 API 反代」** 快捷入口，关闭时立即卸载服务与入口。
+2. **自主勾选反代账号池**：在独立管理弹窗中实时列出所有已授权的 Google 账号（含套餐徽标、Gemini 剩余额度与代理次数统计），支持逐个勾选或一键全选/清空，未勾选账号绝不参与反代。
+3. **严格本机回环 + 本地 Key 鉴权 + 三协议自动故障转移**：
    - **OpenAI 兼容**：`http://127.0.0.1:19824/v1/chat/completions` & `/v1/models`（支持流式 SSE、`reasoning_content` 思考流与 `tool_calls`）
    - **Anthropic Messages 兼容**：`http://127.0.0.1:19824/v1/messages`（支持流式 `thinking_delta` / `text_delta` / `tool_use`）
    - **Gemini 原生兼容**：`http://127.0.0.1:19824/v1beta/models/{model}:streamGenerateContent`
@@ -321,22 +325,24 @@ flowchart LR
     subgraph Desktop["Windows 桌面端 · 零改写官方 app.asar"]
       Launch["launch.cjs 快捷方式引导<br/>动态代理 + 回环 CDP"] --> Boot["boot-on-launch.cjs<br/>1~2s 瞬时无损注入"]
       Boot --> UI["渲染层模块化引擎"]
-      UI --> Skin["🎨 Claude 双色皮肤<br/>& 2155+ 全量汉化"]
+      UI --> Skin["🎨 Claude 双色皮肤<br/>& 2867+ 全量汉化"]
       UI --> Tools["📑 效率套件<br/>测速/预览/Diff/暂存/命令面板"]
       UI --> AccUI["👥 多账号卡片 & 胶囊"]
       UI --> RelayUI["🔌 中转模型菜单 & 测速赛马"]
-      Control["🎛️ 增强套件控制中心<br/>14 项独立开关"] -. "实时热切换" .-> UI
+      UI --> ProxyUI["🌐 独立反代管理面板<br/>⚠️ 默认关闭"]
+      Control["🎛️ 增强套件控制中心<br/>5 大独立模块 · 14 项开关"] -. "实时热切换" .-> UI
     end
 
     subgraph LocalDaemon["本机回环后台服务 (127.0.0.1)"]
       Daemon["daemon.mjs (:19823)<br/>设置 / 账号 / 中转 / 预览"]
       HotSwitch["hot-switch-worker.mjs<br/>凭据双写 + 读回校验 + LS 重生确认"]
-      Proxy["reverse-proxy.mjs (:19824)<br/>⚠️ 默认关闭 · 自选账号反代池"]
+      Proxy["antigravity-reverse-proxy (:19824)<br/>⚠️ 独立组件 · 默认关闭 · 自选账号池"]
     end
 
     AccUI <--> Daemon
     RelayUI <--> Daemon
     Tools <--> Daemon
+    ProxyUI <--> Daemon
     Daemon --> HotSwitch
     Control -. "手动显式开启后启动" .-> Proxy
 ```
@@ -372,10 +378,11 @@ antigravity-enhancement-suite/
 ├── install-all.ps1 / uninstall-all.ps1  # 一键安装与卸载脚本
 ├── install-online.ps1 / live-reload.ps1 # 一行在线安装与开发者热更新脚本
 ├── 双击一键安装.cmd / 双击一键卸载.cmd  # Windows 可视化双击入口
-├── suite/                               # 控制中心、本地 API 反代引擎 (reverse-proxy.mjs)、命令面板、输出测速、侧边文件预览、提示词库、暂存匣、对话工具、启动器与全套回归测试
-├── antigravity-claude-skin/             # [模块一] Claude 双色书卷皮肤 + 2,155+ 汉化词典 + 无损引导与自愈守护
+├── suite/                               # 控制中心、命令面板、输出测速、侧边文件预览、提示词库、暂存匣、对话工具、启动器与全套回归测试
+├── antigravity-claude-skin/             # [模块一] Claude 双色书卷皮肤 + 2,867+ 自动同步汉化词典 + 无损引导与 UAC 兼容自愈守护
 ├── antigravity-account-switcher/        # [模块二] Google 多账号无缝热切 v2、凭据校验与 Gemini 优先配额面板
-└── antigravity-model-switcher/          # [模块三] 第三方 API 中转桥接、全模型并发测速赛马与同会话上下文衔接
+├── antigravity-model-switcher/          # [模块三] 第三方 API 中转桥接、全模型并发测速赛马与同会话上下文衔接
+└── antigravity-reverse-proxy/           # [模块四] 独立本地 API 反代网关（默认关闭 · 自选账号池 · OpenAI/Anthropic/Gemini 三协议）
 ```
 
 ---

@@ -231,8 +231,7 @@
       badge: s.reverseProxy ? text('已开启', 'On') : text('默认关闭', 'Off'),
       keywords: 'reverse proxy api gateway pool openai anthropic 反代 代理 账号池 网关',
       run: () => {
-        window.__agySuite?.openCenter?.();
-        setTimeout(() => document.getElementById('agy-suite-proxy-section')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 80);
+        window.__agyReverseProxy?.openModal?.();
       }
     });
 

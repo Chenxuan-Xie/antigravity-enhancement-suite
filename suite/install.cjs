@@ -10,7 +10,7 @@ function copyTree(from,to,filter=()=>true,overwrite=true){
   else if(overwrite||!fs.existsSync(to)){fs.mkdirSync(path.dirname(to),{recursive:true});const temp=to+'.tmp-'+process.pid;fs.copyFileSync(from,temp);fs.renameSync(temp,to);}
 }
 function copyRuntime(from,to){
-  const allowed=['suite','antigravity-claude-skin','antigravity-account-switcher','antigravity-model-switcher'];
+  const allowed=['suite','antigravity-claude-skin','antigravity-account-switcher','antigravity-model-switcher','antigravity-reverse-proxy'];
   for(const name of allowed)copyTree(path.join(from,name),path.join(to,name),file=>{
     const parts=path.relative(path.join(from,name),file).split(path.sep);
     if(parts.some(part=>['.git','node_modules','backup','inspect','i18n-repo','tools-test'].includes(part)))return false;
@@ -20,7 +20,7 @@ function copyRuntime(from,to){
   for(const name of ['install-all.ps1','uninstall-all.ps1','live-reload.ps1','双击一键安装.cmd','双击一键卸载.cmd'])fs.copyFileSync(path.join(from,name),path.join(to,name));
 }
 function migrateData(from,to){
-  for(const name of ['antigravity-account-switcher','antigravity-model-switcher']){
+  for(const name of ['antigravity-account-switcher','antigravity-model-switcher','antigravity-reverse-proxy']){
     const input=path.join(from,name,'data'),output=path.join(to,name,'data');
     if(fs.existsSync(input)&&path.resolve(input)!==path.resolve(output))copyTree(input,output,file=>!file.endsWith('.log')&&!/\.tmp/.test(file),false);
   }
@@ -63,7 +63,7 @@ async function install(options){
     catch(error){if(error.message.includes('请等待'))throw error;}
   }
   const modules=options.modules==='none'?[]:(options.modules||'skin,i18n,accounts,api').split(',').filter(Boolean);
-  if(modules.some(name=>!['skin','i18n','accounts','api'].includes(name)))throw Error('Unknown module selection');
+  if(modules.some(name=>!['skin','i18n','accounts','api','reverseProxy'].includes(name)))throw Error('Unknown module selection');
   if(options.app)process.env.AGY_APP_DIR=path.resolve(options.app);
   const sourcePaths=require('../antigravity-claude-skin/tools/agy-paths.cjs');
   const resources=sourcePaths.resolveResourcesDir();
@@ -96,7 +96,7 @@ async function install(options){
   if(options.legacy)migrateData(path.resolve(options.legacy),runtime);
   if(oldRuntime&&oldRuntime!==runtime)migrateData(oldRuntime,runtime);
   const settings=require(path.join(runtime,'suite','settings.cjs'));
-  const selected=Object.fromEntries(['skin','i18n','accounts','api'].map(key=>[key,modules.includes(key)]));
+  const selected=Object.fromEntries(['skin','i18n','accounts','api','reverseProxy'].map(key=>[key,modules.includes(key)]));
   selected.guardian=options.guardian==='true';settings.writeSettings(selected);
   process.env.AGY_NODE_BIN=process.execPath;
   fs.mkdirSync(path.join(runtime,'antigravity-claude-skin','backup'),{recursive:true});

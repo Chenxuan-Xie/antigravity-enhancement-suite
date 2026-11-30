@@ -14,6 +14,11 @@ antigravity-model-switcher/data/*.log
 antigravity-model-switcher/data/bridges/
 antigravity-model-switcher/data/lifecycle-backups/
 
+# Standalone Local API Reverse Proxy config & logs
+antigravity-reverse-proxy/data/*.json
+!antigravity-reverse-proxy/data/*.example.json
+antigravity-reverse-proxy/data/*.log
+
 # Claude Skin runtime backups, PID files, local path caches & DOM inspection snapshots
 antigravity-claude-skin/backup/
 antigravity-claude-skin/inspect/

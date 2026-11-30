@@ -7,7 +7,7 @@ import {
   saveReverseProxyConfig,
   rotateReverseProxyApiKey,
   syncReverseProxyState,
-} from './reverse-proxy.mjs';
+} from '../antigravity-reverse-proxy/core/proxy-server.mjs';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import path from 'node:path';
