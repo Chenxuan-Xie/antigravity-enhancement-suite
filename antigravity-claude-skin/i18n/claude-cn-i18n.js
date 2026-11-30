@@ -1,4 +1,4 @@
-(()=>{if(window.__agyRendererBundleId==="6313aa75e4fb84fca988bd73feb86223d9410363ff68ba3f120ad2f1335e77a1"&&window.__agySuite)return;if(window.__AGY_MODEL_SWITCHER?.getState().isSendingCustomChat)return;
+(()=>{if(window.__agyRendererBundleId==="ac06a910d00a0df56262d62346e69120018231eca9ebdd584390025aa71f8af5"&&window.__agySuite)return;if(window.__AGY_MODEL_SWITCHER?.getState().isSendingCustomChat)return;
 window.__agySuiteModules={i18n:function(){
 '__ANTIGRAVITY_CHINESE_LOCALIZATION_START__';
 (() => {
@@ -15384,7 +15384,153 @@ window.__agySuiteModules.tokenSpeed=function(){
   };
 })();
 
-};
+};(() => {
+  const API='http://127.0.0.1:19823';
+  window.__agySuiteCleanup?.();
+  let disposed=false,settings=null,saving=false,queued={},pending={},saveTask=null,statusMessage='',statusError=false,poll,scheduled=false,returnFocus=null;
+  const active={};
+  const labels={skin:['Claude 皮肤','Claude theme'],i18n:['中文汉化','Chinese localization'],accounts:['多账号切换','Account switcher'],api:['API 中转切换','API model switcher'],reverseProxy:['本地 API 反代网关（默认关闭）','Local API Reverse Proxy (Default Off)'],outline:['对话目录与导出','Conversation outline & export'],showOutlinePill:['显示对话目录悬浮球','Show floating outline pill'],prompts:['提示词灵感库','Prompt vault & variables'],sidePreview:['侧边万能文件预览','Universal side-panel preview'],tokenSpeed:['对话输出测速 (tok/s)','Token output speed (tok/s)'],guardian:['更新自愈守护（计划任务）','Update recovery (scheduled task)'],showQuota:['显示账号额度','Show account quota'],showUsage:['中转 API Token 消耗','Relay API token usage'],quotaReminder:['配额低水位提醒','Low quota reminders']};
+  const text=(cn,en)=>settings?.i18n?cn:en;
+  const style=document.createElement('style');style.id='agy-suite-style';
+  document.querySelectorAll('.agy-suite-greeting,.agy-claude-hero-greeting,.agy-claude-starter-pills').forEach(el=>el.remove());
+  style.textContent=`#agy-suite-center{border:1px solid var(--border,#8885);border-radius:12px;padding:18px;margin:16px 0;color:var(--foreground,inherit);background:var(--background,inherit);font:13px system-ui}#agy-suite-center h2{font-size:16px;margin:0 0 12px}#agy-suite-center .suite-row{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:8px 0}#agy-suite-center input[type=checkbox]{appearance:none;width:36px;height:20px;border-radius:12px;background:#8887;cursor:pointer;position:relative;flex-shrink:0}#agy-suite-center input[type=checkbox]:after{content:'';position:absolute;width:14px;height:14px;left:3px;top:3px;background:white;border-radius:50%}#agy-suite-center input:checked{background:#bd684b}#agy-suite-center input:checked:after{left:19px}#agy-suite-center select,#agy-suite-center input[type=text]{border:1px solid var(--border,#8885);border-radius:6px;padding:5px;background:var(--background,inherit);color:inherit;max-width:210px}#agy-suite-center input:focus-visible,#agy-suite-center select:focus-visible{outline:2px solid #bd684b;outline-offset:2px}`;
+  document.head.appendChild(style);
+  style.textContent+=`#agy-suite-backdrop{position:fixed;inset:0;z-index:10000;background:#0005;display:flex;align-items:center;justify-content:center;padding:24px}#agy-suite-center{position:relative;width:min(580px,100%);max-height:calc(100vh - 48px);overflow:auto;margin:0;background:var(--agy-bg-primary,var(--background,#fff));color:var(--agy-text-primary,var(--foreground,#222));box-sizing:border-box;box-shadow:0 16px 60px #0003}#agy-suite-close{position:absolute;right:12px;top:10px;border:0;background:transparent;color:inherit;border-radius:6px;padding:4px 8px;cursor:pointer}#agy-suite-close:hover,#agy-suite-close:focus-visible{background:#8882}#agy-suite-sidebar-button{display:flex;align-items:center;gap:8px;width:100%;height:32px;padding:4px 8px;border:0;border-radius:8px;background:transparent;color:inherit;text-align:left;cursor:pointer;font:inherit}#agy-suite-sidebar-button:hover,#agy-suite-sidebar-button:focus-visible{background:var(--sidebar-muted,#8882);outline:none}#agy-suite-sidebar-button svg{flex-shrink:0}#agy-suite-sidebar-button span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px}`;
+  style.textContent+=`#agy-suite-center{width:min(680px,100%);padding:26px;border-radius:20px;font:13px/1.5 system-ui;box-shadow:0 24px 90px #0003}#agy-suite-center h2{font-size:20px;font-weight:600;margin:0;letter-spacing:-.02em}#agy-suite-center .suite-subtitle{margin:5px 0 14px;opacity:.58;font-size:12px}#agy-suite-center .suite-quickbar{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 18px}#agy-suite-center .suite-quick-pill{display:inline-flex;align-items:center;gap:6px;padding:6px 11px;border-radius:999px;border:1px solid #8883;background:transparent;color:inherit;font:500 11.5px system-ui;cursor:pointer;transition:all .15s}#agy-suite-center .suite-quick-pill:hover,#agy-suite-center .suite-quick-pill:focus-visible{border-color:#D97757;color:#D97757;background:rgba(217,119,87,.07);outline:none}#agy-suite-center .suite-quick-kbd{font:500 10px monospace;opacity:.6;padding:1px 5px;border-radius:4px;background:#8882}#agy-suite-center h3{font-size:11px;font-weight:600;letter-spacing:.08em;opacity:.55;margin:20px 0 10px}#agy-suite-center .suite-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}#agy-suite-center .suite-feature{padding:13px 14px;border:1px solid #8882;border-radius:13px;background:#88805;align-items:center;gap:12px;cursor:pointer;transition:border-color .15s,background .15s,box-shadow .15s}#agy-suite-center .suite-feature:hover{background:#8881;border-color:#8884}#agy-suite-center .suite-feature:has(input:checked){border-color:rgba(217,119,87,.38);background:rgba(217,119,87,.045)}#agy-suite-center .suite-feature-wide{grid-column:1 / -1;border-color:rgba(197,87,69,.26);background:rgba(197,87,69,.035)}#agy-suite-center .suite-feature-wide:hover{border-color:rgba(197,87,69,.42)}#agy-suite-center .suite-risk-inline{display:block;margin-top:4px;font-size:11px;line-height:1.45;color:#A63626;font-weight:500}body.theme-dark #agy-suite-center .suite-risk-inline,html.dark #agy-suite-center .suite-risk-inline{color:#F2ADA0}#agy-suite-center .suite-feature-actions{display:flex;align-items:center;gap:10px;flex-shrink:0}#agy-suite-center .suite-config-btn{padding:5px 10px;border-radius:8px;border:1px solid #8883;background:transparent;color:inherit;font:500 11.5px system-ui;cursor:pointer;white-space:nowrap;transition:all .15s}#agy-suite-center .suite-config-btn:hover,#agy-suite-center .suite-config-btn:focus-visible{border-color:#D97757;color:#D97757;background:rgba(217,119,87,.08);outline:none}#agy-suite-center .suite-description{display:block;margin-top:3px;font-size:11px;line-height:1.4;opacity:.58}#agy-suite-center .suite-form{padding:4px 14px;border:1px solid #8882;border-radius:13px}#agy-suite-center .suite-form .suite-row{padding:11px 0}#agy-suite-center .suite-form .suite-row+.suite-row{border-top:1px solid #8881}#agy-suite-center .suite-row{font-size:13px}#agy-suite-center input[type=checkbox]{height:22px;width:38px;transition:background .15s}#agy-suite-center input[type=checkbox]:after{width:16px;height:16px;transition:left .15s}#agy-suite-center input:checked:after{left:19px}#agy-suite-center input[data-pending=true]{opacity:.65;cursor:wait}#agy-suite-center input:disabled,#agy-suite-center select:disabled{opacity:.5;cursor:default}#agy-suite-center select,#agy-suite-center input[type=text]{font:12px system-ui;padding:7px 9px;max-width:230px;background:var(--card,transparent);border-color:#8883;border-radius:8px}#agy-suite-center select option{background:var(--background,#FAF9F5);color:var(--foreground,#141413)}body.theme-dark #agy-suite-center select option,html.dark #agy-suite-center select option{background:#232220;color:#ECE9E2}#agy-suite-center [role=status]{margin:18px 0 0;padding-top:13px;border-top:1px solid #8882;font-size:11px;opacity:.65;min-height:18px}#agy-suite-center [role=status][data-error=true]{color:#c55745;opacity:1}#agy-suite-close{right:20px;top:20px;font-size:20px;line-height:24px;width:32px;height:32px;padding:2px}@media(max-width:560px){#agy-suite-center{padding:20px}#agy-suite-center .suite-grid{grid-template-columns:1fr}#agy-suite-center select,#agy-suite-center input[type=text]{max-width:180px}}`;
+  async function request(patch){const res=await fetch(API+'/api/suite/settings',{method:patch?'POST':'GET',headers:{'Content-Type':'application/json'},body:patch?JSON.stringify(patch):undefined,signal:AbortSignal.timeout(25000)});const data=await res.json();if(!res.ok||!data.ok)throw Error(data.error||'Suite service unavailable');return data.settings;}
+  function apply(next){
+    if(settings&&JSON.stringify(settings)===JSON.stringify(next))return;
+    const previous=settings;
+    settings=next;window.__agySuiteSettings=settings;
+    for(const key of ['i18n','accounts','api','skin','outline','prompts','sidePreview','tokenSpeed']){
+      const enabled=(key==='outline'||key==='prompts'||key==='sidePreview'||key==='tokenSpeed')?next[key]!==false:Boolean(next[key]);
+      if(active[key]===enabled)continue;
+      if(key==='api'&&!enabled&&window.__AGY_MODEL_SWITCHER?.getState().isSendingCustomChat)continue;
+      if(enabled)window.__agySuiteModules[key]?.();
+      else if(key==='i18n')window.__agyCnRestore?.();
+      else if(key==='accounts')window.__agyAccountSwitcherCleanup?.();
+      else if(key==='skin') {window.__agyThemeSwitcherCleanup?.();delete window.__AGY_THEME_SWITCHER;}
+      else if(key==='outline') window.__agyConvToolsCleanup?.();
+      else if(key==='prompts') window.__agyPromptVaultCleanup?.();
+      else if(key==='sidePreview') window.__agySidePreviewCleanup?.();
+      else if(key==='tokenSpeed') window.__agyTokenSpeedCleanup?.();
+      else {window.__AGY_MODEL_SWITCHER_CLEANUP?.();delete window.__AGY_MODEL_SWITCHER;}
+      active[key]=enabled;
+    }
+    let skin=document.getElementById('agy-claude-skin');
+    if(next.skin){if(!skin){skin=document.createElement('style');skin.id='agy-claude-skin';document.head.appendChild(skin);}if(skin.textContent!==window.__agySuiteTheme)skin.textContent=window.__agySuiteTheme;}
+    else {skin?.remove();window.__agyClaudeObserver?.disconnect();delete window.__agyClaudeObserver;document.querySelectorAll('.agy-claude-hero-greeting,.agy-claude-starter-pills').forEach(el=>el.remove());}
+    if(next.skin&&next.themeMode&&(!previous?.skin||previous.themeMode!==next.themeMode))window.__AGY_THEME_SWITCHER?.setMode(next.themeMode,{fromSuite:true});
+    let typography=document.getElementById('agy-suite-typography');
+    if(!typography){typography=document.createElement('style');typography.id='agy-suite-typography';document.head.appendChild(typography);}
+    if(document.head.lastElementChild!==typography)document.head.appendChild(typography);
+    document.getElementById('agy-suite-fonts')?.remove();
+    const font=next.replyFont==='default'?(next.skin?'var(--claude-font-serif)':'inherit'):next.replyFont==='sans'?'system-ui, sans-serif':`'ClaudeSerif', 'Noto Serif SC', 'SimSun', serif`;
+    const size={small:14,standard:15.5,large:18}[next.replySize]||15.5;
+    const width={standard:'51rem',wide:'68rem',full:'min(92vw, 96rem)'}[next.readingWidth||'standard']||'51rem';
+    const typographyCss=next.skin?`:root,html,body{--max-conversation-width:${width}!important}[data-testid="planner-response-text"],.md-divider-spacing{font-family:${font}!important;font-size:${size}px!important}`:'';
+    if(typography.textContent!==typographyCss)typography.textContent=typographyCss;
+    renderCenter(false);mountSidebar();window.dispatchEvent(new CustomEvent('agy-suite-settings-updated'));
+  }
+  function save(patch){
+    if(patch.api===false&&window.__AGY_MODEL_SWITCHER?.getState().isSendingCustomChat){statusError=true;statusMessage=text('请先等待或停止正在运行的 API 请求','Finish or stop the active API request first');renderCenter(false);return Promise.resolve();}
+    Object.assign(queued,patch);Object.assign(pending,patch);statusError=false;statusMessage=text('正在保存…','Saving…');renderCenter(false);
+    if(saveTask)return saveTask;
+    saving=true;
+    saveTask=(async()=>{
+      try{while(Object.keys(queued).length){const update=queued;queued={};const next=await request(update);if(disposed)return;for(const key of Object.keys(update))if(!(key in queued))delete pending[key];apply(next);renderCenter(false);}statusMessage=text('已保存','Saved');}
+      catch(error){queued={};pending={};statusError=true;statusMessage=error.message;}
+      finally{saving=false;saveTask=null;if(!disposed)renderCenter(false);}
+    })();return saveTask;
+  }
+  function mountSidebar(){
+    const api=document.querySelector('[data-agy-custom-api-nav="1"]'),custom=document.querySelector('a[href="/customizations"]');
+    const anchor=api||custom;if(!anchor?.parentElement)return;
+    let button=document.getElementById('agy-suite-sidebar-button');
+    if(!button){button=document.createElement('button');button.id='agy-suite-sidebar-button';button.type='button';button.setAttribute('data-ag-localization-skip','true');button.setAttribute('aria-haspopup','dialog');button.innerHTML='<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="3" fill="var(--agy-bg-primary,var(--background,#fff))"/><circle cx="15" cy="17" r="3" fill="var(--agy-bg-primary,var(--background,#fff))"/></svg><span></span>';button.onclick=openCenter;}
+    const name=text('增强套件控制中心','Enhancement Suite');if(button.lastElementChild.textContent!==name)button.lastElementChild.textContent=name;
+    if(api){if(button.nextElementSibling!==api)api.before(button);}
+    else if(custom.nextElementSibling!==button)custom.after(button);
+  }
+  function closeCenter(){document.getElementById('agy-suite-backdrop')?.remove();returnFocus?.focus();returnFocus=null;}
+  function openCenter(){
+    if(document.getElementById('agy-suite-backdrop'))return;
+    returnFocus=document.activeElement;const backdrop=document.createElement('div');backdrop.id='agy-suite-backdrop';backdrop.setAttribute('data-ag-localization-skip','true');backdrop.addEventListener('click',event=>{if(event.target===backdrop)closeCenter();});document.body.appendChild(backdrop);renderCenter();document.getElementById('agy-suite-close')?.focus();
+  }
+  function onKey(event){
+    const center=document.getElementById('agy-suite-center');if(!center)return;
+    if(event.key==='Escape'){event.preventDefault();closeCenter();}
+    else if(event.key==='Tab'){const focus=[...center.querySelectorAll('button,input,select')].filter(el=>!el.disabled);const first=focus[0],last=focus.at(-1);if(event.shiftKey&&document.activeElement===first){event.preventDefault();last?.focus();}else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first?.focus();}}
+  }
+  function renderCenter(rebuild=true){
+    if(!settings)return;
+    const anchor=document.getElementById('agy-suite-backdrop');
+    let center=document.getElementById('agy-suite-center');if(!anchor)return;
+    if(!center){center=document.createElement('section');center.id='agy-suite-center';center.setAttribute('data-ag-localization-skip','true');center.setAttribute('role','dialog');center.setAttribute('aria-modal','true');center.setAttribute('aria-labelledby','agy-suite-heading');anchor.prepend(center);rebuild=true;}
+    else if(center.parentElement!==anchor)anchor.prepend(center);
+    if(!rebuild&&center.dataset.locale===String(settings.i18n)){
+      for(const input of center.querySelectorAll('[data-setting]')){const key=input.dataset.setting,value=key in pending?pending[key]:settings[key];if(input.type==='checkbox')input.checked=(key==='outline'||key==='prompts'||key==='sidePreview'||key==='tokenSpeed')?value!==false:Boolean(value);else if(document.activeElement!==input)input.value=value??'';input.disabled=key in pending||(['themeMode','replyFont','replySize','readingWidth'].includes(key)&&!settings.skin);const waiting=String(key in pending);if(input.dataset.pending!==waiting)input.dataset.pending=waiting;}
+      const status=center.querySelector('[role=status]'),message=statusMessage||text('设置自动保存到本机','Settings save automatically on this device');if(status.textContent!==message)status.textContent=message;status.dataset.error=String(statusError);return;
+    }
+    const focused=center.contains(document.activeElement)?document.activeElement.dataset.setting:null;
+    if(focused&&(document.activeElement.type==='text'||document.activeElement.tagName==='SELECT'))return;
+    center.dataset.locale=String(settings.i18n);
+    center.replaceChildren();const heading=document.createElement('h2');heading.id='agy-suite-heading';heading.textContent=text('增强套件控制中心','Enhancement Suite');center.appendChild(heading);
+    const subtitle=document.createElement('p');subtitle.className='suite-subtitle';subtitle.textContent=text('按需启用，让工作空间更顺手','Make this workspace yours, one feature at a time');center.appendChild(subtitle);
+    const quickbar=document.createElement('div');quickbar.className='suite-quickbar';
+    for(const [id,zh,en,kbd,fn] of [['agy-suite-open-palette','⌘ 全能命令面板','⌘ Command Palette','Alt+K',()=>{closeCenter();window.__agyCommandPalette?.open();}],['agy-suite-open-prompts','✦ 提示词灵感库','✦ Prompt Vault','Alt+P',()=>{closeCenter();window.__agyPromptVault?.open();}],['agy-suite-open-pinboard','📌 跨会话暂存匣','📌 Context Pinboard','Alt+B',()=>{closeCenter();window.__agyPinboard?.open();}],['agy-suite-open-outline','📑 对话目录与导出','📑 Conversation Outline','Alt+O',()=>{closeCenter();window.__agyConvTools?.open();}],['agy-suite-open-zen','🧘 沉浸阅读','🧘 Zen Focus','Alt+Z',()=>{closeCenter();window.__agyConvTools?.toggleZenMode?.();}]] ){
+      const pill=document.createElement('button');pill.type='button';pill.id=id;pill.className='suite-quick-pill';pill.onclick=fn;
+      const lbl=document.createElement('span');lbl.textContent=text(zh,en);const keyEl=document.createElement('span');keyEl.className='suite-quick-kbd';keyEl.textContent=kbd;
+      pill.append(lbl,keyEl);quickbar.appendChild(pill);
+    }
+    center.appendChild(quickbar);
+    const close=document.createElement('button');close.id='agy-suite-close';close.type='button';close.textContent='×';close.setAttribute('aria-label',text('关闭','Close'));close.onclick=closeCenter;center.appendChild(close);
+    const section=(title,classes)=>{const h=document.createElement('h3');h.textContent=title;const content=document.createElement('div');content.className=classes;center.append(h,content);return content;};
+    const modules=section(text('独立功能模块','INDEPENDENT MODULES'),'suite-grid'),appearance=section(text('外观设置','APPEARANCE'),'suite-form'),options=section(text('显示与后台','DISPLAY & BACKGROUND'),'suite-form');
+    const descriptions={skin:['暖白与深色主题，自定义字体','Warm light and dark themes, custom typography'],i18n:['中文菜单与界面文案','Chinese menus and interface'],accounts:['切换账号，查看剩余额度','Switch accounts and view quota'],api:['接入自己的服务商与模型','Connect your providers and models'],reverseProxy:['独立反代组件 (antigravity-reverse-proxy)：自选已授权账号入池，提供 OpenAI/Anthropic/Gemini 本机接口','Standalone module (antigravity-reverse-proxy): select authorized accounts for local OpenAI/Anthropic/Gemini proxy'],outline:['按 Alt+O 调出对话轮次目录、重点星标与 Markdown/HTML 导出','Press Alt+O for turn outline, bookmarks & Markdown/HTML export'],showOutlinePill:['在对话侧边常驻显示轮次悬浮按钮（悬浮球右上角 × 可随时一键隐藏）','Floating turn badge on conversation edge (click × on badge to hide anytime)'],prompts:['输入框快捷调出 {{参数}} 提示词模板与实时填空（Alt+P）','Parameterized {{variable}} prompt templates & live fill-in (Alt+P)'],sidePreview:['侧边栏直接预览 PDF、Word/Excel/PPT、UTF-16、压缩包与 SQLite','Preview PDF, Word/Excel/PPT, UTF-16, ZIP & SQLite right in side panel'],tokenSpeed:['在模型选择旁实时显示当前对话的 tok/s 输出速度','Show current conversation tok/s output speed beside the model selector'],guardian:['官方更新后自动恢复套件','Recover the suite after app updates'],showUsage:['仅统计中转 API，官方模型不计入','Relay API only; excludes official models']};
+    for(const key of Object.keys(labels)){
+      const row=document.createElement('label');row.className='suite-row';const label=document.createElement('span');label.textContent=labels[key][settings.i18n?0:1];
+      if(descriptions[key]){const desc=document.createElement('small');desc.className='suite-description';desc.textContent=descriptions[key][settings.i18n?0:1];label.appendChild(desc);}
+      if(key==='reverseProxy'){
+        const riskLine=document.createElement('small');riskLine.className='suite-risk-inline';riskLine.id='agy-suite-proxy-risk';
+        riskLine.textContent=text('⚠️ 风险提示：反代存在风险，可能导致账号 Antigravity 功能被封禁或封号。','⚠️ Risk Warning: Reverse-proxying may cause Antigravity feature suspension or account ban.');
+        label.appendChild(riskLine);
+      }
+      const input=document.createElement('input');input.type='checkbox';input.setAttribute('role','switch');input.setAttribute('aria-label',labels[key][settings.i18n?0:1]);input.dataset.setting=key;input.checked=(key==='outline'||key==='prompts'||key==='sidePreview'||key==='tokenSpeed')?settings[key]!==false:Boolean(settings[key]);input.onchange=()=>save({[key]:input.checked});
+      if(key==='reverseProxy'){
+        row.classList.add('suite-feature','suite-feature-wide');
+        const rightWrap=document.createElement('div');rightWrap.className='suite-feature-actions';
+        const cfgBtn=document.createElement('button');cfgBtn.type='button';cfgBtn.id='agy-suite-open-proxy';cfgBtn.className='suite-config-btn';
+        cfgBtn.textContent=text('⚙️ 配置账号池','⚙️ Pool & Config');
+        cfgBtn.onclick=(e)=>{e.preventDefault();e.stopPropagation();closeCenter();window.__agyReverseProxy?.openModal?.();};
+        rightWrap.append(cfgBtn,input);
+        row.append(label,rightWrap);
+        modules.appendChild(row);
+      }else{
+        row.append(label,input);
+        if(['skin','i18n','accounts','api'].includes(key)){row.classList.add('suite-feature');modules.appendChild(row);}
+        else options.appendChild(row);
+      }
+    }
+    for(const [key,cn,en,options] of [['themeMode','切换皮肤（白天/黑夜/跟随系统）','Skin theme mode',[['light','☀️ 白天（羊皮纸浅色）','☀️ Light (Warm Parchment)'],['dark','🌙 黑夜（暖炭黑深色）','🌙 Dark (Warm Charcoal)'],['system','💻 跟随系统','💻 Follow System']]],['replyFont','AI 回复字体','Reply font',[['default','跟随主题','Follow theme'],['serif','书卷衬线体','Serif'],['sans','现代无衬线体','Sans serif']]],['replySize','字号','Reply size',[['small','小','Small'],['standard','标准','Standard'],['large','大','Large']]],['readingWidth','对话阅读宽度','Reading width',[['standard','标准书卷（51rem）','Standard (51rem)'],['wide','宽屏代码（68rem）','Wide (68rem)'],['full','全宽画布（92%）','Full width (92%)']]]]){
+      const row=document.createElement('label');row.className='suite-row';row.appendChild(document.createTextNode(text(cn,en)));
+      const input=document.createElement(options?'select':'input');if(!options){input.type='text';input.maxLength=60;}
+      else for(const [value,zh,english] of options){const option=document.createElement('option');option.value=value;option.textContent=text(zh,english);input.appendChild(option);}
+      input.dataset.setting=key;input.value=settings[key]||(key==='themeMode'?'light':key==='readingWidth'?'standard':'');input.onchange=()=>save({[key]:input.value});if(!options)input.oninput=()=>{clearTimeout(input.debounce);input.debounce=setTimeout(()=>save({[key]:input.value}),400);};row.appendChild(input);appearance.appendChild(row);
+    }
+    const status=document.createElement('p');status.setAttribute('role','status');center.appendChild(status);renderCenter(false);
+    if(focused)center.querySelector('[data-setting="'+focused+'"]')?.focus();
+  }
+  function refreshUI(){if(disposed||scheduled)return;scheduled=true;requestAnimationFrame(()=>{scheduled=false;if(settings){renderCenter(false);mountSidebar();}});}
+  const observer=new MutationObserver(refreshUI);observer.observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:['style','class','hidden']});
+  async function refresh(){try{if(!disposed&&!saving)apply(await request());}catch(error){if(!settings)console.warn('[Suite]',error.message);}}
+  if(window.__agySuiteInitialSettings){const initial=window.__agySuiteInitialSettings;delete window.__agySuiteInitialSettings;apply(initial);}
+  poll=setInterval(refresh,5000);refresh();
+  document.addEventListener('keydown',onKey);
+  window.__agySuite={apply,save,getSettings:()=>settings,refresh,openCenter,closeCenter,isSaving:()=>saving};
+  window.__agySuiteCleanup=()=>{disposed=true;observer.disconnect();clearInterval(poll);document.removeEventListener('keydown',onKey);window.__agyConvToolsCleanup?.();window.__agyPromptVaultCleanup?.();window.__agyPinboardCleanup?.();window.__agySidePreviewCleanup?.();window.__agyTokenSpeedCleanup?.();window.__agyReverseProxyCleanup?.();window.__agyCommandPaletteCleanup?.();style.remove();document.getElementById('agy-suite-center')?.remove();document.getElementById('agy-suite-backdrop')?.remove();document.getElementById('agy-suite-sidebar-button')?.remove();};
+})();
+
 /**
  * Antigravity Reverse Proxy — Standalone Configuration Panel & Optional Sidebar Entry
  * Independent component under antigravity-reverse-proxy/ (Default OFF, loopback 127.0.0.1 only)
@@ -15404,6 +15550,7 @@ window.__agySuiteModules.tokenSpeed=function(){
   const isCn = () => window.__agySuiteSettings?.i18n !== false;
   const text = (cn, en) => (isCn() ? cn : en);
 
+  document.querySelectorAll('#agy-reverse-proxy-style').forEach((el) => el.remove());
   const style = document.createElement('style');
   style.id = 'agy-reverse-proxy-style';
   style.textContent = `
@@ -15413,7 +15560,7 @@ window.__agySuiteModules.tokenSpeed=function(){
       color: inherit; text-align: left; cursor: pointer; font: inherit;
     }
     #agy-rp-sidebar-btn:hover, #agy-rp-sidebar-btn:focus-visible {
-      background: var(--sidebar-muted, #8882); outline: none;
+      background: var(--sidebar-muted, rgba(136,136,136,.14)); outline: none;
     }
     #agy-rp-sidebar-btn svg { flex-shrink: 0; color: #D97757; }
     #agy-rp-sidebar-btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
@@ -15422,17 +15569,19 @@ window.__agySuiteModules.tokenSpeed=function(){
       margin-left: auto; flex-shrink: 0; box-shadow: 0 0 0 3px rgba(46,125,71,.18);
     }
     #agy-reverse-proxy-backdrop {
-      position: fixed; inset: 0; z-index: 10010; background: rgba(0,0,0,.38);
-      display: flex; align-items: center; justify-content: center; padding: 24px;
+      position: fixed !important; inset: 0 !important; z-index: 10010 !important;
+      background: rgba(0,0,0,.42) !important; backdrop-filter: blur(4px);
+      display: flex !important; align-items: center !important; justify-content: center !important;
+      padding: 24px !important; box-sizing: border-box !important;
     }
     #agy-reverse-proxy-modal {
-      position: relative; width: min(680px, 100%); max-height: calc(100vh - 48px);
-      overflow-y: auto; padding: 24px 26px; border-radius: 20px;
+      position: relative !important; width: min(680px, 100%) !important; max-height: calc(100vh - 48px) !important;
+      overflow-y: auto !important; padding: 24px 26px !important; border-radius: 20px !important;
       border: 1px solid var(--border, rgba(20,20,19,.12));
       background: var(--agy-bg-primary, var(--background, #FAF9F5));
       color: var(--agy-text-primary, var(--foreground, #141413));
       box-shadow: 0 24px 90px rgba(0,0,0,.22); font: 13px/1.5 system-ui;
-      box-sizing: border-box; display: flex; flex-direction: column; gap: 14px;
+      box-sizing: border-box !important; display: flex !important; flex-direction: column !important; gap: 14px;
     }
     body.theme-dark #agy-reverse-proxy-modal, html.dark #agy-reverse-proxy-modal {
       background: #22211F; color: #ECE9E2; border-color: rgba(236,233,226,.14);
@@ -15447,10 +15596,10 @@ window.__agySuiteModules.tokenSpeed=function(){
       border: 0; background: transparent; color: inherit; border-radius: 8px;
       width: 32px; height: 32px; font-size: 20px; line-height: 24px; cursor: pointer; flex-shrink: 0;
     }
-    .agy-rp-close:hover { background: #8882; }
+    .agy-rp-close:hover { background: rgba(136,136,136,.16); }
     .agy-rp-badge {
       display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px;
-      border-radius: 999px; font-size: 11px; font-weight: 600; border: 1px solid #8883; opacity: .82;
+      border-radius: 999px; font-size: 11px; font-weight: 600; border: 1px solid rgba(136,136,136,.28); opacity: .82;
     }
     .agy-rp-badge[data-running="true"] {
       border-color: rgba(46,125,71,.42); background: rgba(46,125,71,.12); color: #2E7D47; opacity: 1;
@@ -15465,13 +15614,13 @@ window.__agySuiteModules.tokenSpeed=function(){
       background: rgba(217,119,87,.15); border-color: rgba(242,150,130,.38); color: #F4B3A4;
     }
     .agy-rp-card {
-      padding: 13px 15px; border-radius: 13px; border: 1px solid #8882;
-      background: rgba(136,136,136,.03); display: flex; flex-direction: column; gap: 10px;
+      padding: 13px 15px; border-radius: 13px; border: 1px solid rgba(136,136,136,.18);
+      background: rgba(136,136,136,.04); display: flex; flex-direction: column; gap: 10px;
     }
     .agy-rp-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
     .agy-rp-switch {
       appearance: none; width: 40px; height: 22px; border-radius: 12px;
-      background: #8887; cursor: pointer; position: relative; flex-shrink: 0; transition: background .15s;
+      background: rgba(136,136,136,.46); cursor: pointer; position: relative; flex-shrink: 0; transition: background .15s;
     }
     .agy-rp-switch:after {
       content: ''; position: absolute; width: 16px; height: 16px; left: 3px; top: 3px;
@@ -15483,7 +15632,7 @@ window.__agySuiteModules.tokenSpeed=function(){
     .agy-rp-pool-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
     .agy-rp-pool-actions { display: flex; gap: 6px; align-items: center; }
     .agy-rp-btn {
-      padding: 5px 10px; border-radius: 8px; border: 1px solid #8883;
+      padding: 5px 10px; border-radius: 8px; border: 1px solid rgba(136,136,136,.28);
       background: transparent; color: inherit; font: 500 11.5px system-ui;
       cursor: pointer; white-space: nowrap; transition: all .15s;
     }
@@ -15495,9 +15644,9 @@ window.__agySuiteModules.tokenSpeed=function(){
     }
     .agy-rp-pool-item {
       display: flex; align-items: center; gap: 10px; padding: 8px 11px;
-      border-radius: 10px; border: 1px solid #8882; cursor: pointer; transition: all .15s;
+      border-radius: 10px; border: 1px solid rgba(136,136,136,.18); cursor: pointer; transition: all .15s;
     }
-    .agy-rp-pool-item:hover { border-color: #8884; background: #88808; }
+    .agy-rp-pool-item:hover { border-color: rgba(136,136,136,.32); background: rgba(136,136,136,.07); }
     .agy-rp-pool-item[data-selected="true"] {
       border-color: rgba(217,119,87,.45); background: rgba(217,119,87,.06);
     }
@@ -15505,14 +15654,14 @@ window.__agySuiteModules.tokenSpeed=function(){
     .agy-rp-acc-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
     .agy-rp-acc-name { font-size: 12.5px; font-weight: 600; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
     .agy-rp-acc-email { font-size: 11px; opacity: .66; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .agy-rp-pill { font-size: 10px; padding: 1px 6px; border-radius: 999px; background: #88818; font-weight: 500; }
+    .agy-rp-pill { font-size: 10px; padding: 1px 6px; border-radius: 999px; background: rgba(136,136,136,.14); font-weight: 500; }
     .agy-rp-pill[data-tone="ok"] { background: rgba(46,125,71,.14); color: #2E7D47; }
     .agy-rp-pill[data-tone="warn"] { background: rgba(197,87,69,.15); color: #B54534; }
     .agy-rp-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 14px; }
     .agy-rp-field { display: flex; flex-direction: column; gap: 4px; font-size: 11.5px; }
     .agy-rp-field > span { opacity: .7; font-weight: 500; }
     .agy-rp-field input, .agy-rp-field select {
-      border: 1px solid #8883; border-radius: 8px; padding: 7px 9px;
+      border: 1px solid rgba(136,136,136,.28); border-radius: 8px; padding: 7px 9px;
       background: var(--card, transparent); color: inherit; font: 12px system-ui; width: 100%;
     }
     .agy-rp-field select option { background: var(--background, #FAF9F5); color: var(--foreground, #141413); }
@@ -15521,7 +15670,7 @@ window.__agySuiteModules.tokenSpeed=function(){
     .agy-rp-code {
       flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
       font: 11.5px ui-monospace, Consolas, monospace; padding: 6px 9px;
-      border-radius: 8px; border: 1px solid #8883; background: #88808;
+      border-radius: 8px; border: 1px solid rgba(136,136,136,.28); background: rgba(136,136,136,.07);
     }
     .agy-rp-endpoints { display: flex; flex-direction: column; gap: 6px; }
     .agy-rp-ep-row { display: flex; align-items: center; gap: 8px; font-size: 11.5px; }
@@ -15530,12 +15679,16 @@ window.__agySuiteModules.tokenSpeed=function(){
     .agy-rp-status[data-error="true"] { color: #C55745; opacity: 1; }
     @media (max-width: 580px) { .agy-rp-grid { grid-template-columns: 1fr; } }
   `;
-  document.head.appendChild(style);
+  function ensureStyle() {
+    if (disposed) return;
+    if (!style.isConnected) document.head.appendChild(style);
+  }
+  ensureStyle();
 
   async function requestProxy(patch) {
     const res = await fetch(API + '/api/suite/reverse-proxy', {
       method: patch ? 'POST' : 'GET',
-      headers: { 'Content-Type': 'application/json' },
+      headers: patch ? { 'Content-Type': 'application/json' } : undefined,
       body: patch ? JSON.stringify(patch) : undefined,
       signal: AbortSignal.timeout(15000),
     });
@@ -15548,6 +15701,7 @@ window.__agySuiteModules.tokenSpeed=function(){
   async function refresh() {
     if (disposed || loading) return;
     loading = true;
+    if (!proxyState) renderModal();
     try {
       proxyState = await requestProxy();
       noticeError = false;
@@ -15593,13 +15747,16 @@ window.__agySuiteModules.tokenSpeed=function(){
   }
 
   function closeModal() {
-    document.getElementById('agy-reverse-proxy-backdrop')?.remove();
+    document.querySelectorAll('#agy-reverse-proxy-backdrop').forEach((el) => el.remove());
     returnFocus?.focus?.();
     returnFocus = null;
   }
 
   function openModal() {
+    if (disposed) return;
+    ensureStyle();
     if (document.getElementById('agy-reverse-proxy-backdrop')) {
+      renderModal();
       refresh();
       return;
     }
@@ -15611,8 +15768,8 @@ window.__agySuiteModules.tokenSpeed=function(){
       if (e.target === backdrop) closeModal();
     });
     document.body.appendChild(backdrop);
-    renderModal();
     refresh();
+    renderModal();
     document.getElementById('agy-rp-close-btn')?.focus();
   }
 
@@ -15978,6 +16135,8 @@ window.__agySuiteModules.tokenSpeed=function(){
   }
 
   function mountSidebarEntry() {
+    if (disposed) return;
+    ensureStyle();
     const enabled = Boolean(window.__agySuiteSettings?.reverseProxy);
     const existing = document.getElementById('agy-rp-sidebar-btn');
     if (!enabled) {
@@ -16019,164 +16178,20 @@ window.__agySuiteModules.tokenSpeed=function(){
   observer.observe(document.documentElement, { childList: true, subtree: true });
   mountSidebarEntry();
 
-  window.__agyReverseProxy = { openModal, closeModal, refresh };
+  const apiObj = { openModal, closeModal, refresh };
+  window.__agyReverseProxy = apiObj;
   window.__agyReverseProxyCleanup = () => {
     disposed = true;
     observer.disconnect();
     window.removeEventListener('agy-suite-settings-updated', onSettingsUpdated);
     document.removeEventListener('keydown', onKeyDown);
     closeModal();
-    document.getElementById('agy-rp-sidebar-btn')?.remove();
+    document.querySelectorAll('#agy-rp-sidebar-btn').forEach((el) => el.remove());
     style.remove();
+    if (window.__agyReverseProxy === apiObj) delete window.__agyReverseProxy;
   };
 })();
 
-(() => {
-  const API='http://127.0.0.1:19823';
-  window.__agySuiteCleanup?.();
-  let disposed=false,settings=null,saving=false,queued={},pending={},saveTask=null,statusMessage='',statusError=false,poll,scheduled=false,returnFocus=null;
-  const active={};
-  const labels={skin:['Claude 皮肤','Claude theme'],i18n:['中文汉化','Chinese localization'],accounts:['多账号切换','Account switcher'],api:['API 中转切换','API model switcher'],reverseProxy:['本地 API 反代网关（默认关闭）','Local API Reverse Proxy (Default Off)'],outline:['对话目录与导出','Conversation outline & export'],showOutlinePill:['显示对话目录悬浮球','Show floating outline pill'],prompts:['提示词灵感库','Prompt vault & variables'],sidePreview:['侧边万能文件预览','Universal side-panel preview'],tokenSpeed:['对话输出测速 (tok/s)','Token output speed (tok/s)'],guardian:['更新自愈守护（计划任务）','Update recovery (scheduled task)'],showQuota:['显示账号额度','Show account quota'],showUsage:['中转 API Token 消耗','Relay API token usage'],quotaReminder:['配额低水位提醒','Low quota reminders']};
-  const text=(cn,en)=>settings?.i18n?cn:en;
-  const style=document.createElement('style');style.id='agy-suite-style';
-  document.querySelectorAll('.agy-suite-greeting,.agy-claude-hero-greeting,.agy-claude-starter-pills').forEach(el=>el.remove());
-  style.textContent=`#agy-suite-center{border:1px solid var(--border,#8885);border-radius:12px;padding:18px;margin:16px 0;color:var(--foreground,inherit);background:var(--background,inherit);font:13px system-ui}#agy-suite-center h2{font-size:16px;margin:0 0 12px}#agy-suite-center .suite-row{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:8px 0}#agy-suite-center input[type=checkbox]{appearance:none;width:36px;height:20px;border-radius:12px;background:#8887;cursor:pointer;position:relative;flex-shrink:0}#agy-suite-center input[type=checkbox]:after{content:'';position:absolute;width:14px;height:14px;left:3px;top:3px;background:white;border-radius:50%}#agy-suite-center input:checked{background:#bd684b}#agy-suite-center input:checked:after{left:19px}#agy-suite-center select,#agy-suite-center input[type=text]{border:1px solid var(--border,#8885);border-radius:6px;padding:5px;background:var(--background,inherit);color:inherit;max-width:210px}#agy-suite-center input:focus-visible,#agy-suite-center select:focus-visible{outline:2px solid #bd684b;outline-offset:2px}`;
-  document.head.appendChild(style);
-  style.textContent+=`#agy-suite-backdrop{position:fixed;inset:0;z-index:10000;background:#0005;display:flex;align-items:center;justify-content:center;padding:24px}#agy-suite-center{position:relative;width:min(580px,100%);max-height:calc(100vh - 48px);overflow:auto;margin:0;background:var(--agy-bg-primary,var(--background,#fff));color:var(--agy-text-primary,var(--foreground,#222));box-sizing:border-box;box-shadow:0 16px 60px #0003}#agy-suite-close{position:absolute;right:12px;top:10px;border:0;background:transparent;color:inherit;border-radius:6px;padding:4px 8px;cursor:pointer}#agy-suite-close:hover,#agy-suite-close:focus-visible{background:#8882}#agy-suite-sidebar-button{display:flex;align-items:center;gap:8px;width:100%;height:32px;padding:4px 8px;border:0;border-radius:8px;background:transparent;color:inherit;text-align:left;cursor:pointer;font:inherit}#agy-suite-sidebar-button:hover,#agy-suite-sidebar-button:focus-visible{background:var(--sidebar-muted,#8882);outline:none}#agy-suite-sidebar-button svg{flex-shrink:0}#agy-suite-sidebar-button span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px}`;
-  style.textContent+=`#agy-suite-center{width:min(680px,100%);padding:26px;border-radius:20px;font:13px/1.5 system-ui;box-shadow:0 24px 90px #0003}#agy-suite-center h2{font-size:20px;font-weight:600;margin:0;letter-spacing:-.02em}#agy-suite-center .suite-subtitle{margin:5px 0 14px;opacity:.58;font-size:12px}#agy-suite-center .suite-quickbar{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 18px}#agy-suite-center .suite-quick-pill{display:inline-flex;align-items:center;gap:6px;padding:6px 11px;border-radius:999px;border:1px solid #8883;background:transparent;color:inherit;font:500 11.5px system-ui;cursor:pointer;transition:all .15s}#agy-suite-center .suite-quick-pill:hover,#agy-suite-center .suite-quick-pill:focus-visible{border-color:#D97757;color:#D97757;background:rgba(217,119,87,.07);outline:none}#agy-suite-center .suite-quick-kbd{font:500 10px monospace;opacity:.6;padding:1px 5px;border-radius:4px;background:#8882}#agy-suite-center h3{font-size:11px;font-weight:600;letter-spacing:.08em;opacity:.55;margin:20px 0 10px}#agy-suite-center .suite-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}#agy-suite-center .suite-feature{padding:13px 14px;border:1px solid #8882;border-radius:13px;background:#88805;align-items:center;gap:12px;cursor:pointer;transition:border-color .15s,background .15s,box-shadow .15s}#agy-suite-center .suite-feature:hover{background:#8881;border-color:#8884}#agy-suite-center .suite-feature:has(input:checked){border-color:rgba(217,119,87,.38);background:rgba(217,119,87,.045)}#agy-suite-center .suite-feature-wide{grid-column:1 / -1;border-color:rgba(197,87,69,.26);background:rgba(197,87,69,.035)}#agy-suite-center .suite-feature-wide:hover{border-color:rgba(197,87,69,.42)}#agy-suite-center .suite-risk-inline{display:block;margin-top:4px;font-size:11px;line-height:1.45;color:#A63626;font-weight:500}body.theme-dark #agy-suite-center .suite-risk-inline,html.dark #agy-suite-center .suite-risk-inline{color:#F2ADA0}#agy-suite-center .suite-feature-actions{display:flex;align-items:center;gap:10px;flex-shrink:0}#agy-suite-center .suite-config-btn{padding:5px 10px;border-radius:8px;border:1px solid #8883;background:transparent;color:inherit;font:500 11.5px system-ui;cursor:pointer;white-space:nowrap;transition:all .15s}#agy-suite-center .suite-config-btn:hover,#agy-suite-center .suite-config-btn:focus-visible{border-color:#D97757;color:#D97757;background:rgba(217,119,87,.08);outline:none}#agy-suite-center .suite-description{display:block;margin-top:3px;font-size:11px;line-height:1.4;opacity:.58}#agy-suite-center .suite-form{padding:4px 14px;border:1px solid #8882;border-radius:13px}#agy-suite-center .suite-form .suite-row{padding:11px 0}#agy-suite-center .suite-form .suite-row+.suite-row{border-top:1px solid #8881}#agy-suite-center .suite-row{font-size:13px}#agy-suite-center input[type=checkbox]{height:22px;width:38px;transition:background .15s}#agy-suite-center input[type=checkbox]:after{width:16px;height:16px;transition:left .15s}#agy-suite-center input:checked:after{left:19px}#agy-suite-center input[data-pending=true]{opacity:.65;cursor:wait}#agy-suite-center input:disabled,#agy-suite-center select:disabled{opacity:.5;cursor:default}#agy-suite-center select,#agy-suite-center input[type=text]{font:12px system-ui;padding:7px 9px;max-width:230px;background:var(--card,transparent);border-color:#8883;border-radius:8px}#agy-suite-center select option{background:var(--background,#FAF9F5);color:var(--foreground,#141413)}body.theme-dark #agy-suite-center select option,html.dark #agy-suite-center select option{background:#232220;color:#ECE9E2}#agy-suite-center [role=status]{margin:18px 0 0;padding-top:13px;border-top:1px solid #8882;font-size:11px;opacity:.65;min-height:18px}#agy-suite-center [role=status][data-error=true]{color:#c55745;opacity:1}#agy-suite-close{right:20px;top:20px;font-size:20px;line-height:24px;width:32px;height:32px;padding:2px}@media(max-width:560px){#agy-suite-center{padding:20px}#agy-suite-center .suite-grid{grid-template-columns:1fr}#agy-suite-center select,#agy-suite-center input[type=text]{max-width:180px}}`;
-  async function request(patch){const res=await fetch(API+'/api/suite/settings',{method:patch?'POST':'GET',headers:{'Content-Type':'application/json'},body:patch?JSON.stringify(patch):undefined,signal:AbortSignal.timeout(25000)});const data=await res.json();if(!res.ok||!data.ok)throw Error(data.error||'Suite service unavailable');return data.settings;}
-  function apply(next){
-    if(settings&&JSON.stringify(settings)===JSON.stringify(next))return;
-    const previous=settings;
-    settings=next;window.__agySuiteSettings=settings;
-    for(const key of ['i18n','accounts','api','skin','outline','prompts','sidePreview','tokenSpeed']){
-      const enabled=(key==='outline'||key==='prompts'||key==='sidePreview'||key==='tokenSpeed')?next[key]!==false:Boolean(next[key]);
-      if(active[key]===enabled)continue;
-      if(key==='api'&&!enabled&&window.__AGY_MODEL_SWITCHER?.getState().isSendingCustomChat)continue;
-      if(enabled)window.__agySuiteModules[key]?.();
-      else if(key==='i18n')window.__agyCnRestore?.();
-      else if(key==='accounts')window.__agyAccountSwitcherCleanup?.();
-      else if(key==='skin') {window.__agyThemeSwitcherCleanup?.();delete window.__AGY_THEME_SWITCHER;}
-      else if(key==='outline') window.__agyConvToolsCleanup?.();
-      else if(key==='prompts') window.__agyPromptVaultCleanup?.();
-      else if(key==='sidePreview') window.__agySidePreviewCleanup?.();
-      else if(key==='tokenSpeed') window.__agyTokenSpeedCleanup?.();
-      else {window.__AGY_MODEL_SWITCHER_CLEANUP?.();delete window.__AGY_MODEL_SWITCHER;}
-      active[key]=enabled;
-    }
-    let skin=document.getElementById('agy-claude-skin');
-    if(next.skin){if(!skin){skin=document.createElement('style');skin.id='agy-claude-skin';document.head.appendChild(skin);}if(skin.textContent!==window.__agySuiteTheme)skin.textContent=window.__agySuiteTheme;}
-    else {skin?.remove();window.__agyClaudeObserver?.disconnect();delete window.__agyClaudeObserver;document.querySelectorAll('.agy-claude-hero-greeting,.agy-claude-starter-pills').forEach(el=>el.remove());}
-    if(next.skin&&next.themeMode&&(!previous?.skin||previous.themeMode!==next.themeMode))window.__AGY_THEME_SWITCHER?.setMode(next.themeMode,{fromSuite:true});
-    let typography=document.getElementById('agy-suite-typography');
-    if(!typography){typography=document.createElement('style');typography.id='agy-suite-typography';document.head.appendChild(typography);}
-    if(document.head.lastElementChild!==typography)document.head.appendChild(typography);
-    document.getElementById('agy-suite-fonts')?.remove();
-    const font=next.replyFont==='default'?(next.skin?'var(--claude-font-serif)':'inherit'):next.replyFont==='sans'?'system-ui, sans-serif':`'ClaudeSerif', 'Noto Serif SC', 'SimSun', serif`;
-    const size={small:14,standard:15.5,large:18}[next.replySize]||15.5;
-    const width={standard:'51rem',wide:'68rem',full:'min(92vw, 96rem)'}[next.readingWidth||'standard']||'51rem';
-    const typographyCss=next.skin?`:root,html,body{--max-conversation-width:${width}!important}[data-testid="planner-response-text"],.md-divider-spacing{font-family:${font}!important;font-size:${size}px!important}`:'';
-    if(typography.textContent!==typographyCss)typography.textContent=typographyCss;
-    renderCenter(false);mountSidebar();window.dispatchEvent(new CustomEvent('agy-suite-settings-updated'));
-  }
-  function save(patch){
-    if(patch.api===false&&window.__AGY_MODEL_SWITCHER?.getState().isSendingCustomChat){statusError=true;statusMessage=text('请先等待或停止正在运行的 API 请求','Finish or stop the active API request first');renderCenter(false);return Promise.resolve();}
-    Object.assign(queued,patch);Object.assign(pending,patch);statusError=false;statusMessage=text('正在保存…','Saving…');renderCenter(false);
-    if(saveTask)return saveTask;
-    saving=true;
-    saveTask=(async()=>{
-      try{while(Object.keys(queued).length){const update=queued;queued={};const next=await request(update);if(disposed)return;for(const key of Object.keys(update))if(!(key in queued))delete pending[key];apply(next);renderCenter(false);}statusMessage=text('已保存','Saved');}
-      catch(error){queued={};pending={};statusError=true;statusMessage=error.message;}
-      finally{saving=false;saveTask=null;if(!disposed)renderCenter(false);}
-    })();return saveTask;
-  }
-  function mountSidebar(){
-    const api=document.querySelector('[data-agy-custom-api-nav="1"]'),custom=document.querySelector('a[href="/customizations"]');
-    const anchor=api||custom;if(!anchor?.parentElement)return;
-    let button=document.getElementById('agy-suite-sidebar-button');
-    if(!button){button=document.createElement('button');button.id='agy-suite-sidebar-button';button.type='button';button.setAttribute('data-ag-localization-skip','true');button.setAttribute('aria-haspopup','dialog');button.innerHTML='<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="3" fill="var(--agy-bg-primary,var(--background,#fff))"/><circle cx="15" cy="17" r="3" fill="var(--agy-bg-primary,var(--background,#fff))"/></svg><span></span>';button.onclick=openCenter;}
-    const name=text('增强套件控制中心','Enhancement Suite');if(button.lastElementChild.textContent!==name)button.lastElementChild.textContent=name;
-    if(api){if(button.nextElementSibling!==api)api.before(button);}
-    else if(custom.nextElementSibling!==button)custom.after(button);
-  }
-  function closeCenter(){document.getElementById('agy-suite-backdrop')?.remove();returnFocus?.focus();returnFocus=null;}
-  function openCenter(){
-    if(document.getElementById('agy-suite-backdrop'))return;
-    returnFocus=document.activeElement;const backdrop=document.createElement('div');backdrop.id='agy-suite-backdrop';backdrop.setAttribute('data-ag-localization-skip','true');backdrop.addEventListener('click',event=>{if(event.target===backdrop)closeCenter();});document.body.appendChild(backdrop);renderCenter();document.getElementById('agy-suite-close')?.focus();
-  }
-  function onKey(event){
-    const center=document.getElementById('agy-suite-center');if(!center)return;
-    if(event.key==='Escape'){event.preventDefault();closeCenter();}
-    else if(event.key==='Tab'){const focus=[...center.querySelectorAll('button,input,select')].filter(el=>!el.disabled);const first=focus[0],last=focus.at(-1);if(event.shiftKey&&document.activeElement===first){event.preventDefault();last?.focus();}else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first?.focus();}}
-  }
-  function renderCenter(rebuild=true){
-    if(!settings)return;
-    const anchor=document.getElementById('agy-suite-backdrop');
-    let center=document.getElementById('agy-suite-center');if(!anchor)return;
-    if(!center){center=document.createElement('section');center.id='agy-suite-center';center.setAttribute('data-ag-localization-skip','true');center.setAttribute('role','dialog');center.setAttribute('aria-modal','true');center.setAttribute('aria-labelledby','agy-suite-heading');anchor.prepend(center);rebuild=true;}
-    else if(center.parentElement!==anchor)anchor.prepend(center);
-    if(!rebuild&&center.dataset.locale===String(settings.i18n)){
-      for(const input of center.querySelectorAll('[data-setting]')){const key=input.dataset.setting,value=key in pending?pending[key]:settings[key];if(input.type==='checkbox')input.checked=(key==='outline'||key==='prompts'||key==='sidePreview'||key==='tokenSpeed')?value!==false:Boolean(value);else if(document.activeElement!==input)input.value=value??'';input.disabled=key in pending||(['themeMode','replyFont','replySize','readingWidth'].includes(key)&&!settings.skin);const waiting=String(key in pending);if(input.dataset.pending!==waiting)input.dataset.pending=waiting;}
-      const status=center.querySelector('[role=status]'),message=statusMessage||text('设置自动保存到本机','Settings save automatically on this device');if(status.textContent!==message)status.textContent=message;status.dataset.error=String(statusError);return;
-    }
-    const focused=center.contains(document.activeElement)?document.activeElement.dataset.setting:null;
-    if(focused&&(document.activeElement.type==='text'||document.activeElement.tagName==='SELECT'))return;
-    center.dataset.locale=String(settings.i18n);
-    center.replaceChildren();const heading=document.createElement('h2');heading.id='agy-suite-heading';heading.textContent=text('增强套件控制中心','Enhancement Suite');center.appendChild(heading);
-    const subtitle=document.createElement('p');subtitle.className='suite-subtitle';subtitle.textContent=text('按需启用，让工作空间更顺手','Make this workspace yours, one feature at a time');center.appendChild(subtitle);
-    const quickbar=document.createElement('div');quickbar.className='suite-quickbar';
-    for(const [id,zh,en,kbd,fn] of [['agy-suite-open-palette','⌘ 全能命令面板','⌘ Command Palette','Alt+K',()=>{closeCenter();window.__agyCommandPalette?.open();}],['agy-suite-open-prompts','✦ 提示词灵感库','✦ Prompt Vault','Alt+P',()=>{closeCenter();window.__agyPromptVault?.open();}],['agy-suite-open-pinboard','📌 跨会话暂存匣','📌 Context Pinboard','Alt+B',()=>{closeCenter();window.__agyPinboard?.open();}],['agy-suite-open-outline','📑 对话目录与导出','📑 Conversation Outline','Alt+O',()=>{closeCenter();window.__agyConvTools?.open();}],['agy-suite-open-zen','🧘 沉浸阅读','🧘 Zen Focus','Alt+Z',()=>{closeCenter();window.__agyConvTools?.toggleZenMode?.();}]] ){
-      const pill=document.createElement('button');pill.type='button';pill.id=id;pill.className='suite-quick-pill';pill.onclick=fn;
-      const lbl=document.createElement('span');lbl.textContent=text(zh,en);const keyEl=document.createElement('span');keyEl.className='suite-quick-kbd';keyEl.textContent=kbd;
-      pill.append(lbl,keyEl);quickbar.appendChild(pill);
-    }
-    center.appendChild(quickbar);
-    const close=document.createElement('button');close.id='agy-suite-close';close.type='button';close.textContent='×';close.setAttribute('aria-label',text('关闭','Close'));close.onclick=closeCenter;center.appendChild(close);
-    const section=(title,classes)=>{const h=document.createElement('h3');h.textContent=title;const content=document.createElement('div');content.className=classes;center.append(h,content);return content;};
-    const modules=section(text('独立功能模块','INDEPENDENT MODULES'),'suite-grid'),appearance=section(text('外观设置','APPEARANCE'),'suite-form'),options=section(text('显示与后台','DISPLAY & BACKGROUND'),'suite-form');
-    const descriptions={skin:['暖白与深色主题，自定义字体','Warm light and dark themes, custom typography'],i18n:['中文菜单与界面文案','Chinese menus and interface'],accounts:['切换账号，查看剩余额度','Switch accounts and view quota'],api:['接入自己的服务商与模型','Connect your providers and models'],reverseProxy:['独立反代组件 (antigravity-reverse-proxy)：自选已授权账号入池，提供 OpenAI/Anthropic/Gemini 本机接口','Standalone module (antigravity-reverse-proxy): select authorized accounts for local OpenAI/Anthropic/Gemini proxy'],outline:['按 Alt+O 调出对话轮次目录、重点星标与 Markdown/HTML 导出','Press Alt+O for turn outline, bookmarks & Markdown/HTML export'],showOutlinePill:['在对话侧边常驻显示轮次悬浮按钮（悬浮球右上角 × 可随时一键隐藏）','Floating turn badge on conversation edge (click × on badge to hide anytime)'],prompts:['输入框快捷调出 {{参数}} 提示词模板与实时填空（Alt+P）','Parameterized {{variable}} prompt templates & live fill-in (Alt+P)'],sidePreview:['侧边栏直接预览 PDF、Word/Excel/PPT、UTF-16、压缩包与 SQLite','Preview PDF, Word/Excel/PPT, UTF-16, ZIP & SQLite right in side panel'],tokenSpeed:['在模型选择旁实时显示当前对话的 tok/s 输出速度','Show current conversation tok/s output speed beside the model selector'],guardian:['官方更新后自动恢复套件','Recover the suite after app updates'],showUsage:['仅统计中转 API，官方模型不计入','Relay API only; excludes official models']};
-    for(const key of Object.keys(labels)){
-      const row=document.createElement('label');row.className='suite-row';const label=document.createElement('span');label.textContent=labels[key][settings.i18n?0:1];
-      if(descriptions[key]){const desc=document.createElement('small');desc.className='suite-description';desc.textContent=descriptions[key][settings.i18n?0:1];label.appendChild(desc);}
-      if(key==='reverseProxy'){
-        const riskLine=document.createElement('small');riskLine.className='suite-risk-inline';riskLine.id='agy-suite-proxy-risk';
-        riskLine.textContent=text('⚠️ 风险提示：反代存在风险，可能导致账号 Antigravity 功能被封禁或封号。','⚠️ Risk Warning: Reverse-proxying may cause Antigravity feature suspension or account ban.');
-        label.appendChild(riskLine);
-      }
-      const input=document.createElement('input');input.type='checkbox';input.setAttribute('role','switch');input.setAttribute('aria-label',labels[key][settings.i18n?0:1]);input.dataset.setting=key;input.checked=(key==='outline'||key==='prompts'||key==='sidePreview'||key==='tokenSpeed')?settings[key]!==false:Boolean(settings[key]);input.onchange=()=>save({[key]:input.checked});
-      if(key==='reverseProxy'){
-        row.classList.add('suite-feature','suite-feature-wide');
-        const rightWrap=document.createElement('div');rightWrap.className='suite-feature-actions';
-        const cfgBtn=document.createElement('button');cfgBtn.type='button';cfgBtn.id='agy-suite-open-proxy';cfgBtn.className='suite-config-btn';
-        cfgBtn.textContent=text('⚙️ 配置账号池','⚙️ Pool & Config');
-        cfgBtn.onclick=(e)=>{e.preventDefault();e.stopPropagation();closeCenter();window.__agyReverseProxy?.openModal?.();};
-        rightWrap.append(cfgBtn,input);
-        row.append(label,rightWrap);
-        modules.appendChild(row);
-      }else{
-        row.append(label,input);
-        if(['skin','i18n','accounts','api'].includes(key)){row.classList.add('suite-feature');modules.appendChild(row);}
-        else options.appendChild(row);
-      }
-    }
-    for(const [key,cn,en,options] of [['themeMode','切换皮肤（白天/黑夜/跟随系统）','Skin theme mode',[['light','☀️ 白天（羊皮纸浅色）','☀️ Light (Warm Parchment)'],['dark','🌙 黑夜（暖炭黑深色）','🌙 Dark (Warm Charcoal)'],['system','💻 跟随系统','💻 Follow System']]],['replyFont','AI 回复字体','Reply font',[['default','跟随主题','Follow theme'],['serif','书卷衬线体','Serif'],['sans','现代无衬线体','Sans serif']]],['replySize','字号','Reply size',[['small','小','Small'],['standard','标准','Standard'],['large','大','Large']]],['readingWidth','对话阅读宽度','Reading width',[['standard','标准书卷（51rem）','Standard (51rem)'],['wide','宽屏代码（68rem）','Wide (68rem)'],['full','全宽画布（92%）','Full width (92%)']]]]){
-      const row=document.createElement('label');row.className='suite-row';row.appendChild(document.createTextNode(text(cn,en)));
-      const input=document.createElement(options?'select':'input');if(!options){input.type='text';input.maxLength=60;}
-      else for(const [value,zh,english] of options){const option=document.createElement('option');option.value=value;option.textContent=text(zh,english);input.appendChild(option);}
-      input.dataset.setting=key;input.value=settings[key]||(key==='themeMode'?'light':key==='readingWidth'?'standard':'');input.onchange=()=>save({[key]:input.value});if(!options)input.oninput=()=>{clearTimeout(input.debounce);input.debounce=setTimeout(()=>save({[key]:input.value}),400);};row.appendChild(input);appearance.appendChild(row);
-    }
-    const status=document.createElement('p');status.setAttribute('role','status');center.appendChild(status);renderCenter(false);
-    if(focused)center.querySelector('[data-setting="'+focused+'"]')?.focus();
-  }
-  function refreshUI(){if(disposed||scheduled)return;scheduled=true;requestAnimationFrame(()=>{scheduled=false;if(settings){renderCenter(false);mountSidebar();}});}
-  const observer=new MutationObserver(refreshUI);observer.observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:['style','class','hidden']});
-  async function refresh(){try{if(!disposed&&!saving)apply(await request());}catch(error){if(!settings)console.warn('[Suite]',error.message);}}
-  if(window.__agySuiteInitialSettings){const initial=window.__agySuiteInitialSettings;delete window.__agySuiteInitialSettings;apply(initial);}
-  poll=setInterval(refresh,5000);refresh();
-  document.addEventListener('keydown',onKey);
-  window.__agySuite={apply,save,getSettings:()=>settings,refresh,openCenter,closeCenter,isSaving:()=>saving};
-  window.__agySuiteCleanup=()=>{disposed=true;observer.disconnect();clearInterval(poll);document.removeEventListener('keydown',onKey);window.__agyConvToolsCleanup?.();window.__agyPromptVaultCleanup?.();window.__agyPinboardCleanup?.();window.__agySidePreviewCleanup?.();window.__agyTokenSpeedCleanup?.();window.__agyReverseProxyCleanup?.();window.__agyCommandPaletteCleanup?.();style.remove();document.getElementById('agy-suite-center')?.remove();document.getElementById('agy-suite-backdrop')?.remove();document.getElementById('agy-suite-sidebar-button')?.remove();};
-})();
 
 (() => {
   window.__agyCommandPaletteCleanup?.();
@@ -16754,4 +16769,4 @@ window.__agySuiteModules.tokenSpeed=function(){
   };
 })();
 
-window.__agyRendererBundleId="6313aa75e4fb84fca988bd73feb86223d9410363ff68ba3f120ad2f1335e77a1";})();
+window.__agyRendererBundleId="ac06a910d00a0df56262d62346e69120018231eca9ebdd584390025aa71f8af5";})();

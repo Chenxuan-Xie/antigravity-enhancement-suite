@@ -48,7 +48,7 @@ try{
     assert(d.querySelectorAll('.suite-feature').length===5&&d.querySelectorAll('#agy-suite-center h3').length===3,'control center groups five module cards, appearance and background preferences');
     assert(!d.querySelector('[data-setting=reverseProxy]').checked&&d.querySelector('#agy-suite-proxy-risk')?.textContent.includes('反代存在风险')&&d.querySelector('#agy-suite-proxy-risk')?.textContent.includes('封号')&&!d.querySelector('#agy-rp-sidebar-btn'),'standalone reverse proxy defaults off with explicit account-ban risk warning and hidden sidebar entry');
     d.querySelector('#agy-suite-open-proxy').click();await pause(40);
-    assert(d.querySelector('#agy-reverse-proxy-modal[role=dialog]')&&d.querySelector('#agy-proxy-risk-warning')?.textContent.includes('反代存在风险')&&d.querySelector('#agy-proxy-risk-warning')?.textContent.includes('封号'),'clicking pool config opens standalone reverse proxy modal with prominent ban-risk warning');
+    assert(!!d.getElementById('agy-reverse-proxy-style')&&w.getComputedStyle(d.getElementById('agy-reverse-proxy-backdrop')).position==='fixed'&&d.querySelector('#agy-reverse-proxy-modal[role=dialog]')&&d.querySelector('#agy-proxy-risk-warning')?.textContent.includes('反代存在风险')&&d.querySelector('#agy-proxy-risk-warning')?.textContent.includes('封号')&&d.querySelector('#agy-reverse-proxy-modal')?.textContent.includes('sk-agy-local-'),'clicking pool config opens standalone reverse proxy modal with fixed overlay styling, API key, and prominent ban-risk warning');
     assert(d.querySelectorAll('#agy-proxy-pool-list input.suite-pool-check').length===2,'standalone reverse proxy modal lists all authorized accounts with individual checkboxes');
     d.querySelector('#agy-proxy-pool-list input[data-proxy-email="backup@example.test"]').click();await pause(30);
     assert(proxyPoolEmails.includes('backup@example.test')&&!proxyPoolEmails.includes('main@example.test'),'toggling an account checkbox adds only selected account to the reverse proxy pool');
@@ -324,6 +324,11 @@ try{
     await w.__agySuite.save({skin:false,readingWidth:'standard'});w.__agySuite.openCenter();await pause(40);
     w.eval(${JSON.stringify(bundle)});await pause(40);
     assert(!w.__AGY_MODEL_SWITCHER&&d.querySelectorAll('#agy-suite-center').length===1,'identical bundle reinjection respects disabled modules and stays idempotent');
+    delete w.__agyRendererBundleId;settings={...settings,reverseProxy:true};w.__agySuiteInitialSettings={...settings};
+    w.eval(${JSON.stringify(bundle)});await pause(80);
+    w.__agyReverseProxy.openModal();await pause(80);
+    assert(!!d.getElementById('agy-reverse-proxy-style')&&w.getComputedStyle(d.getElementById('agy-reverse-proxy-backdrop')).position==='fixed'&&d.querySelectorAll('#agy-proxy-pool-list input.suite-pool-check').length===2&&d.querySelector('#agy-reverse-proxy-modal')?.textContent.includes('sk-agy-local-'),'updated bundle reinjection keeps reverse proxy stylesheet, fixed overlay layout, API key, and authorized account pool intact');
+    w.__agyReverseProxy.closeModal();await pause(20);
     return results;
   }finally{w.__agySuiteCleanup?.();w.__agyAccountSwitcherCleanup?.();w.__AGY_MODEL_SWITCHER_CLEANUP?.();w.__agyThemeSwitcherCleanup?.();w.__agyTokenSpeedCleanup?.();w.__agyCnRestore?.();frame.remove();}
  })()`,30000);

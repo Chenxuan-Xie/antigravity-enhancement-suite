@@ -17,6 +17,7 @@
   const isCn = () => window.__agySuiteSettings?.i18n !== false;
   const text = (cn, en) => (isCn() ? cn : en);
 
+  document.querySelectorAll('#agy-reverse-proxy-style').forEach((el) => el.remove());
   const style = document.createElement('style');
   style.id = 'agy-reverse-proxy-style';
   style.textContent = `
@@ -26,7 +27,7 @@
       color: inherit; text-align: left; cursor: pointer; font: inherit;
     }
     #agy-rp-sidebar-btn:hover, #agy-rp-sidebar-btn:focus-visible {
-      background: var(--sidebar-muted, #8882); outline: none;
+      background: var(--sidebar-muted, rgba(136,136,136,.14)); outline: none;
     }
     #agy-rp-sidebar-btn svg { flex-shrink: 0; color: #D97757; }
     #agy-rp-sidebar-btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
@@ -35,17 +36,19 @@
       margin-left: auto; flex-shrink: 0; box-shadow: 0 0 0 3px rgba(46,125,71,.18);
     }
     #agy-reverse-proxy-backdrop {
-      position: fixed; inset: 0; z-index: 10010; background: rgba(0,0,0,.38);
-      display: flex; align-items: center; justify-content: center; padding: 24px;
+      position: fixed !important; inset: 0 !important; z-index: 10010 !important;
+      background: rgba(0,0,0,.42) !important; backdrop-filter: blur(4px);
+      display: flex !important; align-items: center !important; justify-content: center !important;
+      padding: 24px !important; box-sizing: border-box !important;
     }
     #agy-reverse-proxy-modal {
-      position: relative; width: min(680px, 100%); max-height: calc(100vh - 48px);
-      overflow-y: auto; padding: 24px 26px; border-radius: 20px;
+      position: relative !important; width: min(680px, 100%) !important; max-height: calc(100vh - 48px) !important;
+      overflow-y: auto !important; padding: 24px 26px !important; border-radius: 20px !important;
       border: 1px solid var(--border, rgba(20,20,19,.12));
       background: var(--agy-bg-primary, var(--background, #FAF9F5));
       color: var(--agy-text-primary, var(--foreground, #141413));
       box-shadow: 0 24px 90px rgba(0,0,0,.22); font: 13px/1.5 system-ui;
-      box-sizing: border-box; display: flex; flex-direction: column; gap: 14px;
+      box-sizing: border-box !important; display: flex !important; flex-direction: column !important; gap: 14px;
     }
     body.theme-dark #agy-reverse-proxy-modal, html.dark #agy-reverse-proxy-modal {
       background: #22211F; color: #ECE9E2; border-color: rgba(236,233,226,.14);
@@ -60,10 +63,10 @@
       border: 0; background: transparent; color: inherit; border-radius: 8px;
       width: 32px; height: 32px; font-size: 20px; line-height: 24px; cursor: pointer; flex-shrink: 0;
     }
-    .agy-rp-close:hover { background: #8882; }
+    .agy-rp-close:hover { background: rgba(136,136,136,.16); }
     .agy-rp-badge {
       display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px;
-      border-radius: 999px; font-size: 11px; font-weight: 600; border: 1px solid #8883; opacity: .82;
+      border-radius: 999px; font-size: 11px; font-weight: 600; border: 1px solid rgba(136,136,136,.28); opacity: .82;
     }
     .agy-rp-badge[data-running="true"] {
       border-color: rgba(46,125,71,.42); background: rgba(46,125,71,.12); color: #2E7D47; opacity: 1;
@@ -78,13 +81,13 @@
       background: rgba(217,119,87,.15); border-color: rgba(242,150,130,.38); color: #F4B3A4;
     }
     .agy-rp-card {
-      padding: 13px 15px; border-radius: 13px; border: 1px solid #8882;
-      background: rgba(136,136,136,.03); display: flex; flex-direction: column; gap: 10px;
+      padding: 13px 15px; border-radius: 13px; border: 1px solid rgba(136,136,136,.18);
+      background: rgba(136,136,136,.04); display: flex; flex-direction: column; gap: 10px;
     }
     .agy-rp-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
     .agy-rp-switch {
       appearance: none; width: 40px; height: 22px; border-radius: 12px;
-      background: #8887; cursor: pointer; position: relative; flex-shrink: 0; transition: background .15s;
+      background: rgba(136,136,136,.46); cursor: pointer; position: relative; flex-shrink: 0; transition: background .15s;
     }
     .agy-rp-switch:after {
       content: ''; position: absolute; width: 16px; height: 16px; left: 3px; top: 3px;
@@ -96,7 +99,7 @@
     .agy-rp-pool-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
     .agy-rp-pool-actions { display: flex; gap: 6px; align-items: center; }
     .agy-rp-btn {
-      padding: 5px 10px; border-radius: 8px; border: 1px solid #8883;
+      padding: 5px 10px; border-radius: 8px; border: 1px solid rgba(136,136,136,.28);
       background: transparent; color: inherit; font: 500 11.5px system-ui;
       cursor: pointer; white-space: nowrap; transition: all .15s;
     }
@@ -108,9 +111,9 @@
     }
     .agy-rp-pool-item {
       display: flex; align-items: center; gap: 10px; padding: 8px 11px;
-      border-radius: 10px; border: 1px solid #8882; cursor: pointer; transition: all .15s;
+      border-radius: 10px; border: 1px solid rgba(136,136,136,.18); cursor: pointer; transition: all .15s;
     }
-    .agy-rp-pool-item:hover { border-color: #8884; background: #88808; }
+    .agy-rp-pool-item:hover { border-color: rgba(136,136,136,.32); background: rgba(136,136,136,.07); }
     .agy-rp-pool-item[data-selected="true"] {
       border-color: rgba(217,119,87,.45); background: rgba(217,119,87,.06);
     }
@@ -118,14 +121,14 @@
     .agy-rp-acc-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
     .agy-rp-acc-name { font-size: 12.5px; font-weight: 600; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
     .agy-rp-acc-email { font-size: 11px; opacity: .66; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .agy-rp-pill { font-size: 10px; padding: 1px 6px; border-radius: 999px; background: #88818; font-weight: 500; }
+    .agy-rp-pill { font-size: 10px; padding: 1px 6px; border-radius: 999px; background: rgba(136,136,136,.14); font-weight: 500; }
     .agy-rp-pill[data-tone="ok"] { background: rgba(46,125,71,.14); color: #2E7D47; }
     .agy-rp-pill[data-tone="warn"] { background: rgba(197,87,69,.15); color: #B54534; }
     .agy-rp-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 14px; }
     .agy-rp-field { display: flex; flex-direction: column; gap: 4px; font-size: 11.5px; }
     .agy-rp-field > span { opacity: .7; font-weight: 500; }
     .agy-rp-field input, .agy-rp-field select {
-      border: 1px solid #8883; border-radius: 8px; padding: 7px 9px;
+      border: 1px solid rgba(136,136,136,.28); border-radius: 8px; padding: 7px 9px;
       background: var(--card, transparent); color: inherit; font: 12px system-ui; width: 100%;
     }
     .agy-rp-field select option { background: var(--background, #FAF9F5); color: var(--foreground, #141413); }
@@ -134,7 +137,7 @@
     .agy-rp-code {
       flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
       font: 11.5px ui-monospace, Consolas, monospace; padding: 6px 9px;
-      border-radius: 8px; border: 1px solid #8883; background: #88808;
+      border-radius: 8px; border: 1px solid rgba(136,136,136,.28); background: rgba(136,136,136,.07);
     }
     .agy-rp-endpoints { display: flex; flex-direction: column; gap: 6px; }
     .agy-rp-ep-row { display: flex; align-items: center; gap: 8px; font-size: 11.5px; }
@@ -143,12 +146,16 @@
     .agy-rp-status[data-error="true"] { color: #C55745; opacity: 1; }
     @media (max-width: 580px) { .agy-rp-grid { grid-template-columns: 1fr; } }
   `;
-  document.head.appendChild(style);
+  function ensureStyle() {
+    if (disposed) return;
+    if (!style.isConnected) document.head.appendChild(style);
+  }
+  ensureStyle();
 
   async function requestProxy(patch) {
     const res = await fetch(API + '/api/suite/reverse-proxy', {
       method: patch ? 'POST' : 'GET',
-      headers: { 'Content-Type': 'application/json' },
+      headers: patch ? { 'Content-Type': 'application/json' } : undefined,
       body: patch ? JSON.stringify(patch) : undefined,
       signal: AbortSignal.timeout(15000),
     });
@@ -161,6 +168,7 @@
   async function refresh() {
     if (disposed || loading) return;
     loading = true;
+    if (!proxyState) renderModal();
     try {
       proxyState = await requestProxy();
       noticeError = false;
@@ -206,13 +214,16 @@
   }
 
   function closeModal() {
-    document.getElementById('agy-reverse-proxy-backdrop')?.remove();
+    document.querySelectorAll('#agy-reverse-proxy-backdrop').forEach((el) => el.remove());
     returnFocus?.focus?.();
     returnFocus = null;
   }
 
   function openModal() {
+    if (disposed) return;
+    ensureStyle();
     if (document.getElementById('agy-reverse-proxy-backdrop')) {
+      renderModal();
       refresh();
       return;
     }
@@ -224,8 +235,8 @@
       if (e.target === backdrop) closeModal();
     });
     document.body.appendChild(backdrop);
-    renderModal();
     refresh();
+    renderModal();
     document.getElementById('agy-rp-close-btn')?.focus();
   }
 
@@ -591,6 +602,8 @@
   }
 
   function mountSidebarEntry() {
+    if (disposed) return;
+    ensureStyle();
     const enabled = Boolean(window.__agySuiteSettings?.reverseProxy);
     const existing = document.getElementById('agy-rp-sidebar-btn');
     if (!enabled) {
@@ -632,14 +645,16 @@
   observer.observe(document.documentElement, { childList: true, subtree: true });
   mountSidebarEntry();
 
-  window.__agyReverseProxy = { openModal, closeModal, refresh };
+  const apiObj = { openModal, closeModal, refresh };
+  window.__agyReverseProxy = apiObj;
   window.__agyReverseProxyCleanup = () => {
     disposed = true;
     observer.disconnect();
     window.removeEventListener('agy-suite-settings-updated', onSettingsUpdated);
     document.removeEventListener('keydown', onKeyDown);
     closeModal();
-    document.getElementById('agy-rp-sidebar-btn')?.remove();
+    document.querySelectorAll('#agy-rp-sidebar-btn').forEach((el) => el.remove());
     style.remove();
+    if (window.__agyReverseProxy === apiObj) delete window.__agyReverseProxy;
   };
 })();
