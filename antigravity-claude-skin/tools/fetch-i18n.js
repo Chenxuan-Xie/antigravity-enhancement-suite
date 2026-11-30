@@ -1,52 +1,55 @@
 const fs = require('fs');
 const path = require('path');
-const https = require('https');
 
 const skinRoot = path.resolve(__dirname, '..');
 const i18nDir = path.join(skinRoot, 'i18n');
 const dictsDir = path.join(i18nDir, 'dicts');
 
-fs.mkdirSync(dictsDir, { recursive: true });
+// Upstream project that maintains the Antigravity translation dictionaries.
+const upstream = { owner: 'Silas-02', repo: 'antigravity-desktop-cn', branch: 'main' };
 
-const baseUrl = 'https://raw.githubusercontent.com/Silas-02/antigravity-desktop-cn/main';
-const filesToFetch = [
-  { remote: 'localization_engine.js', local: path.join(i18nDir, 'localization_engine.js') },
-  { remote: 'dicts/common.json', local: path.join(dictsDir, 'common.json') },
-  { remote: 'dicts/menu_nav.json', local: path.join(dictsDir, 'menu_nav.json') },
-  { remote: 'dicts/page_agents.json', local: path.join(dictsDir, 'page_agents.json') },
-  { remote: 'dicts/page_mcp_knowledge.json', local: path.join(dictsDir, 'page_mcp_knowledge.json') },
-  { remote: 'dicts/page_settings.json', local: path.join(dictsDir, 'page_settings.json') },
-  { remote: 'dicts/page_workspaces.json', local: path.join(dictsDir, 'page_workspaces.json') },
-  { remote: 'dicts/v2.21.1.json', local: path.join(dictsDir, 'v2.21.1.json') }
-];
+function authHeaders() {
+  const headers = { 'User-Agent': 'antigravity-enhancement-suite' };
+  const token = process.env.GITHUB_TOKEN || process.env.GH_TOKEN;
+  if (token) headers.Authorization = `Bearer ${token}`;
+  return headers;
+}
 
-function download(url, dest) {
-  return new Promise((resolve, reject) => {
-    https.get(url, (res) => {
-      if (res.statusCode !== 200) {
-        return reject(new Error(`HTTP ${res.statusCode} for ${url}`));
-      }
-      const chunks = [];
-      res.on('data', c => chunks.push(c));
-      res.on('end', () => {
-        const buf = Buffer.concat(chunks);
-        fs.writeFileSync(dest, buf);
-        resolve(buf.length);
-      });
-    }).on('error', reject);
+async function fetchBuffer(url) {
+  const res = await fetch(url, { headers: authHeaders(), signal: AbortSignal.timeout(20000) });
+  if (!res.ok) throw new Error(`HTTP ${res.status} for ${url}`);
+  return Buffer.from(await res.arrayBuffer());
+}
+
+// Mirror every dictionary file the upstream project publishes, so new files
+// (for example release.json / marketplace_plugins.json in Antigravity 2.3x)
+// are picked up without editing a hardcoded list here.
+async function syncDictionaries() {
+  fs.mkdirSync(dictsDir, { recursive: true });
+  const listingUrl = `https://api.github.com/repos/${upstream.owner}/${upstream.repo}/contents/dicts?ref=${upstream.branch}`;
+  const listing = JSON.parse((await fetchBuffer(listingUrl)).toString('utf8'));
+  const files = listing.filter(item => item.type === 'file' && item.name.endsWith('.json'));
+  if (!files.length) throw new Error('No dictionary files found upstream');
+  const synced = [];
+  for (const item of files) {
+    const url = `https://raw.githubusercontent.com/${upstream.owner}/${upstream.repo}/${upstream.branch}/dicts/${encodeURIComponent(item.name)}`;
+    const content = await fetchBuffer(url);
+    JSON.parse(content.toString('utf8')); // refuse to write a corrupt dictionary
+    const dest = path.join(dictsDir, item.name);
+    const temp = dest + '.tmp-' + process.pid;
+    fs.writeFileSync(temp, content);
+    fs.renameSync(temp, dest);
+    synced.push(item.name);
+    console.log('[i18n] Synced dicts/' + item.name);
+  }
+  return synced;
+}
+
+if (require.main === module) {
+  syncDictionaries().catch(error => {
+    console.error('[i18n] Dictionary sync failed:', error.message);
+    process.exit(1);
   });
 }
 
-async function main() {
-  for (const item of filesToFetch) {
-    const url = `${baseUrl}/${item.remote}`;
-    const size = await download(url, item.local);
-    console.log(`[i18n] Downloaded ${item.remote} (${(size / 1024).toFixed(1)} KB)`);
-  }
-  console.log('[i18n] All localization files downloaded successfully to', i18nDir);
-}
-
-main().catch(err => {
-  console.error(err);
-  process.exit(1);
-});
+module.exports = { syncDictionaries, upstream };

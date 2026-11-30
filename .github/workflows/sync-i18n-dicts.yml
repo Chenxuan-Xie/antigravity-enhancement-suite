@@ -1,0 +1,49 @@
+name: Sync i18n dictionaries
+
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: sync-i18n-dicts
+  cancel-in-progress: true
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    env:
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Sync dictionaries from upstream
+        run: node antigravity-claude-skin/tools/fetch-i18n.js
+      - name: Rebuild dictionary bundle
+        run: node antigravity-claude-skin/tools/build-i18n.js
+      - name: Open or update the sync pull request
+        run: |
+          if git diff --quiet -- antigravity-claude-skin/i18n; then
+            echo 'Dictionaries already up to date'
+            exit 0
+          fi
+          branch='sync/i18n-dicts'
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git checkout -B "$branch"
+          git add antigravity-claude-skin/i18n
+          git commit -m 'chore(i18n): sync dictionaries from Silas-02/antigravity-desktop-cn'
+          git push --force origin "$branch"
+          if [ -n "$(gh pr list --head "$branch" --state open --json number --jq '.[0].number')" ]; then
+            echo 'Existing sync pull request updated'
+          else
+            gh pr create --base main --head "$branch" \
+              --title 'chore(i18n): 自动同步上游汉化词典' \
+              --body 'Automated sync of the dictionaries from https://github.com/Silas-02/antigravity-desktop-cn, followed by a rebuild of `claude-cn-i18n.js`. Review the diff and merge to keep the localization current.'
+          fi
