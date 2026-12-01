@@ -83,8 +83,13 @@ async function install(options){
     const allowed=[runtime,oldRuntime,options.legacy?path.resolve(options.legacy):source].filter(Boolean);
     if(backend){
       const scripts=allowed.map(dir=>path.join(dir,'antigravity-account-switcher','core','daemon.mjs').replace(/'/g,"''"));
-      const verified=execFileSync('powershell.exe',['-NoProfile','-Command',`$p=Get-CimInstance Win32_Process -Filter 'ProcessId=${Number(backend.pid)}'; if($p -and $p.Name -eq 'node.exe' -and $p.CommandLine -and (@(${scripts.map(s=>"'"+s+"'").join(',')}) | Where-Object { $p.CommandLine.Contains($_) })) { 'owned' }`],{windowsHide:true,encoding:'utf8'}).trim();
-      if(verified!=='owned')throw Error('端口对应其他安装的后端；未停止该进程');
+      // CommandLine 可能因权限或进程状态不可读；此时回退到后端自报的 runtimeRoot 判断归属
+      const probe=`$p=Get-CimInstance Win32_Process -Filter 'ProcessId=${Number(backend.pid)}'; if($p -and $p.Name -eq 'node.exe'){ if(-not $p.CommandLine){ 'unknown' } elseif(@(${scripts.map(s=>"'"+s+"'").join(',')}) | Where-Object { $p.CommandLine.Contains($_) }){ 'owned' } }`;
+      const verified=execFileSync('powershell.exe',['-NoProfile','-Command',probe],{windowsHide:true,encoding:'utf8'}).trim();
+      const dirKey=dir=>path.resolve(dir).toLowerCase();
+      const runtimeRootMatches=typeof backend.runtimeRoot==='string'&&backend.runtimeRoot&&allowed.some(dir=>dirKey(dir)===dirKey(backend.runtimeRoot));
+      if(verified!=='owned'&&!(verified==='unknown'&&runtimeRootMatches))throw Error('端口对应其他安装的后端；未停止该进程');
+      if(verified==='unknown')console.log('[Install] 后端命令行不可读，已按 runtimeRoot 校验归属');
     }
     // Disable the previous recovery task before replacing its runtime. Stop only
     // guardians whose exact script paths belong to this app's existing hook.
