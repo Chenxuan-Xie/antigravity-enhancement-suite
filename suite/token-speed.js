@@ -5,6 +5,9 @@
   const MAX_CONVERSATIONS = 40;
   const ACTIVE_GAP_LIMIT_MS = 1500;
   const PAUSE_RESUME_QUANTUM_MS = 180;
+  const MIN_LIVE_ACTIVE_MS = 300;
+  const MIN_DOM_COMMIT_MS = 100;
+  const MAX_SHORT_WINDOW_TOK_PER_SEC = 500;
   const SKIP_I18N_ATTR = 'data-ag-localization-skip';
 
   let disposed = false;
@@ -350,6 +353,9 @@
       firstTokenAt: null,
       lastSampleAt: null,
       activeMs: 0,
+      sampleCount: 0,
+      firstSampleTokens: 0,
+      firstSampleChars: 0,
       chars: 0,
       tokens: 0,
       liveTokPerSec: 0,
@@ -368,18 +374,56 @@
     };
   }
 
+  function isInitialBatchBurst(session) {
+    return (session.firstSampleTokens || 0) > 30 && (session.firstSampleTokens || 0) > session.tokens * 0.65;
+  }
+
+  function computeLiveMetrics(session) {
+    if (!session || !session.firstTokenAt) {
+      return { tokPerSec: 0, charsPerSec: 0, hasRate: false };
+    }
+    const activeMs = Math.max(0, session.activeMs || 0);
+    const hasEnoughSampling = session.sampleCount >= 2 && activeMs >= MIN_LIVE_ACTIVE_MS;
+    const burst = isInitialBatchBurst(session);
+    const streamedTokens = Math.max(0, session.tokens - (session.firstSampleTokens || 0));
+    const streamedChars = Math.max(0, session.chars - (session.firstSampleChars || 0));
+
+    let tokPerSec = session.liveTokPerSec || 0;
+    if (!tokPerSec && hasEnoughSampling) {
+      const numer = burst ? streamedTokens : session.tokens;
+      if (numer >= 2) {
+        const candidate = round1((numer * 1000) / activeMs);
+        if (!(activeMs < 500 && candidate > MAX_SHORT_WINDOW_TOK_PER_SEC)) {
+          tokPerSec = candidate;
+        }
+      }
+    }
+
+    let charsPerSec = 0;
+    if (hasEnoughSampling) {
+      const cNumer = burst ? streamedChars : session.chars;
+      if (cNumer > 0) charsPerSec = round1((cNumer * 1000) / activeMs);
+    }
+
+    return { tokPerSec, charsPerSec, hasRate: tokPerSec > 0 };
+  }
+
   function pushTokenSample(session, nextTokens, nextChars, now = performance.now()) {
     if (session.finished || nextChars <= 0) return;
     if (!session.firstTokenAt) {
       session.firstTokenAt = now;
       session.lastSampleAt = now;
       session.activeMs = 0;
+      session.sampleCount = 1;
+      session.firstSampleTokens = nextTokens;
+      session.firstSampleChars = nextChars;
     } else {
       const dt = now - (session.lastSampleAt || now);
       if (dt > 0) {
         session.activeMs += dt <= ACTIVE_GAP_LIMIT_MS ? dt : PAUSE_RESUME_QUANTUM_MS;
       }
       session.lastSampleAt = now;
+      session.sampleCount += 1;
     }
     session.paused = false;
     session.chars = nextChars;
@@ -389,17 +433,21 @@
     while (session.samples.length > 2 && session.samples[0].t < cutoff) {
       session.samples.shift();
     }
-    // 计算近 1.5s 滑窗瞬时速率并做轻量平滑，避免单个 chunk 抖动失真
+    if (session.sampleCount < 2) return;
+    // 计算近 1.5s 滑窗瞬时速率并做轻量平滑，避免单个 chunk 或批量渲染抖动失真
     const anchor = session.samples.find(s => s.t >= now - 1600) || session.samples[0];
     const windowMs = anchor ? Math.max(0, now - anchor.t) : 0;
     const windowTokens = anchor ? Math.max(0, nextTokens - anchor.tokens) : 0;
+    const burst = isInitialBatchBurst(session);
+    const streamedTokens = Math.max(0, nextTokens - (session.firstSampleTokens || 0));
     let instant = 0;
     if (windowMs >= 260 && windowTokens >= 2) {
       instant = (windowTokens * 1000) / windowMs;
-    } else if (session.activeMs >= 220 && nextTokens >= 3) {
-      instant = (nextTokens * 1000) / session.activeMs;
+    } else if (session.activeMs >= MIN_LIVE_ACTIVE_MS) {
+      const numer = burst ? streamedTokens : nextTokens;
+      if (numer >= 3) instant = (numer * 1000) / session.activeMs;
     }
-    if (instant > 0) {
+    if (instant > 0 && !(session.activeMs < 500 && instant > MAX_SHORT_WINDOW_TOK_PER_SEC)) {
       session.liveTokPerSec = session.liveTokPerSec > 0
         ? round1(instant * 0.45 + session.liveTokPerSec * 0.55)
         : round1(instant);
@@ -420,27 +468,82 @@
     const totalTokens = usageTokens ?? session.tokens;
     if (totalTokens <= 0 || !session.firstTokenAt) return null;
 
-    const activeSec = Math.max(0.2, session.activeMs / 1000);
-    const wallSinceFirstSec = Math.max(0.2, ((session.lastSampleAt || now) - session.firstTokenAt) / 1000);
-    const effectiveSec = Math.max(0.2, activeSec >= 0.25 ? activeSec : wallSinceFirstSec);
-    const tokPerSec = round1(totalTokens / effectiveSec);
-    const charsPerSec = totalChars > 0 ? round1(totalChars / effectiveSec) : 0;
+    const rawActiveMs = Math.max(0, session.activeMs || 0);
+    const wallSinceFirstMs = Math.max(0, (session.lastSampleAt || now) - session.firstTokenAt);
+    const totalWallMs = Math.max(0, (session.lastSampleAt || now) - session.submittedAt);
+    const streamedTokens = Math.max(0, session.tokens - (session.firstSampleTokens || 0));
+    const streamedChars = Math.max(0, totalChars - (session.firstSampleChars || 0));
+    const burst = isInitialBatchBurst(session);
+
+    let tokPerSec = null;
+    let charsPerSec = null;
+    let effectiveMs = Math.round(rawActiveMs);
+    let insufficient = false;
+
+    if (usageTokens !== null) {
+      // 有实测 API Usage：优先使用流式活跃时长；若单次整包返回或存在隐藏思考导致短窗口速率畸高，回退至整轮实际耗时
+      if (session.sampleCount >= 2 && (rawActiveMs >= 150 || wallSinceFirstMs >= 150)) {
+        let effectiveSec = Math.max(0.2, (rawActiveMs >= 200 ? rawActiveMs : wallSinceFirstMs) / 1000);
+        if (effectiveSec < 0.5 && (usageTokens / effectiveSec) > MAX_SHORT_WINDOW_TOK_PER_SEC && totalWallMs > effectiveSec * 1000) {
+          effectiveSec = Math.max(0.5, totalWallMs / 1000);
+        }
+        tokPerSec = round1(usageTokens / effectiveSec);
+        charsPerSec = totalChars > 0 ? round1(totalChars / effectiveSec) : 0;
+        effectiveMs = Math.round(effectiveSec * 1000);
+      } else if (totalWallMs >= 300) {
+        const effectiveSec = totalWallMs / 1000;
+        tokPerSec = round1(usageTokens / effectiveSec);
+        charsPerSec = totalChars > 0 ? round1(totalChars / effectiveSec) : 0;
+        effectiveMs = Math.round(totalWallMs);
+      } else {
+        insufficient = true;
+      }
+    } else if (session.sampleCount < 2 || rawActiveMs < MIN_DOM_COMMIT_MS) {
+      // DOM 单次批量渲染或采样时长极短，避免被最小分母放大为数千 tok/s
+      insufficient = true;
+    } else if (burst) {
+      if (rawActiveMs >= MIN_LIVE_ACTIVE_MS && streamedTokens >= 3) {
+        const effectiveSec = rawActiveMs / 1000;
+        const candidate = round1(streamedTokens / effectiveSec);
+        if (rawActiveMs < 500 && candidate > MAX_SHORT_WINDOW_TOK_PER_SEC) {
+          insufficient = true;
+        } else {
+          tokPerSec = candidate;
+          charsPerSec = streamedChars > 0 ? round1(streamedChars / effectiveSec) : 0;
+          effectiveMs = Math.round(rawActiveMs);
+        }
+      } else {
+        insufficient = true;
+      }
+    } else {
+      const effectiveSec = Math.max(0.2, (rawActiveMs >= 200 ? rawActiveMs : Math.max(rawActiveMs, wallSinceFirstMs)) / 1000);
+      const candidate = round1(totalTokens / effectiveSec);
+      if (rawActiveMs < 500 && candidate > MAX_SHORT_WINDOW_TOK_PER_SEC) {
+        insufficient = true;
+      } else {
+        tokPerSec = candidate;
+        charsPerSec = totalChars > 0 ? round1(totalChars / effectiveSec) : 0;
+        effectiveMs = Math.round(effectiveSec * 1000);
+      }
+    }
+
     const ttftMs = Math.max(0, Math.round(session.firstTokenAt - session.submittedAt));
-    const wallMs = Math.max(100, Math.round((session.lastSampleAt || now) - session.submittedAt));
+    const wallMs = Math.max(100, Math.round(totalWallMs));
 
     const recordTurn = {
       id: 'ts-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
       at: Date.now(),
       modelName: session.modelName || text('默认模型', 'Model'),
       tokPerSec,
-      peakTokPerSec: Math.max(tokPerSec, session.peakTokPerSec || tokPerSec),
+      peakTokPerSec: tokPerSec ? Math.max(tokPerSec, session.peakTokPerSec || tokPerSec) : null,
       charsPerSec,
       tokens: totalTokens,
       chars: totalChars,
       ttftMs,
-      activeMs: Math.round(effectiveSec * 1000),
+      activeMs: effectiveMs,
       wallMs,
       calibrated: usageTokens !== null,
+      insufficient,
       source: session.source
     };
 
@@ -577,31 +680,43 @@
 
     if (session && !session.finished) {
       live = true;
+      const liveMetrics = computeLiveMetrics(session);
       if (!session.firstTokenAt) {
         const waitSec = ((performance.now() - session.submittedAt) / 1000).toFixed(1);
         label = text(`首字 ${waitSec}s…`, `TTFT ${waitSec}s…`);
         title = text('正在等待首字输出… 点击查看详情', 'Waiting for first token… Click for details');
       } else if (session.paused && generating) {
-        const rate = session.liveTokPerSec || round1(session.tokens / Math.max(0.2, session.activeMs / 1000));
-        tier = speedTier(rate);
-        label = `${rate.toFixed(1)} tok/s · ${text('工具', 'tool')}`;
-        title = text(`当前 ${session.tokens} tok · 等待工具或思考继续输出`, `${session.tokens} tok so far · waiting for tool step`);
+        // 工具调用或长停顿阶段不展示易失真的实时速率，仅展示等待状态
+        tier = 'idle';
+        label = text('工具执行中…', 'Tool step…');
+        const prevRateHint = liveMetrics.hasRate
+          ? text(`（前段 ${liveMetrics.tokPerSec.toFixed(1)} tok/s）`, ` (prev ${liveMetrics.tokPerSec.toFixed(1)} tok/s)`)
+          : '';
+        title = text(`工具执行或等待继续 · 当前约 ${session.tokens} tok${prevRateHint}`, `Waiting for tool step · ~${session.tokens} tok so far${prevRateHint}`);
       } else {
-        const rate = session.liveTokPerSec || (session.activeMs >= 200 ? round1((session.tokens * 1000) / session.activeMs) : 0);
-        tier = rate > 0 ? speedTier(rate) : 'normal';
-        label = rate > 0 ? `${rate.toFixed(1)} tok/s` : text('生成中…', 'Streaming…');
+        tier = liveMetrics.hasRate ? speedTier(liveMetrics.tokPerSec) : 'normal';
+        label = liveMetrics.hasRate ? `${liveMetrics.tokPerSec.toFixed(1)} tok/s` : text('生成中…', 'Streaming…');
         title = text(`实时输出速度 · 已生成约 ${session.tokens} tokens`, `Live output speed · ~${session.tokens} tokens generated`);
       }
     } else if (convRecord?.lastTurn) {
       const last = convRecord.lastTurn;
-      tier = speedTier(last.tokPerSec);
-      label = `${last.tokPerSec.toFixed(1)} tok/s`;
-      const activeSec = (last.activeMs / 1000).toFixed(1);
-      const srcTag = last.calibrated ? text('实测 Usage', 'Measured Usage') : text('本地估算', 'Est.');
-      title = text(
-        `当前速度 ${last.tokPerSec.toFixed(1)} tok/s（${last.tokens} tok · ${activeSec}s · ${srcTag}）\n点击查看详情`,
-        `Current speed: ${last.tokPerSec.toFixed(1)} tok/s (${last.tokens} tok · ${activeSec}s · ${srcTag})\nClick for details`
-      );
+      if (last.insufficient || !Number.isFinite(last.tokPerSec) || last.tokPerSec <= 0) {
+        tier = 'idle';
+        label = '-- tok/s';
+        title = text(
+          `采样时长不足（已输出 ${last.tokens} tok），未计算瞬时速率\n点击查看详情`,
+          `Insufficient sampling window (${last.tokens} tok) for speed estimate\nClick for details`
+        );
+      } else {
+        tier = speedTier(last.tokPerSec);
+        label = `${last.tokPerSec.toFixed(1)} tok/s`;
+        const activeSec = (last.activeMs / 1000).toFixed(1);
+        const srcTag = last.calibrated ? text('实测 Usage', 'Measured Usage') : text('本地估算', 'Est.');
+        title = text(
+          `当前速度 ${last.tokPerSec.toFixed(1)} tok/s（${last.tokens} tok · ${activeSec}s · ${srcTag}）\n点击查看详情`,
+          `Current speed: ${last.tokPerSec.toFixed(1)} tok/s (${last.tokens} tok · ${activeSec}s · ${srcTag})\nClick for details`
+        );
+      }
     } else {
       label = text('-- tok/s', '-- tok/s');
       title = text('发送消息后自动显示当前对话实时输出速度 (tok/s)', 'Send a message to measure current conversation output speed (tok/s)');
@@ -684,14 +799,17 @@
     const body = document.createElement('div');
     body.className = 'agy-ts-pop-body';
 
+    const liveMetrics = active && !active.finished ? computeLiveMetrics(active) : null;
     const cur = active && !active.finished
       ? {
-          tokPerSec: active.liveTokPerSec || (active.activeMs >= 200 ? round1((active.tokens * 1000) / active.activeMs) : 0),
+          tokPerSec: liveMetrics.tokPerSec,
           tokens: active.tokens,
-          charsPerSec: active.activeMs >= 200 ? round1((active.chars * 1000) / active.activeMs) : 0,
-          activeMs: Math.round(active.activeMs),
+          charsPerSec: liveMetrics.charsPerSec,
+          activeMs: Math.round(active.activeMs || 0),
           modelName: active.modelName,
           calibrated: false,
+          insufficient: false,
+          paused: Boolean(active.paused),
           live: true
         }
       : conv?.lastTurn || null;
@@ -699,9 +817,18 @@
     if (cur) {
       const hero = document.createElement('div');
       hero.className = 'agy-ts-hero';
+      const hasValidRate = !cur.insufficient && Number.isFinite(cur.tokPerSec) && cur.tokPerSec > 0;
+      const hasValidCharRate = !cur.insufficient && Number.isFinite(cur.charsPerSec) && cur.charsPerSec > 0;
+      const speedLabel = cur.live
+        ? (cur.paused ? text('当前状态', 'Status') : text('实时速度', 'Live Speed'))
+        : text('当前速度', 'Current Speed');
+      const speedVal = cur.live
+        ? (cur.paused ? text('工具执行中', 'Tool step') : (hasValidRate ? `${cur.tokPerSec.toFixed(1)} tok/s` : text('采样中…', 'Sampling…')))
+        : (hasValidRate ? `${cur.tokPerSec.toFixed(1)} tok/s` : '--');
+      const charVal = hasValidCharRate ? `${Math.round(cur.charsPerSec)} ${text('字/s', 'ch/s')}` : '--';
       const stats = [
-        { k: cur.live ? text('实时速度', 'Live Speed') : text('当前速度', 'Current Speed'), v: cur.tokPerSec ? `${cur.tokPerSec.toFixed(1)} tok/s` : '…', primary: true },
-        { k: text('字符速率', 'Char Rate'), v: `${Math.round(cur.charsPerSec || 0)} ${text('字/s', 'ch/s')}` },
+        { k: speedLabel, v: speedVal, primary: true },
+        { k: text('字符速率', 'Char Rate'), v: charVal },
         { k: text('生成量', 'Output'), v: `${cur.tokens} tok` }
       ];
       for (const st of stats) {
@@ -715,14 +842,20 @@
       const meta = document.createElement('div');
       meta.className = 'agy-ts-meta-line';
       const leftMeta = document.createElement('span');
-      const secText = (Math.max(200, cur.activeMs || 0) / 1000).toFixed(1);
-      leftMeta.textContent = `${cur.modelName} · ${secText}s`;
+      const secText = cur.activeMs >= 100
+        ? `${(cur.activeMs / 1000).toFixed(1)}s`
+        : (cur.live
+          ? (cur.paused ? text('等待继续', 'Waiting') : text('等待采样', 'Sampling'))
+          : text('采样不足', 'Short burst'));
+      leftMeta.textContent = `${cur.modelName} · ${secText}`;
 
       const rightBadge = document.createElement('span');
       rightBadge.className = 'agy-ts-badge';
       rightBadge.textContent = cur.live
-        ? text('● 实时监测中', '● Live')
-        : (cur.calibrated ? text('API Usage 实测', 'Verified Usage') : text('本地 Token 估算', 'Local Est.'));
+        ? (cur.paused ? text('● 工具/等待中', '● Tool Wait') : text('● 实时监测中', '● Live'))
+        : (cur.insufficient || !hasValidRate
+          ? text('数据不足', 'Insufficient Data')
+          : (cur.calibrated ? text('API Usage 实测', 'Verified Usage') : text('本地 Token 估算', 'Local Est.')));
       meta.append(leftMeta, rightBadge);
       body.appendChild(meta);
     } else {

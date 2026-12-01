@@ -73,5 +73,17 @@
   "Low": "低",
   "Medium": "中",
   "High": "高",
-  "New": "新"
+  "New": "新",
+  "One last thing before getting started...": "开始前还有最后几件事……",
+  "One last thing before getting started…": "开始前还有最后几件事……",
+  "A few things to know, and a couple settings to review.": "有几件事需要了解，还有几项设置需要确认。",
+  "Optimized for you": "为你量身定制",
+  "Customize your experience across the agent, plugins, and product from the settings and marketplace. We won't show you ads or let advertisers influence what Antigravity says.": "你可以在设置与市场中心自定义智能体、插件与产品体验。我们不会向你展示广告，也不会让广告商影响 Antigravity 的回答。",
+  "Built to help, not hurt": "旨在帮助，而非伤害",
+  "Automated safeguards help to protect your conversations from insecure or unsafe content. That being said, users should be aware of potential agentic risks, including data exfiltration.": "自动化防护机制有助于保护你的对话免受不安全内容的影响。尽管如此，用户仍应了解智能体可能带来的潜在风险，包括数据外泄。",
+  "You are in control": "由你掌控",
+  "Antigravity's agents are powerful and will help you get a lot done better and faster than before, but still make sure to verify the actions taken by the agent.": "Antigravity 的智能体能力强大，能帮你比以往更快、更好地完成大量工作，但仍请务必核实智能体执行的操作。",
+  "Help us improve Antigravity.": "帮助我们改进 Antigravity。",
+  "Stay up to date.": "及时了解最新动态。",
+  "Sign up for newsletters, tips and tricks, and other notifications about Antigravity.": "订阅新闻简报、使用技巧以及有关 Antigravity 的其他通知。"
 }

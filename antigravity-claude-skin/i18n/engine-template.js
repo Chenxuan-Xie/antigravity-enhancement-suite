@@ -2666,6 +2666,75 @@ function buildRendererScript(dictJson, entriesJson) {
         return false;
     }
 
+    function translateOnboardingInteractionsNotice(element) {
+        if (!element || element.nodeType !== Node.ELEMENT_NODE) return false;
+        const rawText = element.textContent || '';
+        if (!/(?:Help us improve Antigravity|帮助我们改进 Antigravity)/i.test(rawText)) return false;
+        if (!/(?:Allow Google to collect and use your Interactions data|You can control this from your settings at any point|允许 Google 收集并使用你的互动数据)/i.test(rawText)) return false;
+        if (/(?:Optimized for you|Built to help, not hurt|Stay up to date|为你量身定制|旨在帮助，而非伤害|及时了解最新动态)/i.test(rawText)) return false;
+
+        // 仅在包含该条款复选框说明的最内层容器执行，避免误匹配外层页面卡片
+        for (const child of Array.from(element.children || [])) {
+            const ct = child.textContent || '';
+            if (/(?:Help us improve Antigravity|帮助我们改进 Antigravity)/i.test(ct) &&
+                /(?:Allow Google to collect and use your Interactions data|You can control this from your settings at any point|允许 Google 收集并使用你的互动数据)/i.test(ct)) {
+                return false;
+            }
+        }
+
+        const translateSegment = (text) => {
+            const n = norm(text);
+            if (!n) return null;
+            if (/^Help us improve Antigravity\\.?$/i.test(n)) {
+                return '帮助我们改进 Antigravity。';
+            }
+            if (/^Help us improve Antigravity\\.\\s*Allow Google to collect and use your Interactions data,\\s*subject to the$/i.test(n)) {
+                return '帮助我们改进 Antigravity。允许 Google 收集并使用你的互动数据，但须遵守 ';
+            }
+            if (/^Allow Google to collect and use your Interactions data,\\s*subject to the$/i.test(n)) {
+                return '允许 Google 收集并使用你的互动数据，但须遵守 ';
+            }
+            if (/^and$/i.test(n)) {
+                return ' 和 ';
+            }
+            if (/^\\.?\\s*You can control this from your settings at any point\\.?$/i.test(n)) {
+                return '。你可以随时在设置中控制这一项。';
+            }
+            return null;
+        };
+
+        let changed = false;
+        const textNodes = collectTextNodes(element).filter(t => !t.parentElement?.closest?.('a'));
+
+        // 先合并同一父节点下连续相邻的文本节点（兼容 React 按标点或空格拆分文本节点）
+        let i = 0;
+        while (i < textNodes.length) {
+            const run = [textNodes[i]];
+            let j = i + 1;
+            while (j < textNodes.length && textNodes[j].parentNode === run[0].parentNode && run[run.length - 1].nextSibling === textNodes[j]) {
+                run.push(textNodes[j]);
+                j++;
+            }
+            const combined = run.map(n => n.nodeValue || '').join('');
+            const translatedCombined = translateSegment(combined);
+            if (translatedCombined !== null) {
+                changed = replaceTextNode(run[0], translatedCombined) || changed;
+                for (let k = 1; k < run.length; k++) {
+                    changed = replaceTextNode(run[k], '') || changed;
+                }
+            } else {
+                for (const t of run) {
+                    const translatedSingle = translateSegment(t.nodeValue || '');
+                    if (translatedSingle !== null) {
+                        changed = replaceTextNode(t, translatedSingle) || changed;
+                    }
+                }
+            }
+            i = j;
+        }
+        return changed;
+    }
+
     function translateSpecialContainers(element) {
         if (!element || element.nodeType !== Node.ELEMENT_NODE || isInBlockedZone(element)) return false;
         if (!element.childNodes || element.childNodes.length === 0) return false;
@@ -2750,6 +2819,11 @@ function buildRendererScript(dictJson, entriesJson) {
             /(?:Visit|访问)\\s*(?:Legal Help|法律帮助)/i.test(rawText) &&
             /(?:to ask for content changes for legal reasons|出于法律原因)/i.test(rawText)) {
             translated = translateLegalHelpNotice(element) || translated;
+        }
+        if (textLength <= 420 &&
+            /(?:Help us improve Antigravity|帮助我们改进 Antigravity)/i.test(rawText) &&
+            /(?:Allow Google to collect and use your Interactions data|You can control this from your settings at any point|允许 Google 收集并使用你的互动数据)/i.test(rawText)) {
+            translated = translateOnboardingInteractionsNotice(element) || translated;
         }
         if (textLength <= 8 && element.tagName?.toUpperCase() === 'SPAN' && /^OR$/i.test(rawText.trim())) {
             translated = translateBusinessSsoOrDivider(element) || translated;
