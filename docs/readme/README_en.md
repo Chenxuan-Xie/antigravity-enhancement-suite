@@ -4,287 +4,331 @@
 
 <br />
 
-<img src="../../assets/banner-hero.svg" width="100%" alt="Antigravity Enhancement Suite — Claude Parchment Theme, 2,867+ Localization, Multi-Account Hot-Switch v2, Standalone Reverse Proxy Module & Productivity Suite" />
+<img src="../../assets/banner-hero.svg" width="100%" alt="Antigravity Enhancement Suite — 19 Modular Components: Claude Dual Theme, Full i18n, Gemini Companion Pet, Token Usage Analytics, Global History Search, Context Health & KV Cache Monitor, Smart Notifier, Network Doctor & Opt-in Reverse Proxy" />
 
 <br />
 
 <p align="center">
   <img src="https://img.shields.io/badge/Antigravity-v2.22--v2.33%2B-D97757?style=for-the-badge" alt="Antigravity v2.22-v2.33+" />
-  <img src="https://img.shields.io/badge/Platform-Windows%2010%2F11-0078D6?style=for-the-badge" alt="Windows 10/11" />
-  <img src="https://img.shields.io/badge/Translations-2%2C867%2B-2E7D47?style=for-the-badge" alt="2,867+ translations" />
+  <img src="https://img.shields.io/badge/Modules-19%20Modular%20Components-B86B4B?style=for-the-badge" alt="19 Modular Components" />
   <img src="https://img.shields.io/badge/app.asar-Zero%20Modification-6F5B4B?style=for-the-badge" alt="Zero app.asar modification" />
+  <img src="https://img.shields.io/badge/Translations-2%2C890%2B-2E7D47?style=for-the-badge" alt="2,890+ translations" />
+  <img src="https://img.shields.io/badge/Platform-Windows%2010%2F11-0078D6?style=for-the-badge" alt="Windows 10/11" />
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/License-MIT-141413?style=for-the-badge" alt="License MIT" /></a>
 </p>
 
+> **Install one truly modular power suite and say goodbye to scattered scripts and plugins — zero `app.asar` patching, pick any of 19 independent modules, and get zero-residue teardown whenever you toggle off.**
+
 <p align="center">
-  <a href="#-feature-panorama"><strong>✨ Highlights</strong></a> &nbsp;·&nbsp;
-  <a href="#-visual-gallery"><strong>🎨 Gallery</strong></a> &nbsp;·&nbsp;
-  <a href="#-quick-start"><strong>🚀 Quick Start</strong></a> &nbsp;·&nbsp;
-  <a href="#5-standalone-module-local-api-reverse-proxy-antigravity-reverse-proxy-default-off"><strong>🌐 Reverse Proxy</strong></a> &nbsp;·&nbsp;
-  <a href="#️-architecture"><strong>🏗️ Architecture</strong></a> &nbsp;·&nbsp;
-  <a href="#-privacy--security"><strong>🔒 Security</strong></a>
+  <a href="#gallery"><strong>🎨 Gallery</strong></a> &nbsp;·&nbsp;
+  <a href="#modules"><strong>🧩 19 Modules</strong></a> &nbsp;·&nbsp;
+  <a href="#quick-start"><strong>🚀 Quick Start</strong></a> &nbsp;·&nbsp;
+  <a href="#shortcuts"><strong>⌨️ Shortcuts</strong></a> &nbsp;·&nbsp;
+  <a href="#reverse-proxy"><strong>🌐 Reverse Proxy</strong></a> &nbsp;·&nbsp;
+  <a href="#architecture"><strong>🏗️ Architecture</strong></a> &nbsp;·&nbsp;
+  <a href="#security"><strong>🔒 Security</strong></a>
 </p>
 
 </div>
 
 ---
 
-## ✨ Feature Panorama
+## 🎯 Why Antigravity Enhancement Suite?
 
-**Antigravity Enhancement Suite** is a non-destructive, all-in-one open-source enhancement toolkit for the **Google Antigravity 2.0 desktop app on Windows**. Without modifying a single byte of the official `app.asar`, it provides **14 independent toggles** and **4 typography & layout controls** right inside the left-sidebar **Enhancement Suite Control Center**.
+**Antigravity Enhancement Suite** is a non-destructive, modular all-in-one open-source toolkit built for the **Google Antigravity 2.0 desktop app on Windows (fully compatible with v2.22 – v2.33+)**:
+
+- **True Zero-Bundling Modularity**: All 19 independent modules are governed by a single metadata registry ([`suite/modules.cjs`](../../suite/modules.cjs)). Choose from 3 presets or cherry-pick any combination: unselected modules are **never copied, never bundled into the renderer script, and never install sidecar plugins** (their backend routes return `501 Not Installed`). Installed modules hot-toggle live inside Control Center with **0 leftover DOM nodes, listeners, or timers**.
+- **Zero `app.asar` Modification**: Loads purely via an external lossless bootstrapper and loopback services—official app archives stay byte-identical. After any Antigravity self-update, simply relaunch via the Desktop or Start Menu shortcut for 1–2s automatic recovery.
+- **Aesthetics, Companion & Engineering Diagnostics in One**: Unifies the **Claude Warm Parchment / Charcoal Dual Theme**, **2,890+ Chinese Localization**, and **Chibi Heterochromia Catgirl "Gemini-chan" Desktop Companion** with **Token Usage Analytics**, **Global History Search & Safe Brain Cleaner**, **Context Health & KV Cache Monitor**, **Smart Task Notifier**, **6-Point Network & Proxy Doctor**, **Multi-Account Hot-Switch v2**, **Relay API Speed-Racing**, and an **opt-in Standalone Reverse Proxy**.
+
+---
+
+<a id="gallery"></a>
+
+## 🎨 Visual Gallery (2× Live Renders)
+
+> [!NOTE]
+> Every high-DPI showcase and 20 fps animation below is rendered directly from production suite components in an isolated preview using 100% fictional accounts, emails, quotas, keys, usage metrics, and sample chats.
+
+### 🐾 Chibi "Gemini-chan" Desktop Companion (18 Actions · 7 Festival Outfits)
+
+<p align="center">
+  <img src="../../assets/showcase-gemini-pet.png" width="100%" alt="Chibi heterochromia catgirl Gemini-chan desktop companion: light and dark workspace docking, 4 live actions, and 4 solar/lunar festival outfits in an 8-panel 2x render" />
+  <br />
+  <sub>▲ <strong>🐾 Gemini-chan Companion (<code>antigravity-gemini-pet</code>)</strong>: Pure vector SVG + spring physics perched on the composer top-right rim, reacting live to streaming, thinking &amp; tool execution with <strong>18 expressive actions</strong> and <strong>7 automatic solar/lunar festival outfits</strong> (zero external CDN assets).</sub>
+</p>
+
+### 📊 Token Usage Analytics (`Alt+T`) · 🧠 Context Health &amp; KV Cache Monitor (`Alt+H`)
+
+<p align="center">
+  <img src="../../assets/showcase-token-stats.png" width="100%" alt="Left: light-theme Token Usage Analytics Hub (Alt+T) with calibrated vs estimated labeling, integer Y-axis trend chart and model rankings; Right: dark-theme Context Health and KV Cache cliff-drop monitor (Alt+H)" />
+  <br />
+  <sub>▲ <strong>📊 Token Usage Analytics (<code>Alt+T</code>) &amp; 🧠 Context Health Monitor (<code>Alt+H</code>)</strong>: Left panel aggregates Official (estimated), Relay API (calibrated), and Reverse Proxy (calibrated) turns with strict <em>Calibrated vs. Estimated</em> badges and BOM-CSV export; right dark view tracks live context headroom, <strong>KV Prompt Cache cliff-drop alerts</strong>, and Rules/Skills/MCP bloat recommendations.</sub>
+</p>
+
+### 🧭 Ecosystem Productivity &amp; Diagnostics Suite (History · Doctor · Notifier · Mermaid)
+
+<p align="center">
+  <img src="../../assets/showcase-ecosystem-tools.png" width="100%" alt="2x2 ecosystem tools quadrant showcase: Alt+F Global History Search and Recycle Bin Brain Cleaner, 6-Point Network and Proxy Doctor, Smart Task Notifier, and Mermaid Fullscreen Lightbox" />
+  <br />
+  <sub>▲ <strong>🧭 Productivity &amp; Diagnostics Powerhouse</strong>: <code>Alt+F</code> instant full-text/regex history search &amp; safe Recycle Bin Brain cleanup · 6-point Proxy/TLS/LS Network Doctor (auto-redacted report) · Focus-aware Smart Notifier (Audio / Toast / Webhook) · Mermaid v10/v11 color-safe zoom lightbox &amp; <code>Alt+C</code> tool-block folding.</sub>
+</p>
+
+### 🎛️ 19-Module Control Center · 🏛️ Dual Theme · ⚡ Speed Pill · 🌐 Opt-In Reverse Proxy
+
+<p align="center">
+  <img src="../../assets/suite-control-center.png" width="520" alt="Full Enhancement Suite Control Center view showing quick-action shortcut pills, 19 modular hot-toggles, bilingual UI, typography controls, and default-off reverse proxy warning" />
+  <br />
+  <sub>▲ <strong>🎛️ Enhancement Suite Control Center (19 Modular Toggles)</strong>: One-click top bar into every workbench &amp; diagnostic panel, live hot-toggles for all installed components (uninstalled modules clearly badged), with the opt-in Reverse Proxy off by default and explicitly flagged.</sub>
+</p>
 
 <table>
   <tr>
-    <td width="50%" valign="top">
-      <h3>🎨 Claude Parchment Dual Theme</h3>
-      <p>Faithfully recreates Claude's <strong>Warm Parchment Light (<code>#FAF9F5</code> / sidebar <code>#F0EEE6</code>)</strong> and <strong>Warm Charcoal Dark (<code>#1F1E1D</code> / sidebar <code>#161514</code>)</strong> palettes across the inset shell and glass surfaces, bundled with offline <code>Source Serif 4</code> typography and 3 live reading widths (<code>51rem</code> / <code>68rem</code> / <code>92%</code>).</p>
+    <td width="50%" align="center" valign="top">
+      <img src="../../assets/hero-banner.png" width="100%" alt="Warm Parchment light workspace with Control Center, Connect Relay API, and token usage" />
+      <br />
+      <sub><strong>☀️ Warm Parchment Light Mode (<code>#FAF9F5</code>)</strong><br />Offline <code>Source Serif 4</code> typography and 3 reading widths crafted for effortless long-form reading.</sub>
     </td>
-    <td width="50%" valign="top">
-      <h3>🇨🇳 Full Simplified Chinese i18n 2.0</h3>
-      <p>Automatically stays synced with <a href="https://github.com/Silas-02/antigravity-desktop-cn">antigravity-desktop-cn</a> (with daily upstream sync workflow), covering Antigravity v2.22–v2.33+ with <strong>2,867+ static entries + dynamic pattern engine</strong> across the main UI, plugin marketplace, account settings, and menus.</p>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top">
-      <h3>👥 Google Multi-Account Hot-Switch v2</h3>
-      <p>Hardened with best practices from <code>Antigravity-Manager</code>: <strong>dual keyring writes (scoped + legacy) + standalone file fallback sync (<code>jetski-standalone-oauth-token</code>) + read-back verification + bounded <code>language_server.exe</code> respawn check + single-flight lock</strong>, alongside Gemini-first quota bars, plan tier badges, and one-click switch to highest quota.</p>
-    </td>
-    <td width="50%" valign="top">
-      <h3>🔌 Third-Party API Relay &amp; Latency Race</h3>
-      <p>Bridge <strong>OpenAI</strong> and <strong>Anthropic</strong> relays straight into the native composer with 6 presets, shared provider keys, real-time keyword filtering for batch imports, per-model reasoning effort, and verified token stats—plus a <strong>🏁 Parallel Latency Race</strong> with one-click <strong>⚡ Pick Fastest</strong>.</p>
+    <td width="50%" align="center" valign="top">
+      <img src="../../assets/theme-dark.png" width="100%" alt="Warm Charcoal dark canvas unified across inset sidebar, glass bubbles, and all 19 suite panels" />
+      <br />
+      <sub><strong>🌙 Warm Charcoal Dark Canvas (<code>#1F1E1D</code>)</strong><br />Low-glare charcoal surface unified across the inset shell, glass surfaces, and every suite modal, with Follow System auto-sync.</sub>
     </td>
   </tr>
   <tr>
-    <td width="50%" valign="top">
-      <h3>📑 Exclusive Productivity Power Suite</h3>
-      <p>Includes <strong>⚡ Inline Output Speed Monitor (<code>tok/s</code>)</strong>, <strong>📂 Universal Side-Panel Preview (PDF / Word / Excel / PPT / UTF-16 / ZIP / SQLite / ipynb)</strong>, <strong>⇄ Turn-to-Turn Code Diff</strong>, <strong>🎨 Zero-Trust HTML/SVG Sandbox</strong>, <strong>📌 Cross-Session Pinboard (<code>Alt+B</code>)</strong>, <strong>🛡️ Secret Leak Shield</strong>, <strong>✦ Prompt Vault (<code>Alt+P</code>)</strong>, <strong>🧘 Zen Focus (<code>Alt+Z</code>)</strong>, and <strong>⌘ Command Palette (<code>Alt+K</code>)</strong>.</p>
+    <td width="50%" align="center" valign="top">
+      <img src="../../assets/showcase-token-speed.png" width="100%" alt="Inline tok/s output speed pill beside model selector with single-card details popover" />
+      <br />
+      <sub><strong>⚡ Inline Output Speed Monitor (<code>tok/s</code>)</strong><br />Sits directly beside the model selector, filtering out tool-wait pauses and chaining cleanly with the Context Health micro-pill.</sub>
     </td>
-    <td width="50%" valign="top">
-      <h3>🌐 Standalone Module: Local API Reverse Proxy (Default Off)</h3>
-      <p>Packaged as an independent module under <code>antigravity-reverse-proxy/</code> (<strong>default OFF</strong> in both installer and Control Center) with its own dedicated management dialog &amp; optional sidebar entry: hand-pick authorized Google accounts into a loopback (<code>127.0.0.1</code>) <strong>OpenAI · Anthropic · Gemini</strong> pool with local key auth &amp; <code>429</code> failover.<br /><sub>⚠️ Reverse-proxying carries feature-suspension or account-ban risk.</sub></p>
+    <td width="50%" align="center" valign="top">
+      <img src="../../assets/showcase-reverse-proxy.png" width="100%" alt="Standalone opt-in antigravity-reverse-proxy modal with prominent ban-risk warning, default-off switch, per-account pool selector and 3-protocol endpoints" />
+      <br />
+      <sub><strong>🌐 Standalone Opt-In Reverse Proxy (<code>:19824</code> · Default Off)</strong><br />Explicit ban-risk notice · per-account pool checkboxes · OpenAI / Anthropic / Gemini endpoints with 429 failover.</sub>
     </td>
   </tr>
 </table>
 
----
-
-## 🎨 Visual Gallery
-
-> [!NOTE]
-> Every screenshot and 20 fps animation below is rendered from production suite components inside an isolated preview using 100% fictional accounts, emails, quotas, keys, and sample conversations.
-
-### 🏛️ Home Workspace · Warm Parchment & Warm Charcoal
-
 <p align="center">
-  <img src="../../assets/hero-banner.png" width="100%" alt="Light parchment home workspace with Enhancement Suite Control Center, Connect Relay API, and relay token usage" />
+  <img src="../../assets/showcase-workflow-suite.png" width="100%" alt="Workflow power suite panorama: Alt+K Command Palette, Zero-Dependency Side-Panel File Preview, Turn-to-Turn Code Diff, Cross-Session Pinboard, and Secret Leak Shield" />
   <br />
-  <sub>▲ <strong>Warm Parchment Light Mode</strong>: Control Center sits cleanly above “Connect Relay API” and real-time relay token stats.</sub>
+  <sub>▲ <strong>Workflow Power Suite Panorama</strong>: <code>Alt+K</code> Command Palette · Zero-dependency Side-Panel Preview (PDF / Office / UTF-16 / ZIP / SQLite / ipynb) · <code>⇄</code> Code Evolution Diff · Mermaid Zoom Lightbox &amp; <code>Alt+C</code> Tool Folding · <code>Alt+B</code> Pinboard &amp; Pre-Send Secret Shield.</sub>
 </p>
 
+<details>
+<summary>🖼️ Expand More Classic Captures &amp; 20 fps Demos (Account Hot-Switch / Relay Batch Import / Reasoning Submenu / Live Theme Switch)</summary>
+<br />
 <table>
   <tr>
     <td width="50%" align="center" valign="top">
       <img src="../../assets/demo-skin-i18n.gif" width="100%" alt="Live light and dark theme switching at 20 fps" />
       <br />
-      <sub><strong>☀️ / 🌙 Instant Theme Switching (20 fps)</strong><br />Switch Light, Dark, or Follow System live from Control Center without restarting.</sub>
+      <sub><strong>☀️ / 🌙 Instant Theme Switching (20 fps)</strong></sub>
     </td>
     <td width="50%" align="center" valign="top">
-      <img src="../../assets/theme-dark.png" width="100%" alt="Warm charcoal dark theme full workspace" />
+      <img src="../../assets/account-quota-menu.png" width="100%" alt="Composer quota capsule and one-click highest-quota account switcher" />
       <br />
-      <sub><strong>🌙 Warm Charcoal Dark Canvas</strong><br />Low-glare charcoal surface paired with soft parchment ink across sidebars and glass bubbles.</sub>
+      <sub><strong>⚡ Composer Quota Capsule &amp; Best-Quota Switch</strong></sub>
     </td>
   </tr>
-</table>
-
----
-
-### 🎛️ Control Center · Standalone `antigravity-reverse-proxy` Module (Default Off)
-
-<table>
   <tr>
-    <td width="50%" align="center" valign="top">
-      <img src="../../assets/suite-control-center.png" width="100%" alt="Enhancement Suite Control Center with 5 independent modules and 14 toggles" />
-      <br />
-      <sub><strong>🎛️ Enhancement Suite Control Center</strong><br />Quick-action shortcut pills, 5 independent module cards (14 switches total), and live font/size/width controls.</sub>
-    </td>
-    <td width="50%" align="center" valign="top">
-      <img src="../../assets/showcase-reverse-proxy.png" width="100%" alt="Standalone antigravity-reverse-proxy management modal with ban-risk notice, per-account pool picker, and one-click OpenAI/Anthropic/Gemini endpoint copy" />
-      <br />
-      <sub><strong>🌐 Standalone Reverse Proxy Modal (Default Off)</strong><br />Dedicated dialog + optional sidebar entry when enabled · ban-risk notice · per-account checkboxes · 3-protocol endpoints.</sub>
-    </td>
-  </tr>
-</table>
-
----
-
-### ⚡ Inline Output Speed Monitor · Workflow Power Suite
-
-<p align="center">
-  <img src="../../assets/showcase-token-speed.png" width="100%" alt="Inline tok/s output speed pill beside the model selector with compact single-card current-speed popover" />
-  <br />
-  <sub>▲ <strong>Current-Conversation Output Speed Monitor (<code>tok/s</code>)</strong>: mounts inline directly to the right of the model selector, filtering out tool-wait pauses and opening a streamlined single-card popover with live <code>tok/s</code>, <code>ch/s</code>, token count, and API Usage calibration badge.</sub>
-</p>
-
-<p align="center">
-  <img src="../../assets/showcase-workflow-suite.png" width="100%" alt="Workflow Power Suite bento showcase: Command Palette Alt+K, Universal Side-Panel File Preview, Turn-to-Turn Code Diff, Cross-Session Pinboard, and Secret Leak Shield" />
-  <br />
-  <sub>▲ <strong>Productivity Power Suite Panorama</strong>: <code>Alt+K</code> Command Palette · Zero-dependency Side-Panel Preview (PDF / Office / ZIP / SQLite / UTF-16) · <code>⇄</code> Code Evolution Diff · <code>Alt+B</code> Pinboard &amp; Pre-Send Secret Leak Shield.</sub>
-</p>
-
----
-
-### 👥 Multi-Account Hot-Switch v2 · Gemini-First Quota Insights
-
-<table>
-  <tr>
-    <td width="50%" align="center" valign="top">
-      <img src="../../assets/account-quota-menu.png" width="100%" alt="Composer account quota capsule and one-click highest-quota switch menu" />
-      <br />
-      <sub><strong>⚡ Composer Quota Capsule</strong><br />Tracks the limiting weekly/5h pool for the active model with reset countdowns and one-click highest-quota switching.</sub>
-    </td>
     <td width="50%" align="center" valign="top">
       <img src="../../assets/account-settings.png" width="100%" alt="Native Settings Account multi-account cards with AI Ultra tier badges and Gemini/Claude quotas" />
       <br />
-      <sub><strong>👥 Native Account Settings Cards</strong><br />Resolves <code>AI Ultra / AI Pro</code> tiers, prioritizes 1P Gemini quotas, and switches seamlessly with verified dual writes.</sub>
+      <sub><strong>👥 Native Settings Multi-Account Cards v2</strong></sub>
+    </td>
+    <td width="50%" align="center" valign="top">
+      <img src="../../assets/demo-account-switcher.gif" width="100%" alt="Seamless multi-account hot-switching and quota refresh at 20 fps" />
+      <br />
+      <sub><strong>🔄 Dual-Write Multi-Account Hot-Switch (20 fps)</strong></sub>
     </td>
   </tr>
-</table>
-
-<details>
-<summary>🎬 Expand Multi-Account Hot-Switch Animation (20 fps)</summary>
-<p align="center">
-  <img src="../../assets/demo-account-switcher.gif" width="100%" alt="Seamless multi-account switching and quota refresh in native Account Settings" />
-</p>
-</details>
-
----
-
-### 🔌 Third-Party API Relays · Batch Import · Reasoning Effort &amp; Usage
-
-<table>
   <tr>
     <td width="50%" align="center" valign="top">
-      <img src="../../assets/api-model-manager.png" width="100%" alt="API model manager with 6 provider presets and shared keys" />
+      <img src="../../assets/api-model-manager.png" width="100%" alt="Third-party API model manager with 6 presets and shared provider keys" />
       <br />
-      <sub><strong>🔌 Shared Provider Profiles &amp; Presets</strong><br />OneAPI/NewAPI, DeepSeek, OpenRouter, SiliconFlow, OpenAI, and Anthropic presets—update a provider key once for all models.</sub>
+      <sub><strong>🔌 6 Relay Presets &amp; Shared Provider Keys</strong></sub>
     </td>
     <td width="50%" align="center" valign="top">
-      <img src="../../assets/provider-batch-import.png" width="100%" alt="Real-time model discovery filter and batch import dialog" />
+      <img src="../../assets/provider-batch-import.png" width="100%" alt="Live model discovery filter and batch import dialog" />
       <br />
-      <sub><strong>📦 Live Filtering &amp; Batch Model Import</strong><br />Discover <code>/v1/models</code>, filter in real time, import in bulk, and race all nodes concurrently to pick the fastest endpoint.</sub>
+      <sub><strong>📦 Live Filtering, Batch Import &amp; Latency Race</strong></sub>
     </td>
   </tr>
   <tr>
     <td width="50%" align="center" valign="top">
       <img src="../../assets/demo-model-switcher.gif" width="100%" alt="Composer model switching and reasoning effort submenu at 20 fps" />
       <br />
-      <sub><strong>🧠 Unified Menu &amp; Reasoning Effort (20 fps)</strong><br />Switch official and relay models in one menu with per-model reasoning effort and per-conversation state isolation.</sub>
+      <sub><strong>🧠 Unified Official/Relay Menu &amp; Reasoning Effort</strong></sub>
     </td>
     <td width="50%" align="center" valign="top">
       <img src="../../assets/relay-chat-and-usage.png" width="100%" alt="Relay conversation with native tool steps and verified token usage table" />
       <br />
-      <sub><strong>📊 Native Relay Chat &amp; Verified Token Usage</strong><br />Streams reasoning and tool calls natively while tracking real provider-reported turn &amp; session token totals.</sub>
+      <sub><strong>📊 Native Relay Chat &amp; Verified Usage Table</strong></sub>
     </td>
   </tr>
 </table>
-
-<details>
-<summary>🖼️ Expand Reasoning Effort Submenu High-Resolution Screenshot</summary>
 <p align="center">
-  <img src="../../assets/model-reasoning-menu.png" width="100%" alt="Model selector with Claude reasoning effort submenu" />
+  <img src="../../assets/model-reasoning-menu.png" width="90%" alt="Model selector with Claude reasoning effort submenu" />
+  <br />
+  <sub>▲ Per-model reasoning effort submenu directly inside the native model selector</sub>
 </p>
 </details>
 
 ---
 
-## ⌨️ Keyboard Shortcuts
+<a id="modules"></a>
 
-| Shortcut | Entry Point | Highlights |
-| :---: | :--- | :--- |
-| **`Alt + K`** | **⌘ Command Palette** | Fuzzy search across themes, reading widths, account switches, parallel relay latency benchmark, reverse proxy pool config, pinboard injection &amp; draft recovery |
-| **`Alt + P`** | **✦ Prompt Vault** | Curated templates with `{{variable:default}}` live fill-in forms, JSON import/export &amp; Unsent Draft Time Machine |
-| **`Alt + B`** | **📌 Context Pinboard** | Pin key formulas, invariants, or milestones from any chat and inject structured `<CONTEXT_PINBOARD>` blocks into new sessions |
-| **`Alt + O`** | **📑 Conversation Outline** | Turn &amp; `H1–H3` navigation, estimated context token bar, `★` bookmarks, `🚀 Session Handoff` compiler, clean `.md` &amp; Claude bookish `.html` export |
-| **`Alt + Z`** | **🧘 Zen Focus Mode** | Collapse outer sidebars and chrome for distraction-free reading and code review |
+## 🧩 19-Module Matrix &amp; True Zero-Bundling Modularity
+
+All 19 modules are registered in [`suite/modules.cjs`](../../suite/modules.cjs). Pick a preset or pass any custom `-Modules` list at install time, and toggle installed modules live inside Control Center.
+
+### 1. Core Experience &amp; Companion (5 Modules)
+
+| Module ID | Name | Key Capabilities | Included In |
+| :--- | :--- | :--- | :---: |
+| `skin` | **Claude Warm Dual Theme** | Warm Parchment Light (`#FAF9F5`), Warm Charcoal Dark (`#1F1E1D`), Follow System, offline `Source Serif 4` typography, and `51rem / 68rem / 92%` reading widths | `minimal` / `recommended` / `full` |
+| `i18n` | **Chinese Localization 2.0** | **2,890+ static entries + dynamic pattern engine** covering main UI, marketplace, settings, and native Electron menus; auto-syncs upstream dicts and restores English cleanly when toggled off | `minimal` / `recommended` / `full` |
+| `geminiPet` | **🐾 Gemini-chan Desktop Pet** | Standalone [`antigravity-gemini-pet/`](../../antigravity-gemini-pet/README.md): chibi heterochromia catgirl perched above the composer with live streaming/tool/approval reactions, **18 animations**, and **7 festival outfits** | `recommended` / `full` |
+| `accounts` | **Multi-Account Hot-Switch v2** | Dual keyring writes + standalone token sync + read-back verification + bounded `language_server.exe` respawn check + single-flight lock; Gemini-first quota capsule &amp; highest-quota recommender (installs plugin only if selected) | `recommended` / `full` |
+| `api` | **Third-Party API Relay &amp; Race** | OpenAI &amp; Anthropic relays right inside the native composer with 6 presets, shared provider keys, filtered batch import, per-model reasoning effort, and **parallel latency speed-racing** (installs plugin only if selected) | `recommended` / `full` |
+
+### 2. Productivity Workbench (6 Modules)
+
+| Module ID | Name | Key Capabilities | Shortcut |
+| :--- | :--- | :--- | :---: |
+| `commandPalette` | **⌘ Command Palette** | Fuzzy search every installed action: theme switches, account hot-switches, relay speed races, history search, token stats, context health, network doctor, prompts &amp; pinboard (strictly filters out uninstalled modules) | `Alt+K` |
+| `outline` | **📑 Outline, Diff, Lightbox &amp; Export** | Turn &amp; `H1–H3` TOC, `★` bookmarks, turn-to-turn code evolution Diff, zero-trust HTML/SVG sandbox, **Mermaid v10/v11 fullscreen zoom lightbox (color-safe)**, **one-click tool-block folding**, Zen Focus &amp; `.md`/bookish `.html` export | `Alt+O` / `Alt+C` / `Alt+Z` |
+| `prompts` | **✦ Prompt Vault &amp; Draft History** | Parameterized `{{variable:default}}` live fill-in templates, JSON import/export, and Unsent Draft Time Machine snapshots | `Alt+P` |
+| `pinboard` | **📌 Cross-Session Pinboard** | Pin key formulas, invariants, or findings across chats and inject structured `<CONTEXT_PINBOARD>` blocks into any new session; works standalone even without `prompts` | `Alt+B` |
+| `sidePreview` | **📂 Universal Side-Panel Preview** | Zero-dependency inline previews for **PDF (`HTTP 206` streaming)**, **`.docx`/`.xlsx`/`.pptx`**, **UTF-16/GB18030 logs**, **ZIP/VSIX/WHL archives**, **SQLite3 schemas**, **`.ipynb`**, and large-file head+tail sampling | Side Panel |
+| `tokenSpeed` | **⚡ Live Output Speed (`tok/s`)** | Inline pill beside the model selector tracking official &amp; relay SSE throughput, stripping >1.5s tool-wait pauses, with single-card details popover | Model Bar |
+
+### 3. Diagnostics, Analytics &amp; Security (6 Modules)
+
+| Module ID | Name | Key Capabilities | Shortcut |
+| :--- | :--- | :--- | :---: |
+| `tokenStats` | **📊 Token Usage Analytics Hub** | Unified local analytics across **Official (estimated)**, **Relay (calibrated)**, and **Proxy (calibrated)** turns (incl. cache-read &amp; thinking tokens), `turnId` idempotent deduplication, interactive SVG trend chart, model rankings &amp; BOM-CSV/JSON export | `Alt+T` |
+| `historySearch` | **🔍 History Search &amp; Brain Cleaner** | Instant cross-session full-text &amp; ReDoS-hardened regex search across local transcripts &amp; artifacts, plus visual Brain storage scanner sending stale cache safely to **Windows Recycle Bin** while protecting active chats &amp; credentials | `Alt+F` |
+| `contextHealth` | **🧠 Context Health &amp; KV Cache Monitor** | Compact model-bar pill + diagnostic modal: incremental read-only tracking of context headroom, **KV Prompt Cache cliff-drop alerts**, bloated Rules/Skills/MCP ranking &amp; one-click `.antigravityignore` recommendations | `Alt+H` |
+| `notifier` | **🔔 Smart Task Notifier** | Distinct alerts for **Completed / Approval Needed / Error / Quota Recovered**; **silent while focused, notifies in background** via zero-asset Web Audio chimes, Windows Native Toast &amp; optional Feishu/DingTalk/Bark/Generic webhooks (off by default) | Control Center / `Alt+K` |
+| `networkDoctor` | **🩺 6-Point Network &amp; Proxy Doctor** | Read-only 6-point check: Windows proxy registry, 3× direct vs. proxy TLS handshakes to core Google endpoints, `:19823`/`:19824` health, and `language_server.exe` RAM &amp; proxy-routing audit with **auto-redacted** copyable report | Control Center / `Alt+K` |
+| `secretShield` | **🛡️ Pre-Send Secret Leak Shield** | Local millisecond scanner catching live API keys (OpenAI, Anthropic, GitHub, Google, AWS, etc.) and PEM private keys before sending with one-click redaction; fully decoupled from `prompts` | Automatic |
+
+### 4. Standalone Opt-In &amp; Maintenance (2 Modules · Default Off)
+
+| Module ID | Name | Scope &amp; Safety Posture | Default State |
+| :--- | :--- | :--- | :---: |
+| `reverseProxy` | **🌐 Local API Reverse Proxy (`antigravity-reverse-proxy`)** | Standalone loopback gateway (`127.0.0.1:19824`) serving OpenAI / Anthropic / Gemini from hand-picked authorized accounts with 429 failover. Requires explicit confirmation to install and **stays switched OFF by default (`keepRiskOff`)** until manually enabled in Control Center. <sub>⚠️ Carries suspension/ban risk</sub> | **Not Installed · Off by Default** |
+| `guardian` | **🔄 Update Auto-Heal Guardian** | Optional Windows Scheduled Task that restores external hooks after silent app updates (handles strict Task Scheduler ACLs cleanly). Even when off, launching via the Desktop/Start Menu shortcut auto-heals in 1–2s. | **Off by Default (Opt-In)** |
 
 ---
 
-## 🚀 Quick Start
+<a id="quick-start"></a>
+
+## 🚀 Quick Start (3 Presets &amp; À-La-Carte Install)
 
 ### Requirements
 - **OS**: Windows 10 / 11 (64-bit)
 - **Runtime**: [Node.js](https://nodejs.org/) **22 or newer**
 - **App**: Google Antigravity Desktop (**v2.22 – v2.33+**)
 
+### 3 Official Installation Presets
+
+| Preset ID | Display Name | Modules | Scope |
+| :--- | :--- | :---: | :--- |
+| **`minimal`** | **Minimal** | **3** | `skin` + `i18n` + `commandPalette` only — **zero plugins, zero reverse proxy** (keeps only the lightweight local settings service that retires automatically when Antigravity exits) |
+| **`recommended`** | **Recommended (Default)** | **17** | Full safe power suite including Gemini pet, token analytics, history search, context health, notifier, network doctor, accounts, relay API &amp; productivity tools (**excludes high-risk reverse proxy &amp; scheduled task**) |
+| **`full`** | **Full (Geek)** | **18** | All safe modules plus Update Auto-Heal Guardian; high-risk `reverseProxy` still requires explicit opt-in confirmation and starts switched off |
+
 ### Option 1: One-Line PowerShell Installer (Recommended)
 
 ```powershell
+# Launch interactive 19-module GUI picker (recommended)
 & { $installer = Join-Path $env:TEMP 'agy-suite-install.ps1'; Invoke-WebRequest 'https://raw.githubusercontent.com/Chenxuan-Xie/antigravity-enhancement-suite/main/install-online.ps1' -OutFile $installer; powershell -NoProfile -ExecutionPolicy Bypass -File $installer }
+
+# Unattended Minimal preset (Theme + Localization + Alt+K Command Palette; zero plugins/proxy)
+& { $installer = Join-Path $env:TEMP 'agy-suite-install.ps1'; Invoke-WebRequest 'https://raw.githubusercontent.com/Chenxuan-Xie/antigravity-enhancement-suite/main/install-online.ps1' -OutFile $installer; powershell -NoProfile -ExecutionPolicy Bypass -File $installer -Preset minimal -NoUi }
 ```
 
 ### Option 2: Download ZIP or Clone Locally
 
-Download the [repository ZIP](https://github.com/Chenxuan-Xie/antigravity-enhancement-suite/archive/refs/heads/main.zip), extract it, and double-click **`双击一键安装.cmd`**. Once installed into the fixed runtime directory (`~/.gemini/antigravity-suite`), the source folder can be safely moved or deleted.
+Download the [repository ZIP](https://github.com/Chenxuan-Xie/antigravity-enhancement-suite/archive/refs/heads/main.zip), extract it, and double-click **`双击一键安装.cmd`** to launch the categorized checkbox wizard. Once installed to `~/.gemini/antigravity-suite`, the downloaded/cloned source folder can be safely moved or deleted.
 
 ```powershell
 git clone https://github.com/Chenxuan-Xie/antigravity-enhancement-suite.git
 cd antigravity-enhancement-suite
 
-# Interactive module picker UI
+# 1. Interactive 19-module GUI wizard (with 3 preset buttons + per-module checkboxes)
 powershell -ExecutionPolicy Bypass -File .\install-all.ps1
 
-# Localization only, official appearance, no background guardian task
+# 2. Headless preset install (minimal / recommended / full)
+powershell -ExecutionPolicy Bypass -File .\install-all.ps1 -Preset recommended -NoUi
+
+# 3. True zero-bundling custom subset (e.g., Claude Skin + Gemini-chan Pet only)
+powershell -ExecutionPolicy Bypass -File .\install-all.ps1 -Modules skin,geminiPet -NoUi
+
+# 4. Localization only, keeping the official appearance (zero plugins, zero pet, zero proxy)
 powershell -ExecutionPolicy Bypass -File .\install-all.ps1 -Modules i18n -NoUi
 
-# Custom runtime or Antigravity install path
+# 5. Custom runtime or Antigravity directory
 powershell -ExecutionPolicy Bypass -File .\install-all.ps1 -RuntimeDir "D:\AppsData\antigravity-suite" -AntigravityDir "D:\YourPath\Antigravity"
 ```
 
 > [!TIP]
-> **Seamless recovery after Antigravity v2.33.0+ self-updates**:
-> The installer manages Desktop and Start Menu `Antigravity` shortcuts (backing up originals for clean restore on uninstall), supplying loopback `--remote-debugging-port=0` and running `boot-on-launch.cjs` for 1–2s non-destructive injection with **zero `app.asar` modification**. If an in-app update relaunches the unpatched UI, simply quit Antigravity completely and launch it once via the Desktop or Start Menu shortcut.
+> **Self-Update Recovery (v2.33.0+) &amp; Non-Destructive Upgrades**:
+> - The installer wraps Desktop and Start Menu `Antigravity` shortcuts (backing up originals for clean restore on uninstall), dynamically inheriting your Windows system proxy and injecting cleanly in 1–2s with **zero `app.asar` modification**. If an official self-update opens the stock UI, simply quit Antigravity and launch once via the shortcut.
+> - In-place upgrades via `live-reload.ps1` or `suite/update-runtime.cjs` **preserve every disabled module toggle** you set in Control Center (including `reverseProxy: false`), never silently re-enabling turned-off modules.
 
 ---
 
-## 📚 Feature Guides
+<a id="shortcuts"></a>
 
-### 1. Claude Dual Theme &amp; 2,867+ Localization (`antigravity-claude-skin`)
-- Switch Light (`#FAF9F5`), Dark (`#1F1E1D`), or Follow System live inside Control Center, together with Serif / Sans reply fonts, font sizes, and Standard (`51rem`) / Wide (`68rem`) / Full (`92%`) reading widths.
-- Installer automatically syncs upstream dictionaries from `Silas-02/antigravity-desktop-cn` (falling back gracefully to bundled 2,867+ entries offline), and the optional update guardian automatically retries via UAC elevation on strict Windows Task Scheduler ACLs (`0x80070005`).
-- Dynamic Windows system proxy inheritance routes language-server traffic smoothly while keeping loopback pages direct; never mutates global environment variables.
+## ⌨️ Keyboard Shortcuts &amp; Companion Interactions
 
-### 2. Multi-Account Hot-Switch v2 (`antigravity-account-switcher`)
-Inspired by `Antigravity-Manager`'s production switching pipeline, hot-switch v2 adds:
-- **Full Credential Sync**: Writes both `antigravity-<scope>` and legacy `gemini:antigravity` in Windows Credential Manager, updates `app_storage.json`, and mirrors `~/.gemini/jetski-standalone-oauth-token`, `antigravity-cli/antigravity-oauth-token`, and existing `oauth_creds.json` to prevent post-switch re-login prompts.
-- **Write-Then-Readback Verification**: Reads back the stored keyring payload immediately after writing to confirm `refresh_token` and `id_token_email` match (auto-retrying once if locked).
-- **Bounded Respawn Verification**: Records previous `language_server.exe` PIDs, restarts only the language server (keeping your window and unsaved edits intact), re-asserts credentials to eliminate exit-flush races, and polls up to 12s to confirm a fresh `language_server.exe` PID respawns (`GET /api/switch/status`).
-- **Single-Flight Concurrency Lock &amp; Diagnostics**: Prevents overlapping switch races, saves `accounts.json` atomically, and surfaces clear actionable messages on `invalid_grant` or `403` license failures.
+### Global Keyboard Shortcuts (Layered `Escape` — Closes Top-Most Overlay Only)
 
-### 3. Third-Party API Relays &amp; Parallel Latency Race (`antigravity-model-switcher`)
-- Supports OpenAI (`/v1/chat/completions`) and Anthropic (`/v1/messages`) relays with 6 presets, shared provider keys, real-time filtered batch model import, native `/` &amp; `@` compatibility, per-conversation model memory, and verified relay-only token usage tracking.
-- Run **🏁 Parallel Relay Latency Race** from Model Manager or `Alt+K` to benchmark every configured node concurrently and switch to the lowest-latency healthy endpoint in one click.
+| Shortcut | Entry Point | Highlights |
+| :---: | :--- | :--- |
+| **`Alt + K`** | **⌘ Command Palette** | Fuzzy search every installed action: themes, accounts, parallel relay latency race, history search, token stats, context health, network doctor, prompts &amp; pinboard |
+| **`Alt + T`** | **📊 Token Usage Analytics** | Inspect Today / 7d / 30d / All token totals across Official, Relay &amp; Proxy sources with SVG trend charts, model leaderboard &amp; CSV/JSON export |
+| **`Alt + F`** | **🔍 History Search &amp; Cleaner** | Full-text &amp; regex search across all local Brain transcripts &amp; artifacts, pin findings directly to Pinboard, or recycle stale cache safely |
+| **`Alt + H`** | **🧠 Context Health &amp; KV Cache** | Live context headroom, KV Prompt Cache cliff-drop warnings, Rules/Skills/MCP bloat audit &amp; `.antigravityignore` recommendations |
+| **`Alt + P`** | **✦ Prompt Vault** | Curated `{{variable:default}}` fill-in templates, JSON import/export &amp; Unsent Draft Time Machine |
+| **`Alt + B`** | **📌 Context Pinboard** | Collect key formulas, invariants &amp; decisions across chats and inject `<CONTEXT_PINBOARD>` into any new session |
+| **`Alt + O`** | **📑 Conversation Outline** | Turn &amp; `H1–H3` jump list, `★` bookmarks, `🚀 Session Handoff` brief generator, clean `.md` &amp; Claude bookish `.html` export |
+| **`Alt + C`** | **🗜️ Collapse Tool Blocks** | Fold/unfold verbose historical tool cards in long chats for smoother scrolling (without affecting Markdown exports) |
+| **`Alt + Z`** | **🧘 Zen Focus Mode** | Hide outer sidebars and chrome for distraction-free reading and code review; click exit pill or press `Alt+Z` again to restore |
 
-### 4. Universal Side-Panel Preview &amp; Productivity Suite (`suite/`)
-- **⚡ Current-Conversation Output Speed Monitor (`suite/token-speed.js`)**: Inline `tok/s` pill right beside the model selector for both v2.33+ official streams and relay SSE (auto-calibrated with `usage.outputTokens`), opening a clean single-card popover with `tok/s`, `ch/s`, and token output.
-- **📂 Universal Side-Panel Preview (`suite/side-preview.js` &amp; `suite/file-preview.cjs`)**: Zero-dependency previews for **PDF (`HTTP 206` streaming)**, **`.docx` / `.xlsx` / `.pptx`**, **UTF-16LE / UTF-16BE / GB18030**, **Jupyter `.ipynb`**, **`.zip` / `.whl` / `.vsix` archives**, **SQLite3 schemas**, and large-file head+tail sampling, plus rich preview pills for `.csv` / `.tsv` / `.jsonl` / `.svg` / `.html` and workspace-external `file://#L10-L20` side drawers.
-- **⇄ Code Evolution Diff · 🎨 Zero-Trust HTML/SVG Sandbox · 📊 Excel TSV/CSV Export · 📌 Pinboard (`Alt+B`) · 🛡️ Secret Leak Shield**: Inline line-level diffs across turns, opaque `sandbox="allow-scripts"` (`connect-src 'none'`) HTML/SVG live previews, UTF-8 BOM CSV exports, pre-send secret redaction, and dual-theme bookish HTML session reports.
+### 🐾 Gemini-chan Companion Interactions
 
-### 5. Standalone Module: Local API Reverse Proxy (`antigravity-reverse-proxy`, Default Off)
+| Gesture / Trigger | Behavior |
+| :--- | :--- |
+| **Live Agent State Sync** | Reacts automatically to official/relay streaming, deep thinking, tool execution, approval prompts, and completion across 18 expressive poses |
+| **Click / Head-Pat / Double-Click** | Single click triggers playful speech bubbles &amp; animations; hovering/patting her head triggers `purr` hearts; double-click feeds fish snacks (`feed`) |
+| **Drag &amp; Edge Peek** | Drag anywhere on screen; docking near viewport edges activates `peek` mode, or snap back cleanly onto the composer's top-right rim in one click |
+| **Context Menu / Control Center** | Trigger any of **18 actions**, switch **7 festival outfits** (Default, Spring Festival, Christmas, Mid-Autumn, Halloween, Birthday, Late-Night Guard — auto-detected by solar &amp; lunar calendar), scale size, mute bubbles, or tuck away |
+
+---
+
+<a id="reverse-proxy"></a>
+
+## 🌐 Standalone Opt-In Module: Local API Reverse Proxy (Default Off)
 
 > [!WARNING]
-> **⚠️ Important Risk Warning**: Reverse-proxying carries risk and **may result in your account's Antigravity features being suspended or your Google account being banned**.
-> `antigravity-reverse-proxy` is packaged as a **standalone optional module** that is **disabled by default** in both the installer and Control Center—it opens no port and mounts no sidebar entry until you explicitly enable it.
+> **⚠️ Important Risk Warning**: Reverse-proxying carries Terms-of-Service risk and **may result in Antigravity feature suspension or Google account ban**.
+> `antigravity-reverse-proxy` is strictly an **opt-in standalone module**: it is omitted from `minimal` and `recommended` presets, requires explicit confirmation to install, and **starts switched OFF (`false`) by default (`keepRiskOff`)**—opening no port and mounting no sidebar entry until you manually enable it in Control Center.
 
-1. **Independent Module &amp; Dedicated Panel**: Lives under [`antigravity-reverse-proxy/`](../../antigravity-reverse-proxy/README.md) with isolated config in `antigravity-reverse-proxy/data/reverse-proxy.json`. Open via Control Center's **⚙️ Pool &amp; Config** button (or `Alt+K`), and when enabled, a dedicated **🌐 Local API Proxy** sidebar entry appears automatically.
-2. **Per-Account Pool Selection &amp; Loopback Key Auth**: Hand-pick authorized Google accounts with individual checkboxes, bound strictly to `127.0.0.1` (default port `19824`) and protected by a rotatable local key (`sk-agy-local-...`).
-3. **Multi-Protocol Endpoints &amp; 429 Failover**:
-   - **OpenAI**: `http://127.0.0.1:19824/v1/chat/completions` &amp; `/v1/models` (streaming SSE, `reasoning_content`, `tool_calls`)
-   - **Anthropic**: `http://127.0.0.1:19824/v1/messages` (streaming `thinking_delta`, `text_delta`, `tool_use`)
+1. **Isolated Module &amp; Dedicated Panel**: Lives under [`antigravity-reverse-proxy/`](../../antigravity-reverse-proxy/README.md) with config isolated in `antigravity-reverse-proxy/data/reverse-proxy.json` (gitignored). Open via **⚙️ Pool &amp; Config** in Control Center (or `Alt+K`); enabling mounts a dedicated **🌐 Local API Proxy** sidebar entry, disabling tears it down immediately.
+2. **Per-Account Pool &amp; Loopback Key Auth**: Hand-pick authorized Google accounts via checkboxes (unselected accounts are never touched), bound strictly to `127.0.0.1` (default port `19824`) behind a rotatable local key (`sk-agy-local-...`). Proxy usage is recorded automatically as calibrated `proxy` turns in Token Usage Analytics.
+3. **3-Protocol Compatibility &amp; 429 Failover**:
+   - **OpenAI**: `http://127.0.0.1:19824/v1/chat/completions` &amp; `/v1/models` (SSE, `reasoning_content`, `tool_calls`)
+   - **Anthropic**: `http://127.0.0.1:19824/v1/messages` (SSE `thinking_delta`, `text_delta`, `tool_use`)
    - **Gemini**: `http://127.0.0.1:19824/v1beta/models/{model}:streamGenerateContent`
    - Supports **Round-Robin**, **Highest Quota**, and **Session Sticky** routing with automatic cooldown &amp; cross-account failover on `429` / `503`.
 
 ```bash
-# Example local call (works only after enabling Reverse Proxy & selecting pool accounts)
+# Example local call (active only after installing, selecting pool accounts, and enabling the toggle)
 curl http://127.0.0.1:19824/v1/chat/completions \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer sk-agy-local-your-local-key" \
@@ -293,47 +337,96 @@ curl http://127.0.0.1:19824/v1/chat/completions \
 
 ---
 
-## 🏗️ Architecture
+<a id="architecture"></a>
+
+## 🏗️ Architecture &amp; Project Layout
 
 ```mermaid
 flowchart LR
     subgraph Desktop["Windows Desktop · Zero app.asar Modification"]
       Launch["launch.cjs Shortcut Wrapper<br/>Dynamic Proxy + Loopback CDP"] --> Boot["boot-on-launch.cjs<br/>1–2s Non-Destructive Inject"]
-      Boot --> UI["Modular Renderer Runtime"]
-      UI --> Skin["🎨 Claude Theme<br/>& 2,867+ i18n"]
-      UI --> Tools["📑 Productivity Suite<br/>Speed / Preview / Diff / Pinboard"]
-      UI --> AccUI["👥 Account Cards & Capsule"]
-      UI --> RelayUI["🔌 Relay Menu & Race"]
-      UI --> ProxyUI["🌐 Standalone Reverse Proxy UI<br/>⚠️ Default Off"]
-      Control["🎛️ Control Center<br/>5 Independent Modules · 14 Toggles"] -. "Live Hot-Toggle" .-> UI
+      Boot --> UI["Zero-Bundling Modular Renderer<br/>(Selected Modules Only)"]
+      UI --> CoreUI["🎨 Theme · 🇨🇳 2,890+ i18n · 🐾 Gemini Pet"]
+      UI --> WorkUI["⌘ Palette · 📑 Outline/Diff/Lightbox · 📂 Preview<br/>✦ Prompts · 📌 Pinboard · 🛡️ Shield · ⚡ Speed"]
+      UI --> DiagUI["📊 Token Stats · 🔍 History/Cleaner<br/>🧠 Context Health · 🔔 Notifier · 🩺 Doctor"]
+      UI --> AccRelay["👥 Accounts · 🔌 Relay/Race<br/>🌐 Reverse Proxy UI (⚠️ Default Off)"]
+      Control["🎛️ Control Center<br/>19 Modular Hot-Toggles · Zero Residue"] -. "Live Hot-Toggle" .-> UI
     end
 
     subgraph LocalDaemon["Loopback Local Services (127.0.0.1)"]
-      Daemon["daemon.mjs (:19823)<br/>Settings / Accounts / Relay / Preview"]
+      Daemon["daemon.mjs (:19823)<br/>Lazy Module Router (501 Uninstalled / 403 Off)"]
+      Engines["Zero-Dep Local Engines<br/>token-stats / history-brain / context-health<br/>notifier / network-doctor / file-preview"]
       HotSwitch["hot-switch-worker.mjs<br/>Dual-Write + Readback + LS Respawn"]
-      Proxy["antigravity-reverse-proxy (:19824)<br/>⚠️ Standalone Module · Default Off"]
+      Proxy["antigravity-reverse-proxy (:19824)<br/>⚠️ Standalone Opt-In · Default Off"]
     end
 
-    AccUI <--> Daemon
-    RelayUI <--> Daemon
-    Tools <--> Daemon
-    ProxyUI <--> Daemon
+    AccRelay <--> Daemon
+    WorkUI <--> Daemon
+    DiagUI <--> Daemon
+    Daemon --> Engines
     Daemon --> HotSwitch
     Control -. "Starts Only When Enabled" .-> Proxy
 ```
 
+### Project Layout
+
+```text
+antigravity-enhancement-suite/
+├── install-all.ps1 / uninstall-all.ps1  # 19-module GUI/CLI modular installer & uninstaller
+├── install-online.ps1 / live-reload.ps1 # One-line online installer & dev hot-reload script
+├── 双击一键安装.cmd / 双击一键卸载.cmd  # Windows double-click entry points
+├── suite/                               # Core base + modular productivity & diagnostic engines
+│   ├── modules.cjs / settings.cjs / api.mjs     # 19-module catalog, settings & same-origin loopback API
+│   ├── control-center.js / command-palette.js   # Control Center & Alt+K Command Palette
+│   ├── token-stats.{cjs,js}                     # Alt+T Token Usage Analytics & SVG dashboard
+│   ├── history-brain.cjs / history-search.js    # Alt+F Full-text/regex search & Recycle Bin cleaner
+│   ├── context-health.{cjs,js}                  # Alt+H Context headroom, KV cache & bloat monitor
+│   ├── notifier.{cjs,js}                        # Smart task alerts (Audio / Windows Toast / Webhook)
+│   ├── network-doctor.{cjs,js}                  # 6-point proxy, TLS handshake & LS health doctor
+│   ├── conversation-tools.js / token-speed.js   # Outline, Diff, Mermaid lightbox, tool folding & tok/s
+│   ├── prompt-vault.js / pinboard.{cjs,js}      # Prompt Vault, Drafts, Secret Shield & Pinboard
+│   ├── file-preview.cjs / side-preview.js       # Zero-dep universal side-panel file preview
+│   └── install.cjs / update-runtime.cjs / launch.cjs / tests/
+├── antigravity-claude-skin/             # Claude dual theme, 2,890+ auto-synced i18n & lossless hooks
+├── antigravity-gemini-pet/              # Standalone module: Chibi "Gemini-chan" pet (18 actions / 7 festivals)
+├── antigravity-account-switcher/        # Standalone module: Multi-Account Hot-Switch v2 & Gemini quotas
+├── antigravity-model-switcher/          # Standalone module: Relay API bridge, batch import & speed racing
+└── antigravity-reverse-proxy/           # Standalone module: Opt-in local reverse proxy (default off)
+```
+
 ---
 
-## 🔒 Privacy &amp; Security
+<a id="security"></a>
 
-- **Local-First &amp; Zero Telemetry**: All credentials, provider profiles, prompts, and pinboard notes remain strictly on your device under `~/.gemini/antigravity-suite/`.
-- **Origin Protection &amp; Secret Redaction**: Local APIs reject untrusted web origins, `.gitignore` excludes all `data/` &amp; personal JSON files, and the side-panel preview blocks `.env*`, SSH/PEM keys, and credential files.
-- **Clean Uninstall**: Double-click **`双击一键卸载.cmd`** or run `powershell -ExecutionPolicy Bypass -File .\uninstall-all.ps1` to remove bootstrap hooks, optional tasks, and restore original shortcuts while preserving your local data.
+## 🔒 Privacy, Security &amp; Honest Boundaries
+
+- **100% Local-First &amp; Zero Telemetry**: Aside from installer/dictionary updates and actions you explicitly trigger (network probes, quota refreshes, relay requests, or opt-in webhooks), the suite never phones home. All state lives strictly under `~/.gemini/antigravity-suite/`.
+- **Honest Metrics &amp; Safe File Operations**:
+  - **Token Analytics** strictly separates upstream-reported **Calibrated** turns (relay/proxy) from local client-side **Estimated** turns (official) and deduplicates via `turnId` so numbers are never inflated or double-counted.
+  - **Context Health** performs read-only incremental tail reads with unconditional `realpath` containment checks (blocking symlinks/NTFS junctions) and never touches credentials.
+  - **Brain Cleaner** requires explicit two-step confirmation, protects the active session and `.pb`/`.key`/`.pem`/`accounts.json`/`.env*` files, and moves items strictly to the **Windows Recycle Bin**.
+- **Defense in Depth**:
+  - Loopback-only servers (`127.0.0.1:19823`, optional `:19824`) enforce strict `Origin` / `Referer` / `Sec-Fetch-Site` validation against cross-site requests.
+  - **Smart Notifier** disables HTTP redirects, blocks cloud metadata &amp; link-local SSRF ranges, masks stored webhook secrets, and passes Windows Toast content via environment variables + XML text nodes (zero shell/XML injection).
+  - **Network Doctor** never reads process `CommandLine` arguments and automatically redacts emails, tokens, keys, and proxy credentials from every report.
+  - **Pre-Send Secret Shield** &amp; **Side-Panel Preview** block sensitive credentials locally, and `.gitignore` excludes `data/` and all credential JSONs by default.
+
+---
+
+## 🛠️ Clean Uninstall
+
+Double-click **`双击一键卸载.cmd`** or run from your installed runtime directory:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\uninstall-all.ps1
+```
+
+This removes external launch hooks, optional scheduled tasks, suite-managed plugins, stops loopback services, and restores your original Desktop/Start Menu shortcuts while keeping your personal data safe in `~/.gemini/antigravity-suite/`. Restart Antigravity to return to the 100% stock experience.
 
 ---
 
 ## 🙏 Credits &amp; License
 
-- Simplified Chinese dictionary builds on [Silas-02/antigravity-desktop-cn](https://github.com/Silas-02/antigravity-desktop-cn).
-- Multi-account hot-switch hardening and opt-in local reverse proxy architecture are inspired by [lbjlaq/Antigravity-Manager](https://github.com/lbjlaq/Antigravity-Manager).
+- Simplified Chinese localization builds on [Silas-02/antigravity-desktop-cn](https://github.com/Silas-02/antigravity-desktop-cn).
+- Multi-account hot-switch hardening and opt-in local reverse proxy design draw inspiration from [lbjlaq/Antigravity-Manager](https://github.com/lbjlaq/Antigravity-Manager).
 - Released under the [MIT License](../../LICENSE). Stars, issues, and PRs are always welcome!
