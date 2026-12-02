@@ -1,4 +1,4 @@
-param([switch]$Disable, [switch]$Elevated)
+﻿param([switch]$Disable, [switch]$Elevated)
 $ErrorActionPreference = 'Stop'
 $vbsPath = Join-Path $PSScriptRoot 'start-auto-heal.vbs'
 $regPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
