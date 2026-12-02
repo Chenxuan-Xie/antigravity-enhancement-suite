@@ -7,12 +7,19 @@
   let statusNotice = '';
   let statusTimer = null;
   let scheduled = false;
+  let scheduleTimer = null;
+  let isSearchComposing = false;
+  let toolsCollapsed = false;
+  let toastTimer = null;
   let highlightTimer = null;
+  const codeDiffCache = new WeakMap();
+  const mermaidClickHandlers = new WeakMap();
 
   const text = (cn, en) => window.__agySuiteSettings?.i18n === false ? en : cn;
 
   const style = document.createElement('style');
   style.id = 'agy-conv-tools-style';
+  style.setAttribute('data-ag-localization-skip', 'true');
   style.textContent = `
     #agy-outline-pill {
       position: fixed;
@@ -363,7 +370,7 @@
       -webkit-mask-image: linear-gradient(to bottom, #000 58%, transparent 100%);
     }
     #agy-selection-pill {
-      position: fixed; z-index: 10010;
+      position: fixed; z-index: 9995;
       display: inline-flex; align-items: center; gap: 3px;
       padding: 4px 5px; border-radius: 999px;
       border: 1px solid var(--border, rgba(20, 20, 19, 0.14));
@@ -412,7 +419,7 @@
       opacity: 1; transform: none;
     }
     #agy-zen-exit-pill {
-      position: fixed; top: 14px; right: 18px; z-index: 10030;
+      position: fixed; top: 14px; right: 18px; z-index: 9990;
       padding: 5px 12px; border-radius: 999px;
       border: 1px solid rgba(217, 119, 87, 0.42);
       background: var(--glass, rgba(250, 249, 245, 0.92));
@@ -425,10 +432,129 @@
       background: rgba(35, 34, 32, 0.92); color: #ECE9E2;
     }
     #agy-zen-exit-pill:hover { border-color: #D97757; color: #D97757; }
+    .agy-od-icon-btn[data-active="true"] {
+      border-color: #D97757;
+      color: #D97757;
+      background: rgba(217, 119, 87, 0.14);
+    }
+    .agy-mermaid-host { position: relative !important; }
+    svg[data-agy-mermaid-svg="true"] { cursor: zoom-in; }
+    .agy-mermaid-toolbar {
+      position: absolute; top: 8px; right: 8px; z-index: 25;
+      display: inline-flex; align-items: center; gap: 4px;
+      padding: 3px 5px; border-radius: 999px;
+      border: 1px solid var(--border, rgba(20, 20, 19, 0.14));
+      background: var(--glass, rgba(250, 249, 245, 0.92));
+      color: var(--foreground, #141413);
+      backdrop-filter: blur(8px);
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.10);
+      opacity: 0.78; transition: opacity 0.15s ease;
+    }
+    .agy-mermaid-host:hover .agy-mermaid-toolbar,
+    .agy-mermaid-toolbar:focus-within { opacity: 1; }
+    body.theme-dark .agy-mermaid-toolbar, html.dark .agy-mermaid-toolbar {
+      background: rgba(35, 34, 32, 0.92); color: #ECE9E2;
+      border-color: rgba(236, 233, 226, 0.16);
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+    }
+    .agy-mermaid-toolbar button {
+      border: 0; background: transparent; color: inherit; cursor: pointer;
+      padding: 2px 7px; border-radius: 999px; font: 500 11px/1.3 system-ui, sans-serif;
+      white-space: nowrap; transition: background 0.14s, color 0.14s;
+    }
+    .agy-mermaid-toolbar button:hover {
+      background: rgba(217, 119, 87, 0.16); color: #D97757;
+    }
+    #agy-mermaid-lightbox {
+      position: fixed; inset: 0; z-index: 10070;
+      display: flex; flex-direction: column;
+      background: rgba(20, 19, 18, 0.72);
+      backdrop-filter: blur(6px);
+      font: 13px/1.4 system-ui, -apple-system, sans-serif;
+    }
+    .agy-ml-bar {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 10px 16px;
+      background: rgba(250, 249, 245, 0.96); color: #141413;
+      border-bottom: 1px solid rgba(20, 20, 19, 0.12);
+    }
+    body.theme-dark .agy-ml-bar, html.dark .agy-ml-bar {
+      background: rgba(31, 30, 29, 0.96); color: #ECE9E2;
+      border-bottom-color: rgba(236, 233, 226, 0.12);
+    }
+    .agy-ml-title { font-weight: 600; font-size: 13px; display: flex; align-items: center; gap: 8px; }
+    .agy-ml-controls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .agy-ml-btn {
+      padding: 4px 10px; border-radius: 8px;
+      border: 1px solid rgba(128, 128, 128, 0.28);
+      background: transparent; color: inherit; cursor: pointer;
+      font: 500 12px/1.3 system-ui, sans-serif;
+    }
+    .agy-ml-btn:hover { border-color: #D97757; color: #D97757; }
+    .agy-ml-btn.primary { background: #D97757; border-color: #D97757; color: #FFFFFF; }
+    .agy-ml-btn.primary:hover { background: #C46344; border-color: #C46344; color: #FFFFFF; }
+    .agy-ml-zoom-val {
+      min-width: 44px; text-align: center; font-size: 12px;
+      font-variant-numeric: tabular-nums; opacity: 0.78;
+    }
+    .agy-ml-stage {
+      flex: 1; min-height: 0; overflow: hidden; position: relative;
+      display: flex; align-items: center; justify-content: center;
+      cursor: grab; user-select: none;
+      background: #FAF9F5;
+    }
+    .agy-ml-stage[data-canvas="dark"] { background: #1F1E1D; }
+    .agy-ml-stage.dragging { cursor: grabbing; }
+    .agy-ml-viewport {
+      transform-origin: center center;
+      will-change: transform;
+      display: flex; align-items: center; justify-content: center;
+      padding: 24px;
+    }
+    .agy-ml-viewport svg {
+      max-width: none !important; max-height: none !important;
+      overflow: visible; pointer-events: none;
+    }
+    .agy-ml-hint {
+      position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%);
+      padding: 4px 12px; border-radius: 999px; font-size: 11px;
+      background: rgba(20, 19, 18, 0.72); color: #ECE9E2;
+      pointer-events: none; opacity: 0.85;
+    }
+    [data-agy-tool-collapsed="true"] {
+      max-height: 30px !important;
+      overflow: hidden !important;
+      opacity: 0.62 !important;
+      position: relative;
+      content-visibility: auto;
+      contain-intrinsic-size: auto 30px;
+      border-radius: 8px;
+      transition: opacity 0.15s ease;
+    }
+    [data-agy-tool-collapsed="true"]:hover { opacity: 0.92 !important; }
+    #agy-conv-toast {
+      position: fixed; right: 20px; bottom: 26px; z-index: 10060;
+      padding: 8px 14px; border-radius: 999px;
+      background: #232220; color: #ECE9E2;
+      border: 1px solid rgba(217, 119, 87, 0.45);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
+      font: 500 12px system-ui, sans-serif;
+    }
   `;
   document.head.appendChild(style);
 
   function conversationKey() {
+    if (window.__agySuiteCore?.getActiveConversationId) {
+      try {
+        const coreId = window.__agySuiteCore.getActiveConversationId();
+        if (coreId) return coreId;
+      } catch {}
+    }
+    const root = primaryRoot();
+    const paneId = root?.closest?.('[data-cascade-id]')?.getAttribute('data-cascade-id')
+      || root?.querySelector?.('[data-cascade-id]')?.getAttribute('data-cascade-id')
+      || document.querySelector('[data-cascade-id]')?.getAttribute('data-cascade-id');
+    if (paneId) return paneId;
     const match = location.pathname.match(/\/c\/([^/?#]+)/);
     return match ? match[1] : 'home';
   }
@@ -460,7 +586,7 @@
   }
 
   function isExcluded(el) {
-    return Boolean(el.closest?.('[data-side-panel-body], #agy-suite-backdrop, #agy-outline-drawer, #agy-prompt-vault-backdrop, #agy-command-palette-backdrop'));
+    return Boolean(el.closest?.('[data-side-panel-body], #agy-suite-backdrop, #agy-outline-drawer, #agy-prompt-vault-backdrop, #agy-command-palette-backdrop, #agy-mermaid-lightbox'));
   }
 
   function getTurns() {
@@ -639,7 +765,7 @@
     if (!node) return '';
     if (node.nodeType === Node.TEXT_NODE) return node.nodeValue || '';
     if (node.nodeType !== Node.ELEMENT_NODE) return '';
-    if (node.matches?.('.agy-live-preview-panel, .agy-code-diff-panel, .agy-table-tools, .agy-code-header-actions')) return '';
+    if (node.matches?.('.agy-live-preview-panel, .agy-code-diff-panel, .agy-table-tools, .agy-code-header-actions, .agy-mermaid-toolbar')) return '';
     const tag = node.tagName.toUpperCase();
     if (tag === 'STYLE' || tag === 'SCRIPT' || tag === 'BUTTON' || tag === 'SVG' || tag === 'IFRAME' || tag === 'CAPTION') return '';
     if (tag === 'PRE') return extractCodeBlock(node);
@@ -748,7 +874,7 @@
       const tag = t.index === 1 ? text('【初始目标】', '[Initial Goal]') : (stars.has(t.id) ? text('【★ 星标结论】', '[★ Milestone]') : text('【近期进展】', '[Recent State]'));
       return `### ${tag} #${t.index}\n**Q:** ${t.prompt.trim()}\n\n${t.replyNodes.map(el => blockMarkdown(el)).join('\n').trim()}`;
     }).join('\n\n---\n\n');
-    return `<SESSION_HANDOFF source="${title}" total_turns="${turns.length}">\n${sections}\n</SESSION_HANDOFF>\n`;
+    return `<SESSION_HANDOFF source="${escapeHtml(title)}" total_turns="${turns.length}">\n${sections}\n</SESSION_HANDOFF>\n`;
   }
 
   async function createAndPinHandoff() {
@@ -756,14 +882,16 @@
     if (!brief) return '';
     await writeClipboard(brief);
     const title = (document.title || '').replace(/\s*[-|]\s*Antigravity.*$/i, '').trim() || text('长对话接力摘要', 'Session Handoff');
-    if (window.__agyPinboard?.addPin) {
+    if (window.__agyPinboard?.addPin && window.__agySuiteSettings?.pinboard !== false) {
       await window.__agyPinboard.addPin({
         title: `🚀 ${text('会话接力包', 'Handoff')}: ${title.slice(0, 36)}`,
         content: brief,
         source: title
       });
+      flashStatus(text('✓ 已生成精简接力包：已复制并钉入暂存匣 (Alt+B)', '✓ Handoff brief copied & pinned to Pinboard (Alt+B)'));
+    } else {
+      flashStatus(text('✓ 已生成精简接力包并复制到剪贴板', '✓ Handoff brief copied to clipboard'));
     }
-    flashStatus(text('✓ 已生成精简接力包：已复制并钉入暂存匣 (Alt+B)', '✓ Handoff brief copied & pinned to Pinboard (Alt+B)'));
     return brief;
   }
 
@@ -804,16 +932,23 @@
 
   async function writeClipboard(value) {
     if (navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(value);
-      return;
+      try {
+        await navigator.clipboard.writeText(value);
+        return true;
+      } catch {}
     }
-    const area = document.createElement('textarea');
-    area.value = value;
-    area.style.cssText = 'position:fixed;left:-9999px';
-    document.body.appendChild(area);
-    area.select();
-    document.execCommand('copy');
-    area.remove();
+    try {
+      const area = document.createElement('textarea');
+      area.value = value;
+      area.style.cssText = 'position:fixed;left:-9999px';
+      document.body.appendChild(area);
+      area.select();
+      const ok = document.execCommand('copy');
+      area.remove();
+      return Boolean(ok);
+    } catch {
+      return false;
+    }
   }
 
   function flashStatus(msg) {
@@ -873,7 +1008,7 @@
     if (!node) return '';
     if (node.nodeType === Node.TEXT_NODE) return escapeHtml(node.nodeValue || '');
     if (node.nodeType !== Node.ELEMENT_NODE) return '';
-    if (node.matches?.('.agy-live-preview-panel, .agy-code-diff-panel, .agy-table-tools, .agy-code-header-actions')) return '';
+    if (node.matches?.('.agy-live-preview-panel, .agy-code-diff-panel, .agy-table-tools, .agy-code-header-actions, .agy-mermaid-toolbar')) return '';
     const tag = node.tagName.toUpperCase();
     if (tag === 'STYLE' || tag === 'SCRIPT' || tag === 'BUTTON' || tag === 'SVG' || tag === 'IFRAME' || tag === 'OBJECT' || tag === 'CAPTION') return '';
     if (tag === 'BR') return '<br>';
@@ -967,7 +1102,7 @@ table{width:100%;border-collapse:collapse;margin:14px 0;font-size:14px}th,td{bor
 </main>
 <script>
 document.getElementById('theme-toggle').onclick=()=>document.documentElement.classList.toggle('dark');
-document.querySelectorAll('.copy-code').forEach(b=>b.onclick=()=>{navigator.clipboard.writeText(b.closest('.code-card').querySelector('code').textContent);b.textContent='Copied ✓';setTimeout(()=>b.textContent='Copy',1500);});
+document.querySelectorAll('.copy-code').forEach(b=>b.onclick=()=>{navigator.clipboard?.writeText?.(b.closest('.code-card').querySelector('code').textContent)?.then(()=>{b.textContent='Copied ✓';setTimeout(()=>b.textContent='Copy',1500);}).catch(()=>{});});
 </script>
 </body>
 </html>`;
@@ -1024,34 +1159,504 @@ document.querySelectorAll('.copy-code').forEach(b=>b.onclick=()=>{navigator.clip
     }
   }
 
-  function renderDrawer(turns, stars) {
-    let drawer = document.getElementById('agy-outline-drawer');
-    if (!openState || !turns.length || window.__agySuiteSettings?.outline === false) {
-      drawer?.remove();
-      return;
-    }
-    if (!drawer) {
-      drawer = document.createElement('aside');
-      drawer.id = 'agy-outline-drawer';
-      drawer.setAttribute('role', 'dialog');
-      drawer.setAttribute('aria-label', text('对话目录与导出', 'Conversation Outline & Export'));
-      drawer.setAttribute('data-ag-localization-skip', 'true');
-      document.body.appendChild(drawer);
-    }
+  function showConvToast(msg) {
+    if (!msg) return;
+    document.getElementById('agy-conv-toast')?.remove();
+    clearTimeout(toastTimer);
+    const el = document.createElement('div');
+    el.id = 'agy-conv-toast';
+    el.setAttribute('role', 'status');
+    el.setAttribute('data-ag-localization-skip', 'true');
+    el.textContent = msg;
+    document.body.appendChild(el);
+    toastTimer = setTimeout(() => el.remove(), 2200);
+  }
 
-    const activeSearch = drawer.querySelector('.agy-od-search');
-    const hadSearchFocus = activeSearch && document.activeElement === activeSearch;
-    const cursorStart = hadSearchFocus ? activeSearch.selectionStart : null;
+  function isMermaidSvg(svg) {
+    if (!svg || svg.tagName?.toLowerCase() !== 'svg') return false;
+    if (isExcluded(svg) || svg.closest('button, nav, pre, code, .agy-live-preview-panel, .agy-mermaid-toolbar')) return false;
+    const id = String(svg.id || '');
+    const cls = typeof svg.className === 'string' ? svg.className : String(svg.className?.baseVal || '');
+    const roleDesc = String(svg.getAttribute('aria-roledescription') || '');
+    const hasMermaidHint = /^mermaid/i.test(id)
+      || /\b(mermaid|flowchart|statediagram|erdiagram|sequencediagram)\b/i.test(cls)
+      || Boolean(roleDesc && !/^icon$/i.test(roleDesc))
+      || Boolean(svg.closest('[class*="mermaid" i], [data-mermaid], [data-language="mermaid"], [data-testid*="mermaid" i]'));
+    if (!hasMermaidHint) return false;
+    const rect = svg.getBoundingClientRect();
+    const vb = svg.viewBox?.baseVal;
+    const w = Math.max(rect.width || 0, vb?.width || 0, parseFloat(svg.getAttribute('width') || '0') || 0);
+    const h = Math.max(rect.height || 0, vb?.height || 0, parseFloat(svg.getAttribute('height') || '0') || 0);
+    return w >= 80 || h >= 60;
+  }
 
-    const starredCount = turns.filter(t => stars.has(t.id)).length;
-    const q = filterQuery.trim().toLowerCase();
-    const filtered = turns.filter(t => {
-      if (starOnly && !stars.has(t.id)) return false;
-      if (!q) return true;
-      return t.prompt.toLowerCase().includes(q) || t.headings.some(h => h.text.toLowerCase().includes(q));
+  function getMermaidDimensions(svg) {
+    const vb = svg.viewBox?.baseVal;
+    const rect = svg.getBoundingClientRect();
+    const width = Math.ceil((vb && vb.width > 0 ? vb.width : 0) || rect.width || parseFloat(svg.getAttribute('width') || '0') || 800);
+    const height = Math.ceil((vb && vb.height > 0 ? vb.height : 0) || rect.height || parseFloat(svg.getAttribute('height') || '0') || 600);
+    return { width: Math.max(120, width), height: Math.max(80, height) };
+  }
+
+  function serializeMermaidSvg(svg) {
+    if (!svg) return '';
+    const clone = svg.cloneNode(true);
+    const { width, height } = getMermaidDimensions(svg);
+    clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+    clone.setAttribute('xmlns:xlink', 'http://www.w3.org/1999/xlink');
+    if (!clone.getAttribute('viewBox')) {
+      clone.setAttribute('viewBox', `0 0 ${width} ${height}`);
+    }
+    clone.setAttribute('width', String(width));
+    clone.setAttribute('height', String(height));
+    clone.style.maxWidth = 'none';
+    clone.style.maxHeight = 'none';
+    const serializer = new XMLSerializer();
+    return serializer.serializeToString(clone);
+  }
+
+  function exportMermaidSvg(svg) {
+    const source = serializeMermaidSvg(svg);
+    if (!source) return '';
+    const date = new Date().toISOString().slice(0, 10);
+    downloadBlobText(source, `mermaid-diagram-${date}.svg`, 'image/svg+xml;charset=utf-8');
+    showConvToast(text('✓ 已导出高清矢量 SVG 图表', '✓ Exported vector SVG diagram'));
+    return source;
+  }
+
+  function escapeRegExp(s) {
+    return String(s || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  }
+
+  function exportMermaidPng(svg, darkBg = null) {
+    return new Promise((resolve) => {
+      const fail = () => {
+        showConvToast(text('⚠️ 导出 PNG 失败，请改用 SVG 导出', '⚠️ PNG export failed; try exporting SVG instead'));
+        resolve(false);
+      };
+      try {
+        const source = serializeMermaidSvg(svg);
+        if (!source) return fail();
+        const { width, height } = getMermaidDimensions(svg);
+        const isDark = darkBg === null
+          ? (document.body.classList.contains('theme-dark') || document.documentElement.classList.contains('dark'))
+          : Boolean(darkBg);
+        const scale = Math.min(2, 4096 / Math.max(width, height, 1));
+        const pad = 24;
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round((width + pad * 2) * scale));
+        canvas.height = Math.max(1, Math.round((height + pad * 2) * scale));
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return fail();
+        const img = new Image();
+        img.onload = () => {
+          try {
+            ctx.fillStyle = isDark ? '#1F1E1D' : '#FAF9F5';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.scale(scale, scale);
+            ctx.drawImage(img, pad, pad, width, height);
+            canvas.toBlob(blob => {
+              if (!blob) return fail();
+              const url = URL.createObjectURL(blob);
+              const a = document.createElement('a');
+              a.href = url;
+              a.download = `mermaid-diagram-${new Date().toISOString().slice(0, 10)}.png`;
+              document.body.appendChild(a);
+              a.click();
+              a.remove();
+              setTimeout(() => URL.revokeObjectURL(url), 1000);
+              showConvToast(text('✓ 已导出高清 2× PNG 图表', '✓ Exported 2x PNG diagram'));
+              resolve(true);
+            }, 'image/png');
+          } catch {
+            fail();
+          }
+        };
+        img.onerror = fail;
+        img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(source)}`;
+      } catch {
+        fail();
+      }
     });
+  }
 
-    drawer.replaceChildren();
+  function closeMermaidLightbox() {
+    const lb = document.getElementById('agy-mermaid-lightbox');
+    if (lb) {
+      lb._agyCleanup?.();
+      lb.remove();
+    }
+  }
+
+  function openMermaidLightbox(svg) {
+    if (!svg) return null;
+    closeMermaidLightbox();
+    let darkCanvas = document.body.classList.contains('theme-dark') || document.documentElement.classList.contains('dark');
+    let scale = 1;
+    let tx = 0;
+    let ty = 0;
+
+    const lb = document.createElement('div');
+    lb.id = 'agy-mermaid-lightbox';
+    lb.setAttribute('role', 'dialog');
+    lb.setAttribute('aria-modal', 'true');
+    lb.setAttribute('aria-label', text('Mermaid 图表无损交互查看器', 'Interactive Mermaid Viewer'));
+    lb.setAttribute('data-ag-localization-skip', 'true');
+
+    const bar = document.createElement('div');
+    bar.className = 'agy-ml-bar';
+    const title = document.createElement('div');
+    title.className = 'agy-ml-title';
+    title.textContent = text('🗺️ Mermaid 图表交互工作台', '🗺️ Mermaid Interactive Viewer');
+
+    const controls = document.createElement('div');
+    controls.className = 'agy-ml-controls';
+    const zoomOutBtn = document.createElement('button');
+    zoomOutBtn.type = 'button';
+    zoomOutBtn.className = 'agy-ml-btn';
+    zoomOutBtn.dataset.mlAct = 'zoom-out';
+    zoomOutBtn.textContent = '−';
+    const zoomVal = document.createElement('span');
+    zoomVal.className = 'agy-ml-zoom-val';
+    zoomVal.textContent = '100%';
+    const zoomInBtn = document.createElement('button');
+    zoomInBtn.type = 'button';
+    zoomInBtn.className = 'agy-ml-btn';
+    zoomInBtn.dataset.mlAct = 'zoom-in';
+    zoomInBtn.textContent = '+';
+    const resetBtn = document.createElement('button');
+    resetBtn.type = 'button';
+    resetBtn.className = 'agy-ml-btn';
+    resetBtn.dataset.mlAct = 'reset';
+    resetBtn.textContent = text('1:1 复位', 'Reset');
+    const bgBtn = document.createElement('button');
+    bgBtn.type = 'button';
+    bgBtn.className = 'agy-ml-btn';
+    bgBtn.dataset.mlAct = 'theme';
+    const svgBtn = document.createElement('button');
+    svgBtn.type = 'button';
+    svgBtn.className = 'agy-ml-btn';
+    svgBtn.dataset.mlAct = 'export-svg';
+    svgBtn.textContent = '💾 SVG';
+    const pngBtn = document.createElement('button');
+    pngBtn.type = 'button';
+    pngBtn.className = 'agy-ml-btn primary';
+    pngBtn.dataset.mlAct = 'export-png';
+    pngBtn.textContent = '🖼️ PNG (2×)';
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'agy-ml-btn';
+    closeBtn.dataset.mlAct = 'close';
+    closeBtn.textContent = '×';
+    closeBtn.setAttribute('aria-label', text('关闭查看器', 'Close viewer'));
+    controls.append(zoomOutBtn, zoomVal, zoomInBtn, resetBtn, bgBtn, svgBtn, pngBtn, closeBtn);
+    bar.append(title, controls);
+
+    const stage = document.createElement('div');
+    stage.className = 'agy-ml-stage';
+    const viewport = document.createElement('div');
+    viewport.className = 'agy-ml-viewport';
+
+    const clone = svg.cloneNode(true);
+    const { width, height } = getMermaidDimensions(svg);
+    const origId = svg.getAttribute('id');
+    if (origId) {
+      const lbId = `${origId}-agy-lb`;
+      clone.setAttribute('id', lbId);
+      const idRe = new RegExp('#' + escapeRegExp(origId) + '(?![A-Za-z0-9_-])', 'g');
+      for (const st of clone.querySelectorAll('style')) {
+        if (st.textContent && idRe.test(st.textContent)) {
+          idRe.lastIndex = 0;
+          st.textContent = st.textContent.replace(idRe, () => `#${lbId}`);
+        }
+      }
+    }
+    clone.removeAttribute('data-agy-mermaid-svg');
+    if (!clone.getAttribute('viewBox')) clone.setAttribute('viewBox', `0 0 ${width} ${height}`);
+    clone.setAttribute('width', String(width));
+    clone.setAttribute('height', String(height));
+    clone.style.maxWidth = 'none';
+    clone.style.maxHeight = 'none';
+    viewport.appendChild(clone);
+
+    const hint = document.createElement('div');
+    hint.className = 'agy-ml-hint';
+    hint.textContent = text('滚轮缩放 · 左键拖拽平移 · 双击复位 · Esc 关闭', 'Scroll to zoom · Drag to pan · Double-click to reset · Esc to close');
+    stage.append(viewport, hint);
+    lb.append(bar, stage);
+
+    const applyTransform = () => {
+      viewport.style.transform = `translate(${Math.round(tx)}px, ${Math.round(ty)}px) scale(${scale.toFixed(3)})`;
+      zoomVal.textContent = `${Math.round(scale * 100)}%`;
+      stage.dataset.canvas = darkCanvas ? 'dark' : 'light';
+      bgBtn.textContent = darkCanvas ? text('🌙 深底', '🌙 Dark') : text('☀️ 浅底', '☀️ Light');
+    };
+    const setZoom = (next) => {
+      scale = Math.max(0.25, Math.min(6, next));
+      applyTransform();
+    };
+    const resetView = () => {
+      scale = 1;
+      tx = 0;
+      ty = 0;
+      applyTransform();
+    };
+
+    zoomOutBtn.onclick = () => setZoom(scale / 1.25);
+    zoomInBtn.onclick = () => setZoom(scale * 1.25);
+    resetBtn.onclick = resetView;
+    bgBtn.onclick = () => { darkCanvas = !darkCanvas; applyTransform(); };
+    svgBtn.onclick = () => exportMermaidSvg(svg);
+    pngBtn.onclick = () => exportMermaidPng(svg, darkCanvas).catch(() => {});
+    closeBtn.onclick = closeMermaidLightbox;
+
+    stage.addEventListener('wheel', e => {
+      e.preventDefault();
+      const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15;
+      setZoom(scale * factor);
+    }, { passive: false });
+    stage.addEventListener('dblclick', resetView);
+
+    let dragging = false;
+    let startX = 0;
+    let startY = 0;
+    let originX = 0;
+    let originY = 0;
+    const onPointerDownStage = e => {
+      if (e.button !== 0) return;
+      dragging = true;
+      startX = e.clientX;
+      startY = e.clientY;
+      originX = tx;
+      originY = ty;
+      stage.classList.add('dragging');
+      stage.setPointerCapture?.(e.pointerId);
+    };
+    const onPointerMoveStage = e => {
+      if (!dragging) return;
+      tx = originX + (e.clientX - startX);
+      ty = originY + (e.clientY - startY);
+      applyTransform();
+    };
+    const onPointerUpStage = e => {
+      if (!dragging) return;
+      dragging = false;
+      stage.classList.remove('dragging');
+      stage.releasePointerCapture?.(e.pointerId);
+    };
+    stage.addEventListener('pointerdown', onPointerDownStage);
+    stage.addEventListener('pointermove', onPointerMoveStage);
+    stage.addEventListener('pointerup', onPointerUpStage);
+    stage.addEventListener('pointercancel', onPointerUpStage);
+
+    const onLbKeyDown = e => {
+      if (e.key === '+' || e.key === '=') { e.preventDefault(); setZoom(scale * 1.2); }
+      else if (e.key === '-') { e.preventDefault(); setZoom(scale / 1.2); }
+      else if (e.key === '0') { e.preventDefault(); resetView(); }
+    };
+    document.addEventListener('keydown', onLbKeyDown);
+    lb._agyCleanup = () => {
+      document.removeEventListener('keydown', onLbKeyDown);
+    };
+
+    document.body.appendChild(lb);
+    applyTransform();
+    return lb;
+  }
+
+  function enhanceMermaidDiagrams() {
+    const root = primaryRoot();
+    if (!root) return;
+    for (const svg of root.querySelectorAll('svg')) {
+      if (!isMermaidSvg(svg)) continue;
+      const host = svg.closest('.mermaid, [class*="mermaid" i], [data-mermaid], [data-language="mermaid"], .rounded-xl, figure') || svg.parentElement;
+      if (!host || host === document.body || isExcluded(host)) continue;
+      host.classList.add('agy-mermaid-host');
+      svg.setAttribute('data-agy-mermaid-svg', 'true');
+
+      if (!mermaidClickHandlers.has(svg)) {
+        const onSvgClick = e => {
+          if (window.getSelection?.()?.toString?.().trim()) return;
+          e.stopPropagation();
+          openMermaidLightbox(svg);
+        };
+        svg.addEventListener('click', onSvgClick);
+        mermaidClickHandlers.set(svg, onSvgClick);
+      }
+
+      let toolbar = host.querySelector(':scope > .agy-mermaid-toolbar');
+      if (!toolbar) {
+        toolbar = document.createElement('div');
+        toolbar.className = 'agy-mermaid-toolbar';
+        toolbar.setAttribute('data-ag-localization-skip', 'true');
+
+        const zoomBtn = document.createElement('button');
+        zoomBtn.type = 'button';
+        zoomBtn.dataset.mermaidAct = 'zoom';
+        zoomBtn.onclick = e => { e.stopPropagation(); openMermaidLightbox(svg); };
+
+        const svgBtn = document.createElement('button');
+        svgBtn.type = 'button';
+        svgBtn.dataset.mermaidAct = 'svg';
+        svgBtn.textContent = 'SVG';
+        svgBtn.onclick = e => { e.stopPropagation(); exportMermaidSvg(svg); };
+
+        const pngBtn = document.createElement('button');
+        pngBtn.type = 'button';
+        pngBtn.dataset.mermaidAct = 'png';
+        pngBtn.textContent = 'PNG';
+        pngBtn.onclick = e => { e.stopPropagation(); exportMermaidPng(svg).catch(() => {}); };
+
+        toolbar.append(zoomBtn, svgBtn, pngBtn);
+        host.appendChild(toolbar);
+      }
+      const zoomBtn = toolbar.querySelector('[data-mermaid-act="zoom"]');
+      const wantZoom = text('🔍 缩放', '🔍 Zoom');
+      if (zoomBtn && zoomBtn.textContent !== wantZoom) zoomBtn.textContent = wantZoom;
+    }
+  }
+
+  function cleanupMermaidEnhancements() {
+    closeMermaidLightbox();
+    document.querySelectorAll('svg[data-agy-mermaid-svg="true"]').forEach(svg => {
+      const h = mermaidClickHandlers.get(svg);
+      if (h) {
+        svg.removeEventListener('click', h);
+        mermaidClickHandlers.delete(svg);
+      }
+      svg.removeAttribute('data-agy-mermaid-svg');
+    });
+    document.querySelectorAll('.agy-mermaid-toolbar').forEach(el => el.remove());
+    document.querySelectorAll('.agy-mermaid-host').forEach(el => el.classList.remove('agy-mermaid-host'));
+  }
+
+  function collectToolCallTargets() {
+    const root = primaryRoot();
+    if (!root) return { buttons: [], details: [], containers: [] };
+    const buttons = [];
+    const details = [];
+    const containers = [];
+    const seen = new Set();
+
+    const btnSel = [
+      'button[data-testid="worked-for-collapsible"]',
+      '[data-testid*="tool-call" i] button[aria-expanded]',
+      '[data-testid*="tool-step" i] button[aria-expanded]',
+      '[data-testid*="thought" i] button[aria-expanded]',
+      '[data-testid*="command-step" i] button[aria-expanded]',
+      '[data-testid*="mcp-tool" i] button[aria-expanded]',
+      'button[data-testid*="collapsible" i][aria-expanded]'
+    ].join(', ');
+    for (const btn of root.querySelectorAll(btnSel)) {
+      if (isExcluded(btn) || btn.closest('[data-testid="agent-input-box"], [data-testid="user-input-step"], [data-testid="user-message"]')) continue;
+      if (seen.has(btn)) continue;
+      seen.add(btn);
+      buttons.push(btn);
+    }
+
+    for (const det of root.querySelectorAll('details')) {
+      if (isExcluded(det) || det.closest('[data-testid="agent-input-box"]')) continue;
+      if (seen.has(det)) continue;
+      seen.add(det);
+      details.push(det);
+    }
+
+    const containerSel = [
+      '.agy-ms-tool-steps',
+      '[data-testid*="tool-call" i]',
+      '[data-testid*="tool-step" i]',
+      '[data-testid*="command-step" i]'
+    ].join(', ');
+    for (const el of root.querySelectorAll(containerSel)) {
+      if (isExcluded(el) || el.closest('[data-testid="agent-input-box"]')) continue;
+      if (el.querySelector('button[aria-expanded], details')) continue;
+      if (el.parentElement?.closest(containerSel)) continue;
+      if (seen.has(el)) continue;
+      seen.add(el);
+      containers.push(el);
+    }
+
+    return { buttons, details, containers };
+  }
+
+  function setToolBlocksCollapsed(collapse, { silent = false } = {}) {
+    toolsCollapsed = Boolean(collapse);
+    const { buttons, details, containers } = collectToolCallTargets();
+    let affected = 0;
+
+    if (toolsCollapsed) {
+      for (const btn of buttons) {
+        if (btn.getAttribute('aria-expanded') === 'true') {
+          btn.setAttribute('data-agy-collapsed-by-suite', 'true');
+          try { btn.click(); } catch {}
+          affected++;
+        }
+      }
+      for (const det of details) {
+        if (det.open) {
+          det.setAttribute('data-agy-collapsed-by-suite', 'true');
+          det.open = false;
+          affected++;
+        }
+      }
+      for (const el of containers) {
+        if (el.getAttribute('data-agy-tool-collapsed') !== 'true') {
+          el.setAttribute('data-agy-tool-collapsed', 'true');
+          affected++;
+        }
+      }
+    } else {
+      for (const btn of document.querySelectorAll('[data-agy-collapsed-by-suite="true"]')) {
+        btn.removeAttribute('data-agy-collapsed-by-suite');
+        if (btn.tagName === 'DETAILS') {
+          btn.open = true;
+          affected++;
+        } else if (btn.getAttribute('aria-expanded') === 'false') {
+          try { btn.click(); } catch {}
+          affected++;
+        }
+      }
+      for (const el of document.querySelectorAll('[data-agy-tool-collapsed="true"]')) {
+        el.removeAttribute('data-agy-tool-collapsed');
+        affected++;
+      }
+    }
+
+    const drawerBtn = document.querySelector('#agy-outline-drawer [data-toggle-tools-collapse="true"]');
+    if (drawerBtn) {
+      drawerBtn.dataset.active = String(toolsCollapsed);
+      drawerBtn.textContent = toolsCollapsed ? '⊞' : '⊟';
+      drawerBtn.title = toolsCollapsed
+        ? text('展开所有已折叠的历史工具调用块 (Alt+C)', 'Expand historical tool call blocks (Alt+C)')
+        : text('一键折叠所有历史工具调用块 (Alt+C)', 'Collapse all historical tool call blocks (Alt+C)');
+    }
+
+    if (!silent) {
+      const msg = toolsCollapsed
+        ? (affected > 0
+            ? text(`🗜️ 已折叠 ${affected} 处历史工具调用块（再按 Alt+C 展开）`, `🗜️ Collapsed ${affected} tool blocks (Alt+C to expand)`)
+            : text('🗜️ 当前无展开的历史工具调用块', '🗜️ No expanded tool blocks found'))
+        : text(`📂 已展开 ${affected || ''} 处历史工具调用块`.replace(/\s+/g, ' '), '📂 Expanded historical tool call blocks');
+      if (openState) flashStatus(msg);
+      else showConvToast(msg);
+    }
+    return { collapsed: toolsCollapsed, affected };
+  }
+
+  function toggleToolBlocksCollapse() {
+    return setToolBlocksCollapsed(!toolsCollapsed);
+  }
+
+  function ensureDrawerShell() {
+    let drawer = document.getElementById('agy-outline-drawer');
+    if (drawer && drawer._agyRefs) return drawer;
+    if (drawer) drawer.remove();
+
+    drawer = document.createElement('aside');
+    drawer.id = 'agy-outline-drawer';
+    drawer.setAttribute('role', 'dialog');
+    drawer.setAttribute('aria-label', text('对话目录与导出', 'Conversation Outline & Export'));
+    drawer.setAttribute('data-ag-localization-skip', 'true');
 
     const header = document.createElement('div');
     header.className = 'agy-od-header';
@@ -1060,10 +1665,9 @@ document.querySelectorAll('.copy-code').forEach(b=>b.onclick=()=>{navigator.clip
     const h = document.createElement('h3');
     h.className = 'agy-od-title';
     h.innerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#D97757" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg><span></span>';
-    h.lastElementChild.textContent = text('对话目录与导出', 'Conversation Outline');
+    const titleSpan = h.lastElementChild;
     const sub = document.createElement('span');
     sub.className = 'agy-od-sub';
-    sub.textContent = text(`共 ${turns.length} 轮对话 · ${starredCount} 个重点星标`, `${turns.length} turns · ${starredCount} starred`);
     titleGroup.append(h, sub);
 
     const navBtns = document.createElement('div');
@@ -1072,36 +1676,287 @@ document.querySelectorAll('.copy-code').forEach(b=>b.onclick=()=>{navigator.clip
     topBtn.type = 'button';
     topBtn.className = 'agy-od-icon-btn';
     topBtn.textContent = '↑';
-    topBtn.title = text('回到首轮提问', 'Jump to top');
     topBtn.onclick = () => scrollEdge(false);
+
     const botBtn = document.createElement('button');
     botBtn.type = 'button';
     botBtn.className = 'agy-od-icon-btn';
     botBtn.textContent = '↓';
-    botBtn.title = text('跳至最新回复', 'Jump to bottom');
     botBtn.onclick = () => scrollEdge(true);
+
+    const toolsBtn = document.createElement('button');
+    toolsBtn.type = 'button';
+    toolsBtn.className = 'agy-od-icon-btn';
+    toolsBtn.dataset.toggleToolsCollapse = 'true';
+    toolsBtn.onclick = () => toggleToolBlocksCollapse();
+
     const pillToggleBtn = document.createElement('button');
     pillToggleBtn.type = 'button';
     pillToggleBtn.className = 'agy-od-icon-btn';
     pillToggleBtn.dataset.toggleOutlinePill = 'true';
+    pillToggleBtn.onclick = () => setOutlinePillVisible(!Boolean(window.__agySuiteSettings?.showOutlinePill));
+
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'agy-od-icon-btn';
+    closeBtn.textContent = '×';
+    closeBtn.onclick = () => close();
+    navBtns.append(topBtn, botBtn, toolsBtn, pillToggleBtn, closeBtn);
+    header.append(titleGroup, navBtns);
+
+    const tel = document.createElement('div');
+    tel.className = 'agy-od-telemetry';
+
+    const toolbar = document.createElement('div');
+    toolbar.className = 'agy-od-toolbar';
+    const search = document.createElement('input');
+    search.type = 'search';
+    search.className = 'agy-od-search';
+    search.value = filterQuery;
+    search.addEventListener('compositionstart', () => {
+      isSearchComposing = true;
+    });
+    search.addEventListener('compositionend', () => {
+      isSearchComposing = false;
+      filterQuery = search.value;
+      renderDrawerList(drawer, getTurns(), loadStars());
+    });
+    search.addEventListener('input', e => {
+      if (isSearchComposing || e.isComposing) return;
+      filterQuery = search.value;
+      renderDrawerList(drawer, getTurns(), loadStars());
+    });
+
+    const starBtn = document.createElement('button');
+    starBtn.type = 'button';
+    starBtn.className = 'agy-od-star-filter';
+    starBtn.onclick = () => {
+      starOnly = !starOnly;
+      renderDrawer(getTurns(), loadStars());
+    };
+    toolbar.append(search, starBtn);
+
+    const list = document.createElement('div');
+    list.className = 'agy-od-list';
+
+    const footer = document.createElement('div');
+    footer.className = 'agy-od-footer';
+    const exportRow = document.createElement('div');
+    exportRow.className = 'agy-od-export-row';
+    const copyBtn = document.createElement('button');
+    copyBtn.type = 'button';
+    copyBtn.className = 'agy-od-btn primary';
+    copyBtn.id = 'agy-od-copy-md';
+    copyBtn.onclick = () => copyMarkdown({ onlyStarred: starOnly });
+
+    const dlBtn = document.createElement('button');
+    dlBtn.type = 'button';
+    dlBtn.className = 'agy-od-btn';
+    dlBtn.id = 'agy-od-download-md';
+    dlBtn.onclick = () => downloadMarkdown({ onlyStarred: starOnly });
+
+    const htmlBtn = document.createElement('button');
+    htmlBtn.type = 'button';
+    htmlBtn.className = 'agy-od-btn';
+    htmlBtn.id = 'agy-od-download-html';
+    htmlBtn.onclick = () => downloadBookishHtml({ onlyStarred: starOnly });
+
+    const handoffBtn = document.createElement('button');
+    handoffBtn.type = 'button';
+    handoffBtn.className = 'agy-od-btn';
+    handoffBtn.id = 'agy-od-handoff';
+    handoffBtn.onclick = () => createAndPinHandoff();
+    exportRow.append(copyBtn, dlBtn, htmlBtn, handoffBtn);
+
+    const status = document.createElement('div');
+    status.className = 'agy-od-status';
+    status.setAttribute('role', 'status');
+    footer.append(exportRow, status);
+
+    drawer.append(header, tel, toolbar, list, footer);
+    drawer._agyRefs = {
+      titleSpan, sub, topBtn, botBtn, toolsBtn, pillToggleBtn, closeBtn,
+      tel, search, starBtn, list, copyBtn, dlBtn, htmlBtn, handoffBtn, status
+    };
+    document.body.appendChild(drawer);
+    return drawer;
+  }
+
+  function renderDrawerList(drawer, turns, stars) {
+    if (!drawer || !drawer._agyRefs) return;
+    const { list } = drawer._agyRefs;
+    const q = filterQuery.trim().toLowerCase();
+    const filtered = turns.filter(t => {
+      if (starOnly && !stars.has(t.id)) return false;
+      if (!q) return true;
+      return t.prompt.toLowerCase().includes(q) || t.headings.some(h => h.text.toLowerCase().includes(q));
+    });
+
+    list.replaceChildren();
+    if (!filtered.length) {
+      const empty = document.createElement('div');
+      empty.className = 'agy-od-empty';
+      empty.textContent = starOnly
+        ? text('尚未标记星标轮次；点击任意轮次右侧 ☆ 即可收藏重点结论', 'No starred turns yet. Click ☆ on any turn to bookmark it.')
+        : text('没有匹配的对话轮次', 'No matching turns');
+      list.appendChild(empty);
+      return;
+    }
+
+    for (const turn of filtered) {
+      const starred = stars.has(turn.id);
+      const card = document.createElement('div');
+      card.className = 'agy-od-item';
+      card.dataset.turnIndex = String(turn.index);
+      card.dataset.starred = String(starred);
+      card.onclick = e => {
+        if (e.target.closest('button')) return;
+        jumpToElement(turn.userEl);
+      };
+
+      const top = document.createElement('div');
+      top.className = 'agy-od-item-top';
+      const idx = document.createElement('span');
+      idx.className = 'agy-od-index';
+      idx.textContent = `#${turn.index}`;
+      const prompt = document.createElement('span');
+      prompt.className = 'agy-od-prompt';
+      prompt.textContent = turn.prompt.replace(/\s+/g, ' ');
+
+      const actions = document.createElement('div');
+      actions.className = 'agy-od-item-actions';
+      const reuseBtn = document.createElement('button');
+      reuseBtn.type = 'button';
+      reuseBtn.className = 'agy-od-mini-btn';
+      reuseBtn.dataset.reuseTurn = String(turn.index);
+      reuseBtn.title = text('将本轮提问填入输入框复用', 'Reuse this prompt in composer');
+      reuseBtn.textContent = '↺';
+      reuseBtn.onclick = async e => {
+        e.stopPropagation();
+        const inserter = window.__agySuiteCore?.insertIntoComposer || window.__agyPromptVault?.insertIntoComposer;
+        if (inserter && inserter(turn.prompt, { append: false })) {
+          flashStatus(text(`✓ 已将第 ${turn.index} 轮提问填入输入框`, `✓ Loaded Turn #${turn.index} prompt`));
+        } else {
+          await writeClipboard(turn.prompt);
+          flashStatus(text(`✓ 已复制第 ${turn.index} 轮提问至剪贴板`, `✓ Copied Turn #${turn.index} prompt to clipboard`));
+        }
+      };
+      const pinOne = document.createElement('button');
+      pinOne.type = 'button';
+      pinOne.className = 'agy-od-mini-btn';
+      pinOne.dataset.pinTurn = String(turn.index);
+      pinOne.title = text('钉入跨会话上下文暂存匣 (Alt+B)', 'Pin turn to Cross-Session Pinboard (Alt+B)');
+      pinOne.textContent = '📌';
+      pinOne.onclick = async e => {
+        e.stopPropagation();
+        if (window.__agyPinboard?.addPin && window.__agySuiteSettings?.pinboard !== false) {
+          await window.__agyPinboard.addPin({
+            title: `#${turn.index} ${turn.prompt.replace(/\s+/g, ' ').slice(0, 44)}`,
+            content: turnToMarkdown(turn)
+          });
+          flashStatus(text(`✓ 已将第 ${turn.index} 轮钉入暂存匣`, `✓ Pinned Turn #${turn.index} to Pinboard`));
+        } else {
+          await writeClipboard(turnToMarkdown(turn));
+          flashStatus(text(`✓ 暂存匣未启用，已复制第 ${turn.index} 轮至剪贴板`, `✓ Pinboard disabled — copied Turn #${turn.index} to clipboard`));
+        }
+      };
+      const copyOne = document.createElement('button');
+      copyOne.type = 'button';
+      copyOne.className = 'agy-od-mini-btn';
+      copyOne.dataset.copyTurn = String(turn.index);
+      copyOne.title = text('复制本轮问答 Markdown', 'Copy this turn as Markdown');
+      copyOne.textContent = '⧉';
+      copyOne.onclick = async e => {
+        e.stopPropagation();
+        await writeClipboard(turnToMarkdown(turn));
+        flashStatus(text(`✓ 已复制第 ${turn.index} 轮 Markdown`, `✓ Copied Turn #${turn.index}`));
+      };
+      const starToggle = document.createElement('button');
+      starToggle.type = 'button';
+      starToggle.className = 'agy-od-mini-btn';
+      starToggle.dataset.starTurn = String(turn.index);
+      starToggle.dataset.active = String(starred);
+      starToggle.title = starred ? text('取消星标', 'Remove star') : text('标记重点星标', 'Star this turn');
+      starToggle.textContent = starred ? '★' : '☆';
+      starToggle.onclick = e => {
+        e.stopPropagation();
+        toggleStar(turn.id);
+      };
+      actions.append(reuseBtn, pinOne, copyOne, starToggle);
+      top.append(idx, prompt, actions);
+      card.appendChild(top);
+
+      if (turn.codeCount > 0 || turn.tableCount > 0) {
+        const badges = document.createElement('div');
+        badges.className = 'agy-od-badges';
+        if (turn.codeCount > 0) {
+          const b = document.createElement('span');
+          b.className = 'agy-od-badge';
+          b.textContent = `</> ${turn.codeCount} ${text('处代码', 'code')}`;
+          badges.appendChild(b);
+        }
+        if (turn.tableCount > 0) {
+          const b = document.createElement('span');
+          b.className = 'agy-od-badge';
+          b.textContent = `⊞ ${turn.tableCount} ${text('张表格', 'tables')}`;
+          badges.appendChild(b);
+        }
+        card.appendChild(badges);
+      }
+
+      if (turn.headings.length > 0) {
+        const hWrap = document.createElement('div');
+        hWrap.className = 'agy-od-headings';
+        for (const hItem of turn.headings) {
+          const chip = document.createElement('button');
+          chip.type = 'button';
+          chip.className = 'agy-od-heading-chip';
+          chip.textContent = `§ ${hItem.text}`;
+          chip.onclick = e => {
+            e.stopPropagation();
+            jumpToElement(hItem.el);
+          };
+          hWrap.appendChild(chip);
+        }
+        card.appendChild(hWrap);
+      }
+
+      list.appendChild(card);
+    }
+  }
+
+  function renderDrawer(turns, stars) {
+    let drawer = document.getElementById('agy-outline-drawer');
+    if (!openState || !turns.length || window.__agySuiteSettings?.outline === false) {
+      drawer?.remove();
+      return;
+    }
+    drawer = ensureDrawerShell();
+    const {
+      titleSpan, sub, topBtn, botBtn, toolsBtn, pillToggleBtn, closeBtn,
+      tel, search, starBtn, copyBtn, dlBtn, htmlBtn, handoffBtn, status
+    } = drawer._agyRefs;
+
+    const starredCount = turns.filter(t => stars.has(t.id)).length;
+    drawer.setAttribute('aria-label', text('对话目录与导出', 'Conversation Outline & Export'));
+    titleSpan.textContent = text('对话目录与导出', 'Conversation Outline');
+    sub.textContent = text(`共 ${turns.length} 轮对话 · ${starredCount} 个重点星标`, `${turns.length} turns · ${starredCount} starred`);
+    topBtn.title = text('回到首轮提问', 'Jump to top');
+    botBtn.title = text('跳至最新回复', 'Jump to bottom');
+    toolsBtn.dataset.active = String(toolsCollapsed);
+    toolsBtn.textContent = toolsCollapsed ? '⊞' : '⊟';
+    toolsBtn.title = toolsCollapsed
+      ? text('展开所有已折叠的历史工具调用块 (Alt+C)', 'Expand historical tool call blocks (Alt+C)')
+      : text('一键折叠所有历史工具调用块 (Alt+C)', 'Collapse all historical tool call blocks (Alt+C)');
     const pillShown = Boolean(window.__agySuiteSettings?.showOutlinePill);
     pillToggleBtn.textContent = pillShown ? '⊘' : '◉';
     pillToggleBtn.title = pillShown
       ? text('隐藏侧边悬浮球（仍可按 Alt+O 打开目录）', 'Hide floating pill (Alt+O still works)')
       : text('在侧边常驻显示目录悬浮球', 'Show floating outline pill');
-    pillToggleBtn.onclick = () => setOutlinePillVisible(!pillShown);
-    const closeBtn = document.createElement('button');
-    closeBtn.type = 'button';
-    closeBtn.className = 'agy-od-icon-btn';
-    closeBtn.textContent = '×';
     closeBtn.setAttribute('aria-label', text('关闭目录', 'Close outline'));
-    closeBtn.onclick = () => close();
-    navBtns.append(topBtn, botBtn, pillToggleBtn, closeBtn);
-    header.append(titleGroup, navBtns);
 
     const stats = getConversationStats();
-    const tel = document.createElement('div');
-    tel.className = 'agy-od-telemetry';
+    tel.replaceChildren();
     const telTop = document.createElement('div');
     telTop.className = 'agy-od-tel-top';
     const tokStr = stats.totalTokens >= 1000 ? `~${(stats.totalTokens / 1000).toFixed(1)}k` : `~${stats.totalTokens}`;
@@ -1131,206 +1986,26 @@ document.querySelectorAll('.copy-code').forEach(b=>b.onclick=()=>{navigator.clip
       tel.appendChild(langs);
     }
 
-    const toolbar = document.createElement('div');
-    toolbar.className = 'agy-od-toolbar';
-    const search = document.createElement('input');
-    search.type = 'search';
-    search.className = 'agy-od-search';
     search.placeholder = text('搜索本会话提问或小标题…', 'Filter prompts or headings…');
-    search.value = filterQuery;
-    search.oninput = () => {
-      filterQuery = search.value;
-      renderDrawer(getTurns(), loadStars());
-    };
-    const starBtn = document.createElement('button');
-    starBtn.type = 'button';
-    starBtn.className = 'agy-od-star-filter';
+    if (document.activeElement !== search && search.value !== filterQuery) {
+      search.value = filterQuery;
+    }
     starBtn.setAttribute('aria-pressed', String(starOnly));
     starBtn.textContent = `★ ${starredCount}`;
     starBtn.title = text('仅显示星标轮次', 'Show starred turns only');
-    starBtn.onclick = () => {
-      starOnly = !starOnly;
-      renderDrawer(getTurns(), loadStars());
-    };
-    toolbar.append(search, starBtn);
 
-    const list = document.createElement('div');
-    list.className = 'agy-od-list';
-    if (!filtered.length) {
-      const empty = document.createElement('div');
-      empty.className = 'agy-od-empty';
-      empty.textContent = starOnly
-        ? text('尚未标记星标轮次；点击任意轮次右侧 ☆ 即可收藏重点结论', 'No starred turns yet. Click ☆ on any turn to bookmark it.')
-        : text('没有匹配的对话轮次', 'No matching turns');
-      list.appendChild(empty);
-    } else {
-      for (const turn of filtered) {
-        const starred = stars.has(turn.id);
-        const card = document.createElement('div');
-        card.className = 'agy-od-item';
-        card.dataset.turnIndex = String(turn.index);
-        card.dataset.starred = String(starred);
-        card.onclick = e => {
-          if (e.target.closest('button')) return;
-          jumpToElement(turn.userEl);
-        };
+    renderDrawerList(drawer, turns, stars);
 
-        const top = document.createElement('div');
-        top.className = 'agy-od-item-top';
-        const idx = document.createElement('span');
-        idx.className = 'agy-od-index';
-        idx.textContent = `#${turn.index}`;
-        const prompt = document.createElement('span');
-        prompt.className = 'agy-od-prompt';
-        prompt.textContent = turn.prompt.replace(/\s+/g, ' ');
-
-        const actions = document.createElement('div');
-        actions.className = 'agy-od-item-actions';
-        const reuseBtn = document.createElement('button');
-        reuseBtn.type = 'button';
-        reuseBtn.className = 'agy-od-mini-btn';
-        reuseBtn.dataset.reuseTurn = String(turn.index);
-        reuseBtn.title = text('将本轮提问填入输入框复用', 'Reuse this prompt in composer');
-        reuseBtn.textContent = '↺';
-        reuseBtn.onclick = e => {
-          e.stopPropagation();
-          if (window.__agyPromptVault?.insertIntoComposer) {
-            window.__agyPromptVault.insertIntoComposer(turn.prompt, { append: false });
-          } else {
-            writeClipboard(turn.prompt);
-          }
-          flashStatus(text(`✓ 已将第 ${turn.index} 轮提问填入输入框`, `✓ Loaded Turn #${turn.index} prompt`));
-        };
-        const pinOne = document.createElement('button');
-        pinOne.type = 'button';
-        pinOne.className = 'agy-od-mini-btn';
-        pinOne.dataset.pinTurn = String(turn.index);
-        pinOne.title = text('钉入跨会话上下文暂存匣 (Alt+B)', 'Pin turn to Cross-Session Pinboard (Alt+B)');
-        pinOne.textContent = '📌';
-        pinOne.onclick = async e => {
-          e.stopPropagation();
-          if (window.__agyPinboard?.addPin) {
-            await window.__agyPinboard.addPin({
-              title: `#${turn.index} ${turn.prompt.replace(/\s+/g, ' ').slice(0, 44)}`,
-              content: turnToMarkdown(turn)
-            });
-            flashStatus(text(`✓ 已将第 ${turn.index} 轮钉入暂存匣`, `✓ Pinned Turn #${turn.index} to Pinboard`));
-          }
-        };
-        const copyOne = document.createElement('button');
-        copyOne.type = 'button';
-        copyOne.className = 'agy-od-mini-btn';
-        copyOne.dataset.copyTurn = String(turn.index);
-        copyOne.title = text('复制本轮问答 Markdown', 'Copy this turn as Markdown');
-        copyOne.textContent = '⧉';
-        copyOne.onclick = async e => {
-          e.stopPropagation();
-          await writeClipboard(turnToMarkdown(turn));
-          flashStatus(text(`✓ 已复制第 ${turn.index} 轮 Markdown`, `✓ Copied Turn #${turn.index}`));
-        };
-        const starToggle = document.createElement('button');
-        starToggle.type = 'button';
-        starToggle.className = 'agy-od-mini-btn';
-        starToggle.dataset.starTurn = String(turn.index);
-        starToggle.dataset.active = String(starred);
-        starToggle.title = starred ? text('取消星标', 'Remove star') : text('标记重点星标', 'Star this turn');
-        starToggle.textContent = starred ? '★' : '☆';
-        starToggle.onclick = e => {
-          e.stopPropagation();
-          toggleStar(turn.id);
-        };
-        actions.append(reuseBtn, pinOne, copyOne, starToggle);
-        top.append(idx, prompt, actions);
-        card.appendChild(top);
-
-        if (turn.codeCount > 0 || turn.tableCount > 0) {
-          const badges = document.createElement('div');
-          badges.className = 'agy-od-badges';
-          if (turn.codeCount > 0) {
-            const b = document.createElement('span');
-            b.className = 'agy-od-badge';
-            b.textContent = `</> ${turn.codeCount} ${text('处代码', 'code')}`;
-            badges.appendChild(b);
-          }
-          if (turn.tableCount > 0) {
-            const b = document.createElement('span');
-            b.className = 'agy-od-badge';
-            b.textContent = `⊞ ${turn.tableCount} ${text('张表格', 'tables')}`;
-            badges.appendChild(b);
-          }
-          card.appendChild(badges);
-        }
-
-        if (turn.headings.length > 0) {
-          const hWrap = document.createElement('div');
-          hWrap.className = 'agy-od-headings';
-          for (const hItem of turn.headings) {
-            const chip = document.createElement('button');
-            chip.type = 'button';
-            chip.className = 'agy-od-heading-chip';
-            chip.textContent = `§ ${hItem.text}`;
-            chip.onclick = e => {
-              e.stopPropagation();
-              jumpToElement(hItem.el);
-            };
-            hWrap.appendChild(chip);
-          }
-          card.appendChild(hWrap);
-        }
-
-        list.appendChild(card);
-      }
-    }
-
-    const footer = document.createElement('div');
-    footer.className = 'agy-od-footer';
-    const exportRow = document.createElement('div');
-    exportRow.className = 'agy-od-export-row';
-    const copyBtn = document.createElement('button');
-    copyBtn.type = 'button';
-    copyBtn.className = 'agy-od-btn primary';
-    copyBtn.id = 'agy-od-copy-md';
     copyBtn.textContent = starOnly
       ? text('📋 复制星标 Markdown', '📋 Copy Starred MD')
       : text('📋 复制全文 Markdown', '📋 Copy Full MD');
-    copyBtn.onclick = () => copyMarkdown({ onlyStarred: starOnly });
-
-    const dlBtn = document.createElement('button');
-    dlBtn.type = 'button';
-    dlBtn.className = 'agy-od-btn';
-    dlBtn.id = 'agy-od-download-md';
     dlBtn.textContent = text('💾 .md', '💾 .md');
     dlBtn.title = text('导出为纯净 Markdown 文件', 'Download clean Markdown');
-    dlBtn.onclick = () => downloadMarkdown({ onlyStarred: starOnly });
-
-    const htmlBtn = document.createElement('button');
-    htmlBtn.type = 'button';
-    htmlBtn.className = 'agy-od-btn';
-    htmlBtn.id = 'agy-od-download-html';
     htmlBtn.textContent = text('📄 书卷 HTML', '📄 HTML');
     htmlBtn.title = text('导出为带目录与深浅色切换的 Claude 书卷排版单文件 HTML', 'Export self-contained dual-theme bookish HTML report');
-    htmlBtn.onclick = () => downloadBookishHtml({ onlyStarred: starOnly });
-    const handoffBtn = document.createElement('button');
-    handoffBtn.type = 'button';
-    handoffBtn.className = 'agy-od-btn';
-    handoffBtn.id = 'agy-od-handoff';
     handoffBtn.textContent = text('🚀 接力包', '🚀 Handoff');
     handoffBtn.title = text('提炼首轮目标 + 星标结论 + 最近进展，复制并钉入跨会话暂存匣以便开启无负担新会话', 'Compile initial goal + starred milestones + latest turns into Pinboard for a fresh session');
-    handoffBtn.onclick = () => createAndPinHandoff();
-    exportRow.append(copyBtn, dlBtn, htmlBtn, handoffBtn);
-
-    const status = document.createElement('div');
-    status.className = 'agy-od-status';
-    status.setAttribute('role', 'status');
     status.textContent = statusNotice;
-    footer.append(exportRow, status);
-
-    drawer.append(header, tel, toolbar, list, footer);
-
-    if (hadSearchFocus) {
-      search.focus();
-      if (typeof cursorStart === 'number') search.setSelectionRange(cursorStart, cursorStart);
-    }
   }
 
   function detectPreviewableCode(lang, rawCode) {
@@ -1347,18 +2022,21 @@ document.querySelectorAll('.copy-code').forEach(b=>b.onclick=()=>{navigator.clip
   }
 
   function buildPreviewSrcdoc(rawCode, kind, darkCanvas = false) {
-    const clean = String(rawCode || '').trim();
-    const csp = `<meta http-equiv="Content-Security-Policy" content="default-src 'unsafe-inline' 'unsafe-eval' data: blob: https:; connect-src 'none';">`;
+    const clean = String(rawCode || '').replace(/^\uFEFF/, '').trim();
+    const csp = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob:; style-src 'unsafe-inline' data: blob:; script-src 'unsafe-inline' 'unsafe-eval'; font-src data: blob:; connect-src 'none';">`;
     const bg = darkCanvas ? '#1A1918' : '#FAF9F5';
     const fg = darkCanvas ? '#ECE9E2' : '#141413';
     if (kind === 'svg') {
       return `<!doctype html><html><head><meta charset="utf-8">${csp}<style>html,body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:${bg};color:${fg};padding:16px;box-sizing:border-box}svg{max-width:100%;max-height:calc(100vh - 32px);height:auto}</style></head><body>${clean}</body></html>`;
     }
-    if (/<head[\s>]/i.test(clean)) {
-      return clean.replace(/<head([^>]*)>/i, `<head$1>${csp}`);
+    if (/<head\b[^>]*>/i.test(clean)) {
+      return clean.replace(/<head\b[^>]*>/i, m => `${m}${csp}`);
     }
-    if (/^(?:<!doctype\s+html|<html[\s>])/i.test(clean)) {
-      return csp + clean;
+    if (/<html\b[^>]*>/i.test(clean)) {
+      return clean.replace(/<html\b[^>]*>/i, m => `${m}<head>${csp}</head>`);
+    }
+    if (/^<!doctype\b[^>]*>/i.test(clean)) {
+      return clean.replace(/^<!doctype\b[^>]*>/i, m => `${m}<head>${csp}</head>`);
     }
     return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${csp}<style>body{margin:16px;background:${bg};color:${fg};font-family:system-ui,-apple-system,sans-serif}</style></head><body>${clean}</body></html>`;
   }
@@ -1643,7 +2321,13 @@ document.querySelectorAll('.copy-code').forEach(b=>b.onclick=()=>{navigator.clip
           const hasSharedLine = [...curLineSet].some(l => prev.lineSet.has(l));
           if (sameLang || hasSharedLine) {
             diffTargetIdx = i;
-            diffSummary = computeLineDiff(prev.rawCode, rawCode);
+            const cached = codeDiffCache.get(card);
+            if (cached && cached.lang === lang && cached.rawCode === rawCode && cached.prevRawCode === prev.rawCode) {
+              diffSummary = cached.diffSummary;
+            } else {
+              diffSummary = computeLineDiff(prev.rawCode, rawCode);
+              codeDiffCache.set(card, { lang, rawCode, prevRawCode: prev.rawCode, diffSummary });
+            }
             break;
           }
         }
@@ -1667,7 +2351,7 @@ document.querySelectorAll('.copy-code').forEach(b=>b.onclick=()=>{navigator.clip
         continue;
       }
 
-      if (getComputedStyle(header).display !== 'flex') {
+      if (header.style.display !== 'flex' && getComputedStyle(header).display !== 'flex') {
         header.style.display = 'flex';
         header.style.alignItems = 'center';
         header.style.gap = '8px';
@@ -1858,8 +2542,13 @@ document.querySelectorAll('.copy-code').forEach(b=>b.onclick=()=>{navigator.clip
   function render() {
     if (disposed) return;
     const enabled = window.__agySuiteSettings?.outline !== false;
-    if (!enabled) cleanupCodeFolds();
-    else enhanceLongCodeBlocks();
+    if (!enabled) {
+      cleanupCodeFolds();
+      cleanupMermaidEnhancements();
+    } else {
+      enhanceLongCodeBlocks();
+      enhanceMermaidDiagrams();
+    }
     const turns = enabled ? getTurns() : [];
     let pill = document.getElementById('agy-outline-pill');
 
@@ -1890,12 +2579,17 @@ document.querySelectorAll('.copy-code').forEach(b=>b.onclick=()=>{navigator.clip
         document.body.appendChild(pill);
       }
       pill.setAttribute('aria-expanded', String(openState));
-      pill.title = text(`对话目录与导出 (${turns.length} 轮) · Alt+O（右上角 × 可隐藏）`, `Conversation Outline & Export (${turns.length} turns) · Alt+O`);
-      pill.innerHTML =
-        `<span class="agy-op-hide" role="button" tabindex="0" data-hide-outline-pill="true" title="${text('隐藏悬浮球（仍可按 Alt+O 打开）', 'Hide floating pill (Alt+O still works)')}" aria-label="${text('隐藏目录悬浮球', 'Hide outline pill')}">×</span>` +
-        '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>' +
-        `<span class="agy-op-count">${turns.length}</span>` +
-        (hasStarred ? '<span class="agy-op-star-dot" aria-hidden="true"></span>' : '');
+      const wantTitle = text(`对话目录与导出 (${turns.length} 轮) · Alt+O（右上角 × 可隐藏）`, `Conversation Outline & Export (${turns.length} turns) · Alt+O`);
+      if (pill.title !== wantTitle) pill.title = wantTitle;
+      const pillSig = `${turns.length}:${hasStarred ? 1 : 0}:${window.__agySuiteSettings?.i18n === false ? 'en' : 'cn'}`;
+      if (pill.dataset.pillSig !== pillSig) {
+        pill.dataset.pillSig = pillSig;
+        pill.innerHTML =
+          `<span class="agy-op-hide" role="button" tabindex="0" data-hide-outline-pill="true" title="${text('隐藏悬浮球（仍可按 Alt+O 打开）', 'Hide floating pill (Alt+O still works)')}" aria-label="${text('隐藏目录悬浮球', 'Hide outline pill')}">×</span>` +
+          '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>' +
+          `<span class="agy-op-count">${turns.length}</span>` +
+          (hasStarred ? '<span class="agy-op-star-dot" aria-hidden="true"></span>' : '');
+      }
     } else if (pill) {
       pill.remove();
       pill = null;
@@ -1925,16 +2619,39 @@ document.querySelectorAll('.copy-code').forEach(b=>b.onclick=()=>{navigator.clip
     else open();
   }
 
-  function scheduleRender() {
-    if (disposed || scheduled) return;
-    scheduled = true;
-    requestAnimationFrame(() => {
+  function scheduleRender(immediate = false) {
+    if (disposed) return;
+    if (immediate) {
+      if (scheduleTimer) {
+        clearTimeout(scheduleTimer);
+        scheduleTimer = null;
+      }
       scheduled = false;
       render();
-    });
+      return;
+    }
+    if (scheduled || scheduleTimer) return;
+    scheduleTimer = setTimeout(() => {
+      scheduleTimer = null;
+      if (disposed) return;
+      scheduled = true;
+      requestAnimationFrame(() => {
+        scheduled = false;
+        render();
+      });
+    }, 150);
   }
 
+  const HIGHER_THAN_DRAWER_SEL = '#agy-mermaid-lightbox, .agy-ms-image-preview-overlay, #agy-command-palette-backdrop, #agy-account-menu, #agy-network-doctor-backdrop, #agy-history-search-backdrop, #agy-notifier-backdrop, #agy-pinboard-backdrop, #agy-context-health-backdrop, #agy-prompt-vault-backdrop, .agy-ms-modal-backdrop, #agy-model-manager-backdrop, #agy-token-stats-backdrop, #agy-reverse-proxy-backdrop, #agy-suite-backdrop, [role="dialog"]:not(#agy-outline-drawer)';
+
   function onKeyDown(e) {
+    if (e.key === 'Escape' && document.getElementById('agy-mermaid-lightbox')) {
+      e.preventDefault();
+      e.stopPropagation();
+      e.stopImmediatePropagation();
+      closeMermaidLightbox();
+      return;
+    }
     if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'o') {
       if (window.__agySuiteSettings?.outline === false) return;
       if (getTurns().length > 0) {
@@ -1945,10 +2662,21 @@ document.querySelectorAll('.copy-code').forEach(b=>b.onclick=()=>{navigator.clip
       if (window.__agySuiteSettings?.outline === false) return;
       e.preventDefault();
       toggleZenMode();
-    } else if (e.key === 'Escape' && openState) {
+    } else if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'c') {
+      if (window.__agySuiteSettings?.outline === false) return;
       e.preventDefault();
+      toggleToolBlocksCollapse();
+    } else if (e.key === 'Escape' && openState) {
+      if (document.querySelector(HIGHER_THAN_DRAWER_SEL)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      e.stopImmediatePropagation();
       close();
-    } else if (e.key === 'Escape' && zenActive && !document.querySelector('[role="dialog"]')) {
+    } else if (e.key === 'Escape' && zenActive) {
+      if (document.querySelector(`${HIGHER_THAN_DRAWER_SEL}, #agy-outline-drawer, #agy-side-preview-dock`)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      e.stopImmediatePropagation();
       setZenMode(false);
     }
   }
@@ -1962,20 +2690,21 @@ document.querySelectorAll('.copy-code').forEach(b=>b.onclick=()=>{navigator.clip
     }
   }
 
+  const onImmediateSync = () => scheduleRender(true);
   const observer = new MutationObserver(mutations => {
     for (const m of mutations) {
-      if (m.target?.closest?.('#agy-outline-drawer, #agy-outline-pill, #agy-selection-pill, .agy-code-fold-btn, .agy-code-preview-btn, .agy-code-diff-btn, .agy-code-header-actions, .agy-live-preview-panel, .agy-code-diff-panel, .agy-table-tools')) continue;
+      if (m.target?.closest?.('#agy-outline-drawer, #agy-outline-pill, #agy-selection-pill, #agy-mermaid-lightbox, #agy-conv-toast, .agy-mermaid-toolbar, .agy-code-fold-btn, .agy-code-preview-btn, .agy-code-diff-btn, .agy-code-header-actions, .agy-live-preview-panel, .agy-code-diff-panel, .agy-table-tools')) continue;
       scheduleRender();
       break;
     }
   });
   observer.observe(document.documentElement, { childList: true, subtree: true });
 
-  window.addEventListener('agy-suite-settings-updated', scheduleRender);
+  window.addEventListener('agy-suite-settings-updated', onImmediateSync);
   window.addEventListener('resize', scheduleRender);
   document.addEventListener('keydown', onKeyDown);
   document.addEventListener('pointerdown', onPointerDown);
-  scheduleRender();
+  render();
 
   let selTimer = null;
   function quoteSelectionIntoComposer(rawText, sourceHost = null) {
@@ -1983,8 +2712,9 @@ document.querySelectorAll('.copy-code').forEach(b=>b.onclick=()=>{navigator.clip
     if (!clean) return false;
     const quoted = clean.split('\n').map(l => `> ${l}`).join('\n') + '\n\n';
     const scopedComposer = sourceHost?.closest?.('[data-side-panel-body], [data-main-content-body]')?.querySelector?.('[data-testid="agent-input-box"]') || null;
-    if (window.__agyPromptVault?.insertIntoComposer) {
-      return window.__agyPromptVault.insertIntoComposer(quoted, { append: true, composerBox: scopedComposer });
+    const inserter = window.__agySuiteCore?.insertIntoComposer || window.__agyPromptVault?.insertIntoComposer;
+    if (inserter) {
+      return inserter(quoted, { append: true, composerBox: scopedComposer });
     }
     const editor = (scopedComposer || document).querySelector('[data-testid="agent-input-box"] [data-lexical-editor="true"], [data-lexical-editor="true"]');
     if (!editor) return false;
@@ -2113,6 +2843,14 @@ document.querySelectorAll('.copy-code').forEach(b=>b.onclick=()=>{navigator.clip
     toggleZenMode,
     setZenMode,
     isZenMode: () => zenActive,
+    toggleToolBlocks: toggleToolBlocksCollapse,
+    toggleToolBlocksCollapse,
+    setToolBlocksCollapsed,
+    isToolBlocksCollapsed: () => toolsCollapsed,
+    openMermaidLightbox,
+    closeMermaidLightbox,
+    exportMermaidSvg,
+    exportMermaidPng,
     hideOutlinePill,
     setOutlinePillVisible,
     exportMarkdown,
@@ -2133,19 +2871,27 @@ document.querySelectorAll('.copy-code').forEach(b=>b.onclick=()=>{navigator.clip
   window.__agyConvToolsCleanup = () => {
     disposed = true;
     observer.disconnect();
+    if (scheduleTimer) {
+      clearTimeout(scheduleTimer);
+      scheduleTimer = null;
+    }
     clearTimeout(statusTimer);
     clearTimeout(highlightTimer);
     clearTimeout(selTimer);
+    clearTimeout(toastTimer);
     document.removeEventListener('selectionchange', onSelectionChange);
     window.removeEventListener('scroll', removeSelectionPill, true);
-    window.removeEventListener('agy-suite-settings-updated', scheduleRender);
+    window.removeEventListener('agy-suite-settings-updated', onImmediateSync);
     window.removeEventListener('resize', scheduleRender);
     document.removeEventListener('keydown', onKeyDown);
     document.removeEventListener('pointerdown', onPointerDown);
     document.getElementById('agy-outline-pill')?.remove();
     document.getElementById('agy-outline-drawer')?.remove();
+    document.getElementById('agy-conv-toast')?.remove();
+    if (toolsCollapsed) setToolBlocksCollapsed(false, { silent: true });
     setZenMode(false);
     removeSelectionPill();
+    cleanupMermaidEnhancements();
     cleanupCodeFolds();
     document.querySelectorAll('[data-agy-jump-highlight]').forEach(n => n.removeAttribute('data-agy-jump-highlight'));
     style.remove();

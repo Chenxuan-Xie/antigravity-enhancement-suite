@@ -1,146 +1,899 @@
 (() => {
-  const API='http://127.0.0.1:19823';
+  const API = 'http://127.0.0.1:19823';
   window.__agySuiteCleanup?.();
-  let disposed=false,settings=null,saving=false,queued={},pending={},saveTask=null,statusMessage='',statusError=false,poll,scheduled=false,returnFocus=null;
-  const active={};
-  const labels={skin:['Claude 皮肤','Claude theme'],i18n:['中文汉化','Chinese localization'],accounts:['多账号切换','Account switcher'],api:['API 中转切换','API model switcher'],reverseProxy:['本地 API 反代网关（默认关闭）','Local API Reverse Proxy (Default Off)'],outline:['对话目录与导出','Conversation outline & export'],showOutlinePill:['显示对话目录悬浮球','Show floating outline pill'],prompts:['提示词灵感库','Prompt vault & variables'],sidePreview:['侧边万能文件预览','Universal side-panel preview'],tokenSpeed:['对话输出测速 (tok/s)','Token output speed (tok/s)'],guardian:['更新自愈守护（计划任务）','Update recovery (scheduled task)'],showQuota:['显示账号额度','Show account quota'],showUsage:['中转 API Token 消耗','Relay API token usage'],quotaReminder:['配额低水位提醒','Low quota reminders']};
-  const text=(cn,en)=>settings?.i18n?cn:en;
-  const style=document.createElement('style');style.id='agy-suite-style';
-  document.querySelectorAll('.agy-suite-greeting,.agy-claude-hero-greeting,.agy-claude-starter-pills').forEach(el=>el.remove());
-  style.textContent=`#agy-suite-center{border:1px solid var(--border,#8885);border-radius:12px;padding:18px;margin:16px 0;color:var(--foreground,inherit);background:var(--background,inherit);font:13px system-ui}#agy-suite-center h2{font-size:16px;margin:0 0 12px}#agy-suite-center .suite-row{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:8px 0}#agy-suite-center input[type=checkbox]{appearance:none;width:36px;height:20px;border-radius:12px;background:#8887;cursor:pointer;position:relative;flex-shrink:0}#agy-suite-center input[type=checkbox]:after{content:'';position:absolute;width:14px;height:14px;left:3px;top:3px;background:white;border-radius:50%}#agy-suite-center input:checked{background:#bd684b}#agy-suite-center input:checked:after{left:19px}#agy-suite-center select,#agy-suite-center input[type=text]{border:1px solid var(--border,#8885);border-radius:6px;padding:5px;background:var(--background,inherit);color:inherit;max-width:210px}#agy-suite-center input:focus-visible,#agy-suite-center select:focus-visible{outline:2px solid #bd684b;outline-offset:2px}`;
-  document.head.appendChild(style);
-  style.textContent+=`#agy-suite-backdrop{position:fixed;inset:0;z-index:10000;background:#0005;display:flex;align-items:center;justify-content:center;padding:24px}#agy-suite-center{position:relative;width:min(580px,100%);max-height:calc(100vh - 48px);overflow:auto;margin:0;background:var(--agy-bg-primary,var(--background,#fff));color:var(--agy-text-primary,var(--foreground,#222));box-sizing:border-box;box-shadow:0 16px 60px #0003}#agy-suite-close{position:absolute;right:12px;top:10px;border:0;background:transparent;color:inherit;border-radius:6px;padding:4px 8px;cursor:pointer}#agy-suite-close:hover,#agy-suite-close:focus-visible{background:#8882}#agy-suite-sidebar-button{display:flex;align-items:center;gap:8px;width:100%;height:32px;padding:4px 8px;border:0;border-radius:8px;background:transparent;color:inherit;text-align:left;cursor:pointer;font:inherit}#agy-suite-sidebar-button:hover,#agy-suite-sidebar-button:focus-visible{background:var(--sidebar-muted,#8882);outline:none}#agy-suite-sidebar-button svg{flex-shrink:0}#agy-suite-sidebar-button span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px}`;
-  style.textContent+=`#agy-suite-center{width:min(680px,100%);padding:26px;border-radius:20px;font:13px/1.5 system-ui;box-shadow:0 24px 90px #0003}#agy-suite-center h2{font-size:20px;font-weight:600;margin:0;letter-spacing:-.02em}#agy-suite-center .suite-subtitle{margin:5px 0 14px;opacity:.58;font-size:12px}#agy-suite-center .suite-quickbar{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 18px}#agy-suite-center .suite-quick-pill{display:inline-flex;align-items:center;gap:6px;padding:6px 11px;border-radius:999px;border:1px solid #8883;background:transparent;color:inherit;font:500 11.5px system-ui;cursor:pointer;transition:all .15s}#agy-suite-center .suite-quick-pill:hover,#agy-suite-center .suite-quick-pill:focus-visible{border-color:#D97757;color:#D97757;background:rgba(217,119,87,.07);outline:none}#agy-suite-center .suite-quick-kbd{font:500 10px monospace;opacity:.6;padding:1px 5px;border-radius:4px;background:#8882}#agy-suite-center h3{font-size:11px;font-weight:600;letter-spacing:.08em;opacity:.55;margin:20px 0 10px}#agy-suite-center .suite-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}#agy-suite-center .suite-feature{padding:13px 14px;border:1px solid #8882;border-radius:13px;background:#88805;align-items:center;gap:12px;cursor:pointer;transition:border-color .15s,background .15s,box-shadow .15s}#agy-suite-center .suite-feature:hover{background:#8881;border-color:#8884}#agy-suite-center .suite-feature:has(input:checked){border-color:rgba(217,119,87,.38);background:rgba(217,119,87,.045)}#agy-suite-center .suite-feature-wide{grid-column:1 / -1;border-color:rgba(197,87,69,.26);background:rgba(197,87,69,.035)}#agy-suite-center .suite-feature-wide:hover{border-color:rgba(197,87,69,.42)}#agy-suite-center .suite-risk-inline{display:block;margin-top:4px;font-size:11px;line-height:1.45;color:#A63626;font-weight:500}body.theme-dark #agy-suite-center .suite-risk-inline,html.dark #agy-suite-center .suite-risk-inline{color:#F2ADA0}#agy-suite-center .suite-feature-actions{display:flex;align-items:center;gap:10px;flex-shrink:0}#agy-suite-center .suite-config-btn{padding:5px 10px;border-radius:8px;border:1px solid #8883;background:transparent;color:inherit;font:500 11.5px system-ui;cursor:pointer;white-space:nowrap;transition:all .15s}#agy-suite-center .suite-config-btn:hover,#agy-suite-center .suite-config-btn:focus-visible{border-color:#D97757;color:#D97757;background:rgba(217,119,87,.08);outline:none}#agy-suite-center .suite-description{display:block;margin-top:3px;font-size:11px;line-height:1.4;opacity:.58}#agy-suite-center .suite-form{padding:4px 14px;border:1px solid #8882;border-radius:13px}#agy-suite-center .suite-form .suite-row{padding:11px 0}#agy-suite-center .suite-form .suite-row+.suite-row{border-top:1px solid #8881}#agy-suite-center .suite-row{font-size:13px}#agy-suite-center input[type=checkbox]{height:22px;width:38px;transition:background .15s}#agy-suite-center input[type=checkbox]:after{width:16px;height:16px;transition:left .15s}#agy-suite-center input:checked:after{left:19px}#agy-suite-center input[data-pending=true]{opacity:.65;cursor:wait}#agy-suite-center input:disabled,#agy-suite-center select:disabled{opacity:.5;cursor:default}#agy-suite-center select,#agy-suite-center input[type=text]{font:12px system-ui;padding:7px 9px;max-width:230px;background:var(--card,transparent);border-color:#8883;border-radius:8px}#agy-suite-center select option{background:var(--background,#FAF9F5);color:var(--foreground,#141413)}body.theme-dark #agy-suite-center select option,html.dark #agy-suite-center select option{background:#232220;color:#ECE9E2}#agy-suite-center [role=status]{margin:18px 0 0;padding-top:13px;border-top:1px solid #8882;font-size:11px;opacity:.65;min-height:18px}#agy-suite-center [role=status][data-error=true]{color:#c55745;opacity:1}#agy-suite-close{right:20px;top:20px;font-size:20px;line-height:24px;width:32px;height:32px;padding:2px}@media(max-width:560px){#agy-suite-center{padding:20px}#agy-suite-center .suite-grid{grid-template-columns:1fr}#agy-suite-center select,#agy-suite-center input[type=text]{max-width:180px}}`;
-  async function request(patch){const res=await fetch(API+'/api/suite/settings',{method:patch?'POST':'GET',headers:{'Content-Type':'application/json'},body:patch?JSON.stringify(patch):undefined,signal:AbortSignal.timeout(25000)});const data=await res.json();if(!res.ok||!data.ok)throw Error(data.error||'Suite service unavailable');return data.settings;}
-  function apply(next){
-    if(settings&&JSON.stringify(settings)===JSON.stringify(next))return;
-    const previous=settings;
-    settings=next;window.__agySuiteSettings=settings;
-    for(const key of ['i18n','accounts','api','skin','outline','prompts','sidePreview','tokenSpeed']){
-      const enabled=(key==='outline'||key==='prompts'||key==='sidePreview'||key==='tokenSpeed')?next[key]!==false:Boolean(next[key]);
-      if(active[key]===enabled)continue;
-      if(key==='api'&&!enabled&&window.__AGY_MODEL_SWITCHER?.getState().isSendingCustomChat)continue;
-      if(enabled)window.__agySuiteModules[key]?.();
-      else if(key==='i18n')window.__agyCnRestore?.();
-      else if(key==='accounts')window.__agyAccountSwitcherCleanup?.();
-      else if(key==='skin') {window.__agyThemeSwitcherCleanup?.();delete window.__AGY_THEME_SWITCHER;}
-      else if(key==='outline') window.__agyConvToolsCleanup?.();
-      else if(key==='prompts') window.__agyPromptVaultCleanup?.();
-      else if(key==='sidePreview') window.__agySidePreviewCleanup?.();
-      else if(key==='tokenSpeed') window.__agyTokenSpeedCleanup?.();
-      else {window.__AGY_MODEL_SWITCHER_CLEANUP?.();delete window.__AGY_MODEL_SWITCHER;}
-      active[key]=enabled;
+
+  let disposed = false;
+  let settings = null;
+  let saving = false;
+  let queued = {};
+  let pending = {};
+  let saveTask = null;
+  let statusMessage = '';
+  let statusError = false;
+  let poll = null;
+  let scheduled = false;
+  let returnFocus = null;
+  const active = {};
+
+  const labels = {
+    // 核心与陪伴
+    skin: ['Claude 书卷皮肤', 'Claude warm theme'],
+    i18n: ['中文全量汉化', 'Chinese localization'],
+    accounts: ['多账号无缝热切', 'Account switcher'],
+    api: ['API 中转切换', 'API model switcher'],
+    geminiPet: ['🐾 Gemini 娘桌面宠物', '🐾 Gemini companion pet'],
+    reverseProxy: ['本地 API 反代网关（默认关闭）', 'Local API Reverse Proxy (Default Off)'],
+    // 全能工作台与诊断
+    outline: ['对话目录与导出', 'Conversation outline & export'],
+    showOutlinePill: ['显示对话目录悬浮球', 'Show floating outline pill'],
+    prompts: ['提示词灵感库', 'Prompt vault & variables'],
+    pinboard: ['跨会话暂存匣', 'Cross-session pinboard'],
+    secretShield: ['发送前密钥防漏护盾', 'Pre-send secret shield'],
+    sidePreview: ['侧边万能文件预览', 'Universal side-panel preview'],
+    tokenSpeed: ['对话输出测速 (tok/s)', 'Token output speed (tok/s)'],
+    tokenStats: ['总体 Token 统计中心', 'Token usage analytics'],
+    historySearch: ['全局历史检索与清理', 'History search & cleaner'],
+    contextHealth: ['上下文健康与缓存透视', 'Context & KV cache health'],
+    notifier: ['智能任务通知中心', 'Smart task notifier'],
+    networkDoctor: ['6 维网络与代理诊断', 'Network & proxy doctor'],
+    commandPalette: ['全能快捷命令面板', 'Command palette (Alt+K)'],
+    // 显示与后台
+    showQuota: ['显示账号额度', 'Show account quota'],
+    showUsage: ['中转 API Token 消耗', 'Relay API token usage'],
+    quotaReminder: ['配额低水位提醒', 'Low quota reminders'],
+    guardian: ['更新自愈守护（计划任务）', 'Update recovery (scheduled task)'],
+  };
+
+  const descriptions = {
+    skin: ['暖白羊皮纸与暖炭黑主题，离线衬线排版', 'Warm parchment light and charcoal dark themes with custom typography'],
+    i18n: ['中文菜单、插件市场、设置页与动态句式汉化', 'Chinese menus, marketplace, settings and dynamic interface copy'],
+    accounts: ['凭据双写校验热切账号，Gemini 优先配额洞察', 'Switch accounts safely with verified credentials and Gemini-first quotas'],
+    api: ['接入第三方中转服务商、批量导入与并发测速赛马', 'Connect custom relay providers, batch import models and speed-race nodes'],
+    geminiPet: ['输入框右上方 Q 版异瞳猫娘伴侣，支持流式联动与节日装扮', 'Chibi Gemini companion above composer with live streaming & seasonal themes'],
+    reverseProxy: ['独立反代组件 (antigravity-reverse-proxy)：自选已授权账号入池，提供 OpenAI/Anthropic/Gemini 本机接口', 'Standalone module (antigravity-reverse-proxy): select authorized accounts for local OpenAI/Anthropic/Gemini proxy'],
+    outline: ['按 Alt+O 调出对话轮次目录、代码 Diff、重点星标与书卷导出', 'Press Alt+O for turn outline, code diffs, bookmarks & Markdown/HTML export'],
+    showOutlinePill: ['在对话侧边常驻显示轮次悬浮按钮（悬浮球右上角 × 可一键隐藏）', 'Floating turn badge on conversation edge (click × on badge to hide anytime)'],
+    prompts: ['输入框快捷调出 {{参数}} 提示词模板、实时填空与草稿时光机 (Alt+P)', 'Parameterized {{variable}} prompt templates & unsent draft recovery (Alt+P)'],
+    pinboard: ['按 Alt+B 跨会话归集架构约束与关键结论，一键注入上下文', 'Press Alt+B to collect key snippets across sessions and inject context'],
+    secretShield: ['发送前毫秒级本地扫描疑似真实 API Key / 私钥并一键脱敏', 'Local pre-send scanner catching live API keys and PEM private keys'],
+    sidePreview: ['侧边栏直接预览 PDF、Word/Excel/PPT、UTF-16、压缩包与 SQLite', 'Preview PDF, Word/Excel/PPT, UTF-16, ZIP & SQLite right in side panel'],
+    tokenSpeed: ['在模型选择旁实时显示当前对话的 tok/s 输出速度', 'Show current conversation tok/s output speed beside the model selector'],
+    tokenStats: ['按 Alt+T 查看官方估算/中转实测/反代转发的全量 Token 趋势与排行', 'Press Alt+T for unified Token usage charts, model rankings & CSV export'],
+    historySearch: ['按 Alt+F 全文/正则检索全部历史对话，安全清理 Brain 缓存进回收站', 'Press Alt+F for full-text/regex history search & safe Recycle Bin cleanup'],
+    contextHealth: ['按 Alt+H 透视实时上下文水位、KV Cache 骤降告警与 Rules/MCP 瘦身', 'Press Alt+H for live context headroom, KV cache drop alerts & bloat audit'],
+    notifier: ['任务完成、等待审批、报错与配额恢复时触发温和音效、Toast 或 Webhook', 'Distinct alerts for completion, approvals, errors & quota resets'],
+    networkDoctor: ['一键 6 维检测系统代理、直连/代理 TLS 延迟、本机守护与 LS 内存', 'One-click 6-point check for proxy, TLS latency, daemon & LS memory'],
+    commandPalette: ['按 Alt+K 模糊检索换肤、切号、测速、历史检索与全部已安装功能', 'Press Alt+K to fuzzy-search all suite actions, themes, accounts & models'],
+    showQuota: ['在输入框旁展示紧凑账号配额胶囊与重置倒计时', 'Compact quota capsule with reset countdown beside composer'],
+    showUsage: ['仅统计中转 API 实测返回值，官方模型不计入', 'Relay API only; excludes official models'],
+    quotaReminder: ['当前模型池剩余配额低于低水位时提示手动切号', 'Remind when active model pool drops to low remaining quota'],
+    guardian: ['注册 Windows 计划任务，官方更新后自动恢复无损引导（默认关闭）', 'Register Windows Scheduled Task to restore hooks after app updates (default off)'],
+  };
+
+  const CORE_MODULE_KEYS = ['skin', 'i18n', 'accounts', 'api', 'geminiPet', 'reverseProxy'];
+  const WORKBENCH_KEYS = [
+    'outline',
+    'prompts',
+    'pinboard',
+    'secretShield',
+    'sidePreview',
+    'tokenSpeed',
+    'tokenStats',
+    'historySearch',
+    'contextHealth',
+    'notifier',
+    'networkDoctor',
+    'commandPalette',
+  ];
+  const BACKGROUND_KEYS = ['showOutlinePill', 'showQuota', 'showUsage', 'quotaReminder', 'guardian'];
+
+  const DEFAULT_ON_KEYS = new Set([
+    'outline',
+    'prompts',
+    'pinboard',
+    'secretShield',
+    'sidePreview',
+    'tokenSpeed',
+    'tokenStats',
+    'geminiPet',
+    'historySearch',
+    'contextHealth',
+    'notifier',
+    'networkDoctor',
+    'commandPalette',
+  ]);
+
+  const text = (cn, en) => (settings?.i18n === false ? en : cn);
+
+  function isModuleInstalled(key, s = settings) {
+    if (!Array.isArray(s?.installedModules)) return true;
+    if (['themeMode', 'replyFont', 'replySize', 'readingWidth'].includes(key)) return s.installedModules.includes('skin');
+    if (key === 'showOutlinePill') return s.installedModules.includes('outline');
+    if (key === 'showQuota' || key === 'quotaReminder') return s.installedModules.includes('accounts');
+    if (key === 'showUsage') return s.installedModules.includes('api');
+    return s.installedModules.includes(key);
+  }
+
+  function isSwitchChecked(key, val) {
+    if (DEFAULT_ON_KEYS.has(key)) return val !== false;
+    return Boolean(val);
+  }
+
+  const style = document.createElement('style');
+  style.id = 'agy-suite-style';
+  style.setAttribute('data-ag-localization-skip', 'true');
+  document.querySelectorAll('.agy-suite-greeting,.agy-claude-hero-greeting,.agy-claude-starter-pills').forEach((el) => el.remove());
+  style.textContent = `
+    #agy-suite-backdrop{position:fixed;inset:0;z-index:10010;background:#0005;backdrop-filter:blur(3px);display:flex;align-items:center;justify-content:center;padding:20px}
+    #agy-suite-center{position:relative;width:min(740px,100%);max-height:calc(100vh - 40px);overflow:auto;margin:0;padding:24px 26px;border:1px solid var(--border,#8885);border-radius:20px;background:var(--agy-bg-primary,var(--background,#FAF9F5));color:var(--agy-text-primary,var(--foreground,#141413));box-sizing:border-box;font:13px/1.5 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;box-shadow:0 24px 90px #0003;scrollbar-width:thin;scrollbar-color:rgba(128,128,128,.28) transparent}
+    #agy-suite-center::-webkit-scrollbar{width:6px;height:6px}
+    #agy-suite-center::-webkit-scrollbar-track{background:transparent}
+    #agy-suite-center::-webkit-scrollbar-thumb{background:rgba(20,20,19,.18);border-radius:999px}
+    #agy-suite-center::-webkit-scrollbar-thumb:hover{background:rgba(20,20,19,.32)}
+    :is(body.theme-dark,html.dark,html.theme-dark,body.dark) #agy-suite-center{background:#22211F;color:#ECE9E2;border-color:rgba(236,233,226,.13);box-shadow:0 28px 96px rgba(0,0,0,.62);color-scheme:dark;scrollbar-color:rgba(236,233,226,.24) transparent}
+    :is(body.theme-dark,html.dark,html.theme-dark,body.dark) #agy-suite-center::-webkit-scrollbar-thumb{background:rgba(236,233,226,.22)}
+    :is(body.theme-dark,html.dark,html.theme-dark,body.dark) #agy-suite-center::-webkit-scrollbar-thumb:hover{background:rgba(236,233,226,.36)}
+    #agy-suite-center h2{font-size:20px;font-weight:600;margin:0;letter-spacing:-.02em}
+    #agy-suite-center .suite-subtitle{margin:5px 0 14px;opacity:.58;font-size:12px}
+    #agy-suite-center .suite-quickbar{display:flex;flex-wrap:wrap;gap:7px;margin:0 0 16px}
+    #agy-suite-center .suite-quick-pill{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:999px;border:1px solid #8883;background:transparent;color:inherit;font:500 11.5px system-ui,sans-serif;cursor:pointer;transition:all .15s}
+    #agy-suite-center .suite-quick-pill:hover:not(:disabled),#agy-suite-center .suite-quick-pill:focus-visible:not(:disabled){border-color:#D97757;color:#D97757;background:rgba(217,119,87,.08);outline:none}
+    #agy-suite-center .suite-quick-pill:disabled{opacity:.42;cursor:not-allowed}
+    #agy-suite-center .suite-quick-kbd{font:500 10px ui-monospace,monospace;opacity:.62;padding:1px 5px;border-radius:4px;background:#8882}
+    #agy-suite-center h3{font-size:11px;font-weight:600;letter-spacing:.08em;opacity:.55;margin:18px 0 9px;text-transform:uppercase}
+    #agy-suite-center .suite-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+    #agy-suite-center .suite-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0;font-size:13px}
+    #agy-suite-center .suite-row > span{min-width:0;flex:1}
+    #agy-suite-center .suite-feature{padding:12px 14px;border:1px solid #8882;border-radius:13px;background:rgba(136,136,136,.05);align-items:center;gap:12px;cursor:pointer;transition:border-color .15s,background .15s,box-shadow .15s}
+    #agy-suite-center .suite-feature:hover{background:rgba(136,136,136,.09);border-color:#8884}
+    #agy-suite-center .suite-feature:has(input:checked){border-color:rgba(217,119,87,.38);background:rgba(217,119,87,.045)}
+    #agy-suite-center .suite-feature[data-uninstalled="true"],#agy-suite-center .suite-row[data-uninstalled="true"]{opacity:.52;cursor:default}
+    #agy-suite-center .suite-feature-pet{grid-column:1 / -1;border-color:rgba(217,119,87,.3);background:rgba(217,119,87,.04)}
+    #agy-suite-center .suite-feature-pet:hover{border-color:rgba(217,119,87,.46)}
+    #agy-suite-center .suite-feature-wide{grid-column:1 / -1;border-color:rgba(197,87,69,.28);background:rgba(197,87,69,.035)}
+    #agy-suite-center .suite-feature-wide:hover{border-color:rgba(197,87,69,.44)}
+    #agy-suite-center .suite-risk-inline{display:block;margin-top:4px;font-size:11px;line-height:1.45;color:#A63626;font-weight:500}
+    :is(body.theme-dark,html.dark,html.theme-dark,body.dark) #agy-suite-center .suite-risk-inline{color:#F2ADA0}
+    #agy-suite-center .suite-uninstalled-tag{display:inline-block;margin-left:6px;padding:1px 6px;border-radius:999px;font-size:10px;font-weight:500;background:#8882;opacity:.85;vertical-align:middle}
+    #agy-suite-center .suite-feature-actions{display:flex;align-items:center;gap:8px;flex-shrink:0}
+    #agy-suite-center .suite-config-btn{padding:4px 9px;border-radius:8px;border:1px solid #8883;background:transparent;color:inherit;font:500 11px system-ui,sans-serif;cursor:pointer;white-space:nowrap;transition:all .15s}
+    #agy-suite-center .suite-config-btn:hover:not(:disabled),#agy-suite-center .suite-config-btn:focus-visible:not(:disabled){border-color:#D97757;color:#D97757;background:rgba(217,119,87,.08);outline:none}
+    #agy-suite-center .suite-config-btn:disabled{opacity:.42;cursor:not-allowed}
+    #agy-suite-center .suite-description{display:block;margin-top:3px;font-size:11px;line-height:1.4;opacity:.58}
+    #agy-suite-center .suite-form{padding:4px 14px;border:1px solid #8882;border-radius:13px}
+    #agy-suite-center .suite-form .suite-row{padding:10px 0}
+    #agy-suite-center .suite-form .suite-row+.suite-row{border-top:1px solid #8881}
+    #agy-suite-center input[type=checkbox]{appearance:none;width:38px;height:22px;border-radius:12px;background:#8887;cursor:pointer;position:relative;flex-shrink:0;transition:background .15s}
+    #agy-suite-center input[type=checkbox]:after{content:'';position:absolute;width:16px;height:16px;left:3px;top:3px;background:#fff;border-radius:50%;transition:left .15s}
+    #agy-suite-center input[type=checkbox]:checked{background:#bd684b}
+    #agy-suite-center input[type=checkbox]:checked:after{left:19px}
+    #agy-suite-center input[data-pending=true]{opacity:.65;cursor:wait}
+    #agy-suite-center input:disabled,#agy-suite-center select:disabled{opacity:.48;cursor:default}
+    #agy-suite-center input:focus-visible,#agy-suite-center select:focus-visible{outline:2px solid #bd684b;outline-offset:2px}
+    #agy-suite-center select,#agy-suite-center input[type=text]{border:1px solid #8883;border-radius:8px;padding:7px 9px;background:var(--card,transparent);color:inherit;font:12px system-ui,sans-serif;max-width:230px}
+    #agy-suite-center select option{background:var(--background,#FAF9F5);color:var(--foreground,#141413)}
+    :is(body.theme-dark,html.dark,html.theme-dark,body.dark) #agy-suite-center select option{background:#232220;color:#ECE9E2}
+    #agy-suite-center [role=status]{margin:16px 0 0;padding-top:12px;border-top:1px solid #8882;font-size:11px;opacity:.65;min-height:18px}
+    #agy-suite-center [role=status][data-error=true]{color:#c55745;opacity:1}
+    #agy-suite-close{position:absolute;right:18px;top:18px;border:0;background:transparent;color:inherit;border-radius:6px;font-size:20px;line-height:24px;width:32px;height:32px;padding:2px;cursor:pointer}
+    #agy-suite-close:hover,#agy-suite-close:focus-visible{background:#8882;outline:none}
+    #agy-suite-sidebar-button{display:flex;align-items:center;gap:8px;width:100%;height:32px;padding:4px 8px;border:0;border-radius:8px;background:transparent;color:inherit;text-align:left;cursor:pointer;font:inherit}
+    #agy-suite-sidebar-button:hover,#agy-suite-sidebar-button:focus-visible{background:var(--sidebar-muted,#8882);outline:none}
+    #agy-suite-sidebar-button svg{flex-shrink:0}
+    #agy-suite-sidebar-button span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px}
+    @media(max-width:600px){#agy-suite-center{padding:18px}#agy-suite-center .suite-grid{grid-template-columns:1fr}#agy-suite-center select,#agy-suite-center input[type=text]{max-width:180px}}
+  `;
+  (document.head || document.documentElement).appendChild(style);
+
+  async function request(patch) {
+    const res = await fetch(API + '/api/suite/settings', {
+      method: patch ? 'POST' : 'GET',
+      headers: { 'Content-Type': 'application/json' },
+      body: patch ? JSON.stringify(patch) : undefined,
+      signal: AbortSignal.timeout(25000),
+    });
+    const data = await res.json();
+    if (!res.ok || !data.ok) throw Error(data.error || 'Suite service unavailable');
+    return data.settings;
+  }
+
+  function cleanupModule(key) {
+    if (key === 'i18n') window.__agyCnRestore?.();
+    else if (key === 'accounts') window.__agyAccountSwitcherCleanup?.();
+    else if (key === 'api') {
+      window.__AGY_MODEL_SWITCHER_CLEANUP?.();
+      delete window.__AGY_MODEL_SWITCHER;
+    } else if (key === 'skin') {
+      window.__agyThemeSwitcherCleanup?.();
+      delete window.__AGY_THEME_SWITCHER;
+    } else if (key === 'geminiPet') window.__agyGeminiPetCleanup?.();
+    else if (key === 'reverseProxy') window.__agyReverseProxyCleanup?.();
+    else if (key === 'outline') window.__agyConvToolsCleanup?.();
+    else if (key === 'prompts') window.__agyPromptVaultCleanup?.();
+    else if (key === 'pinboard') window.__agyPinboardCleanup?.();
+    else if (key === 'sidePreview') window.__agySidePreviewCleanup?.();
+    else if (key === 'tokenSpeed') window.__agyTokenSpeedCleanup?.();
+    else if (key === 'tokenStats') window.__agyTokenStatsCleanup?.();
+    else if (key === 'historySearch') window.__agyHistorySearchCleanup?.();
+    else if (key === 'contextHealth') window.__agyContextHealthCleanup?.();
+    else if (key === 'notifier') window.__agyNotifierCleanup?.();
+    else if (key === 'networkDoctor') window.__agyNetworkDoctorCleanup?.();
+    else if (key === 'commandPalette') window.__agyCommandPaletteCleanup?.();
+  }
+
+  const MANAGED_MODULES = [
+    'i18n',
+    'accounts',
+    'api',
+    'skin',
+    'geminiPet',
+    'outline',
+    'prompts',
+    'pinboard',
+    'sidePreview',
+    'tokenSpeed',
+    'tokenStats',
+    'historySearch',
+    'contextHealth',
+    'notifier',
+    'networkDoctor',
+    'commandPalette',
+  ];
+
+  function shouldModuleRun(key, next) {
+    if (key === 'prompts') {
+      // prompt-vault.js 同时承载「提示词灵感库」与「发送前密钥防漏护盾」；任一已安装且开启时保持宿主运行，由其内部按各自开关独立门控
+      const promptsActive = isModuleInstalled('prompts', next) && isSwitchChecked('prompts', next.prompts);
+      const shieldActive = isModuleInstalled('secretShield', next) && isSwitchChecked('secretShield', next.secretShield);
+      return promptsActive || shieldActive;
     }
-    let skin=document.getElementById('agy-claude-skin');
-    if(next.skin){if(!skin){skin=document.createElement('style');skin.id='agy-claude-skin';document.head.appendChild(skin);}if(skin.textContent!==window.__agySuiteTheme)skin.textContent=window.__agySuiteTheme;}
-    else {skin?.remove();window.__agyClaudeObserver?.disconnect();delete window.__agyClaudeObserver;document.querySelectorAll('.agy-claude-hero-greeting,.agy-claude-starter-pills').forEach(el=>el.remove());}
-    if(next.skin&&next.themeMode&&(!previous?.skin||previous.themeMode!==next.themeMode))window.__AGY_THEME_SWITCHER?.setMode(next.themeMode,{fromSuite:true});
-    let typography=document.getElementById('agy-suite-typography');
-    if(!typography){typography=document.createElement('style');typography.id='agy-suite-typography';document.head.appendChild(typography);}
-    if(document.head.lastElementChild!==typography)document.head.appendChild(typography);
+    if (!isModuleInstalled(key, next)) return false;
+    return isSwitchChecked(key, next[key]);
+  }
+
+  function apply(next) {
+    if (settings && JSON.stringify(settings) === JSON.stringify(next)) return;
+    const previous = settings;
+    settings = next;
+    window.__agySuiteSettings = settings;
+
+    for (const key of MANAGED_MODULES) {
+      const enabled = shouldModuleRun(key, next);
+      if (active[key] === enabled) continue;
+      if (key === 'api' && !enabled && window.__AGY_MODEL_SWITCHER?.getState?.().isSendingCustomChat) continue;
+      if (enabled) {
+        if (key === 'commandPalette' && window.__agyCommandPalette) {
+          active[key] = true;
+          continue;
+        }
+        window.__agySuiteModules?.[key]?.();
+      } else {
+        cleanupModule(key);
+      }
+      active[key] = enabled;
+    }
+
+    // 反代面板：已安装则允许控制中心「⚙️ 配置账号池」随时打开（其内部按 reverseProxy 布尔值决定侧栏入口显隐）；未安装则卸载
+    const rpInstalled = isModuleInstalled('reverseProxy', next);
+    if (!rpInstalled && active.reverseProxy !== false) {
+      cleanupModule('reverseProxy');
+      active.reverseProxy = false;
+    } else if (rpInstalled && next.reverseProxy && !window.__agyReverseProxy && window.__agySuiteModules?.reverseProxy) {
+      window.__agySuiteModules.reverseProxy();
+      active.reverseProxy = true;
+    }
+
+    let skin = document.getElementById('agy-claude-skin');
+    if (next.skin && isModuleInstalled('skin', next)) {
+      if (!skin) {
+        skin = document.createElement('style');
+        skin.id = 'agy-claude-skin';
+        skin.setAttribute('data-ag-localization-skip', 'true');
+        (document.head || document.documentElement).appendChild(skin);
+      }
+      if (window.__agySuiteTheme && skin.textContent !== window.__agySuiteTheme) {
+        skin.textContent = window.__agySuiteTheme;
+      }
+    } else {
+      skin?.remove();
+      window.__agyClaudeObserver?.disconnect();
+      delete window.__agyClaudeObserver;
+      document.querySelectorAll('.agy-claude-hero-greeting,.agy-claude-starter-pills').forEach((el) => el.remove());
+    }
+
+    if (next.skin && isModuleInstalled('skin', next) && next.themeMode && (!previous?.skin || previous.themeMode !== next.themeMode)) {
+      window.__AGY_THEME_SWITCHER?.setMode(next.themeMode, { fromSuite: true });
+    }
+
+    let typography = document.getElementById('agy-suite-typography');
+    if (!typography) {
+      typography = document.createElement('style');
+      typography.id = 'agy-suite-typography';
+      typography.setAttribute('data-ag-localization-skip', 'true');
+      (document.head || document.documentElement).appendChild(typography);
+    }
+    if ((document.head || document.documentElement).lastElementChild !== typography) {
+      (document.head || document.documentElement).appendChild(typography);
+    }
     document.getElementById('agy-suite-fonts')?.remove();
-    const font=next.replyFont==='default'?(next.skin?'var(--claude-font-serif)':'inherit'):next.replyFont==='sans'?'system-ui, sans-serif':`'ClaudeSerif', 'Noto Serif SC', 'SimSun', serif`;
-    const size={small:14,standard:15.5,large:18}[next.replySize]||15.5;
-    const width={standard:'51rem',wide:'68rem',full:'min(92vw, 96rem)'}[next.readingWidth||'standard']||'51rem';
-    const typographyCss=next.skin?`:root,html,body{--max-conversation-width:${width}!important}[data-testid="planner-response-text"],.md-divider-spacing{font-family:${font}!important;font-size:${size}px!important}`:'';
-    if(typography.textContent!==typographyCss)typography.textContent=typographyCss;
-    renderCenter(false);mountSidebar();window.dispatchEvent(new CustomEvent('agy-suite-settings-updated'));
+
+    const font =
+      next.replyFont === 'default'
+        ? next.skin
+          ? 'var(--claude-font-serif)'
+          : 'inherit'
+        : next.replyFont === 'sans'
+          ? 'system-ui, sans-serif'
+          : `'ClaudeSerif', 'Noto Serif SC', 'SimSun', serif`;
+    const size = { small: 14, standard: 15.5, large: 18 }[next.replySize] || 15.5;
+    const width = { standard: '51rem', wide: '68rem', full: 'min(92vw, 96rem)' }[next.readingWidth || 'standard'] || '51rem';
+    const typographyCss =
+      next.skin && isModuleInstalled('skin', next)
+        ? `:root,html,body{--max-conversation-width:${width}!important}[data-testid="planner-response-text"],.md-divider-spacing{font-family:${font}!important;font-size:${size}px!important}`
+        : '';
+    if (typography.textContent !== typographyCss) typography.textContent = typographyCss;
+
+    renderCenter(false);
+    mountSidebar();
+    window.dispatchEvent(new CustomEvent('agy-suite-settings-updated'));
   }
-  function save(patch){
-    if(patch.api===false&&window.__AGY_MODEL_SWITCHER?.getState().isSendingCustomChat){statusError=true;statusMessage=text('请先等待或停止正在运行的 API 请求','Finish or stop the active API request first');renderCenter(false);return Promise.resolve();}
-    Object.assign(queued,patch);Object.assign(pending,patch);statusError=false;statusMessage=text('正在保存…','Saving…');renderCenter(false);
-    if(saveTask)return saveTask;
-    saving=true;
-    saveTask=(async()=>{
-      try{while(Object.keys(queued).length){const update=queued;queued={};const next=await request(update);if(disposed)return;for(const key of Object.keys(update))if(!(key in queued))delete pending[key];apply(next);renderCenter(false);}statusMessage=text('已保存','Saved');}
-      catch(error){queued={};pending={};statusError=true;statusMessage=error.message;}
-      finally{saving=false;saveTask=null;if(!disposed)renderCenter(false);}
-    })();return saveTask;
-  }
-  function mountSidebar(){
-    const api=document.querySelector('[data-agy-custom-api-nav="1"]'),custom=document.querySelector('a[href="/customizations"]');
-    const anchor=api||custom;if(!anchor?.parentElement)return;
-    let button=document.getElementById('agy-suite-sidebar-button');
-    if(!button){button=document.createElement('button');button.id='agy-suite-sidebar-button';button.type='button';button.setAttribute('data-ag-localization-skip','true');button.setAttribute('aria-haspopup','dialog');button.innerHTML='<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="3" fill="var(--agy-bg-primary,var(--background,#fff))"/><circle cx="15" cy="17" r="3" fill="var(--agy-bg-primary,var(--background,#fff))"/></svg><span></span>';button.onclick=openCenter;}
-    const name=text('增强套件控制中心','Enhancement Suite');if(button.lastElementChild.textContent!==name)button.lastElementChild.textContent=name;
-    if(api){if(button.nextElementSibling!==api)api.before(button);}
-    else if(custom.nextElementSibling!==button)custom.after(button);
-  }
-  function closeCenter(){document.getElementById('agy-suite-backdrop')?.remove();returnFocus?.focus();returnFocus=null;}
-  function openCenter(){
-    if(document.getElementById('agy-suite-backdrop'))return;
-    returnFocus=document.activeElement;const backdrop=document.createElement('div');backdrop.id='agy-suite-backdrop';backdrop.setAttribute('data-ag-localization-skip','true');backdrop.addEventListener('click',event=>{if(event.target===backdrop)closeCenter();});document.body.appendChild(backdrop);renderCenter();document.getElementById('agy-suite-close')?.focus();
-  }
-  function onKey(event){
-    const center=document.getElementById('agy-suite-center');if(!center)return;
-    if(event.key==='Escape'){event.preventDefault();closeCenter();}
-    else if(event.key==='Tab'){const focus=[...center.querySelectorAll('button,input,select')].filter(el=>!el.disabled);const first=focus[0],last=focus.at(-1);if(event.shiftKey&&document.activeElement===first){event.preventDefault();last?.focus();}else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first?.focus();}}
-  }
-  function renderCenter(rebuild=true){
-    if(!settings)return;
-    const anchor=document.getElementById('agy-suite-backdrop');
-    let center=document.getElementById('agy-suite-center');if(!anchor)return;
-    if(!center){center=document.createElement('section');center.id='agy-suite-center';center.setAttribute('data-ag-localization-skip','true');center.setAttribute('role','dialog');center.setAttribute('aria-modal','true');center.setAttribute('aria-labelledby','agy-suite-heading');anchor.prepend(center);rebuild=true;}
-    else if(center.parentElement!==anchor)anchor.prepend(center);
-    if(!rebuild&&center.dataset.locale===String(settings.i18n)){
-      for(const input of center.querySelectorAll('[data-setting]')){const key=input.dataset.setting,value=key in pending?pending[key]:settings[key];if(input.type==='checkbox')input.checked=(key==='outline'||key==='prompts'||key==='sidePreview'||key==='tokenSpeed')?value!==false:Boolean(value);else if(document.activeElement!==input)input.value=value??'';input.disabled=key in pending||(['themeMode','replyFont','replySize','readingWidth'].includes(key)&&!settings.skin);const waiting=String(key in pending);if(input.dataset.pending!==waiting)input.dataset.pending=waiting;}
-      const status=center.querySelector('[role=status]'),message=statusMessage||text('设置自动保存到本机','Settings save automatically on this device');if(status.textContent!==message)status.textContent=message;status.dataset.error=String(statusError);return;
+
+  function save(patch) {
+    if (patch.api === false && window.__AGY_MODEL_SWITCHER?.getState?.().isSendingCustomChat) {
+      statusError = true;
+      statusMessage = text('请先等待或停止正在运行的 API 请求', 'Finish or stop the active API request first');
+      renderCenter(false);
+      return Promise.resolve();
     }
-    const focused=center.contains(document.activeElement)?document.activeElement.dataset.setting:null;
-    if(focused&&(document.activeElement.type==='text'||document.activeElement.tagName==='SELECT'))return;
-    center.dataset.locale=String(settings.i18n);
-    center.replaceChildren();const heading=document.createElement('h2');heading.id='agy-suite-heading';heading.textContent=text('增强套件控制中心','Enhancement Suite');center.appendChild(heading);
-    const subtitle=document.createElement('p');subtitle.className='suite-subtitle';subtitle.textContent=text('按需启用，让工作空间更顺手','Make this workspace yours, one feature at a time');center.appendChild(subtitle);
-    const quickbar=document.createElement('div');quickbar.className='suite-quickbar';
-    for(const [id,zh,en,kbd,fn] of [['agy-suite-open-palette','⌘ 全能命令面板','⌘ Command Palette','Alt+K',()=>{closeCenter();window.__agyCommandPalette?.open();}],['agy-suite-open-prompts','✦ 提示词灵感库','✦ Prompt Vault','Alt+P',()=>{closeCenter();window.__agyPromptVault?.open();}],['agy-suite-open-pinboard','📌 跨会话暂存匣','📌 Context Pinboard','Alt+B',()=>{closeCenter();window.__agyPinboard?.open();}],['agy-suite-open-outline','📑 对话目录与导出','📑 Conversation Outline','Alt+O',()=>{closeCenter();window.__agyConvTools?.open();}],['agy-suite-open-zen','🧘 沉浸阅读','🧘 Zen Focus','Alt+Z',()=>{closeCenter();window.__agyConvTools?.toggleZenMode?.();}]] ){
-      const pill=document.createElement('button');pill.type='button';pill.id=id;pill.className='suite-quick-pill';pill.onclick=fn;
-      const lbl=document.createElement('span');lbl.textContent=text(zh,en);const keyEl=document.createElement('span');keyEl.className='suite-quick-kbd';keyEl.textContent=kbd;
-      pill.append(lbl,keyEl);quickbar.appendChild(pill);
+    Object.assign(queued, patch);
+    Object.assign(pending, patch);
+    statusError = false;
+    statusMessage = text('正在保存…', 'Saving…');
+    renderCenter(false);
+    if (saveTask) return saveTask;
+    saving = true;
+    saveTask = (async () => {
+      try {
+        while (Object.keys(queued).length) {
+          const update = queued;
+          queued = {};
+          const next = await request(update);
+          if (disposed) return;
+          for (const key of Object.keys(update)) {
+            if (!(key in queued)) delete pending[key];
+          }
+          apply(next);
+          renderCenter(false);
+        }
+        statusMessage = text('已保存', 'Saved');
+      } catch (error) {
+        queued = {};
+        pending = {};
+        statusError = true;
+        statusMessage = error.message;
+      } finally {
+        saving = false;
+        saveTask = null;
+        if (!disposed) renderCenter(false);
+      }
+    })();
+    return saveTask;
+  }
+
+  function mountSidebar() {
+    const api = document.querySelector('[data-agy-custom-api-nav="1"]');
+    const custom = document.querySelector('a[href="/customizations"]');
+    const anchor = api || custom;
+    if (!anchor?.parentElement) return;
+    let button = document.getElementById('agy-suite-sidebar-button');
+    if (!button) {
+      button = document.createElement('button');
+      button.id = 'agy-suite-sidebar-button';
+      button.type = 'button';
+      button.setAttribute('data-ag-localization-skip', 'true');
+      button.setAttribute('aria-haspopup', 'dialog');
+      button.innerHTML =
+        '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="3" fill="var(--agy-bg-primary,var(--background,#fff))"/><circle cx="15" cy="17" r="3" fill="var(--agy-bg-primary,var(--background,#fff))"/></svg><span></span>';
+      button.onclick = openCenter;
     }
-    center.appendChild(quickbar);
-    const close=document.createElement('button');close.id='agy-suite-close';close.type='button';close.textContent='×';close.setAttribute('aria-label',text('关闭','Close'));close.onclick=closeCenter;center.appendChild(close);
-    const section=(title,classes)=>{const h=document.createElement('h3');h.textContent=title;const content=document.createElement('div');content.className=classes;center.append(h,content);return content;};
-    const modules=section(text('独立功能模块','INDEPENDENT MODULES'),'suite-grid'),appearance=section(text('外观设置','APPEARANCE'),'suite-form'),options=section(text('显示与后台','DISPLAY & BACKGROUND'),'suite-form');
-    const descriptions={skin:['暖白与深色主题，自定义字体','Warm light and dark themes, custom typography'],i18n:['中文菜单与界面文案','Chinese menus and interface'],accounts:['切换账号，查看剩余额度','Switch accounts and view quota'],api:['接入自己的服务商与模型','Connect your providers and models'],reverseProxy:['独立反代组件 (antigravity-reverse-proxy)：自选已授权账号入池，提供 OpenAI/Anthropic/Gemini 本机接口','Standalone module (antigravity-reverse-proxy): select authorized accounts for local OpenAI/Anthropic/Gemini proxy'],outline:['按 Alt+O 调出对话轮次目录、重点星标与 Markdown/HTML 导出','Press Alt+O for turn outline, bookmarks & Markdown/HTML export'],showOutlinePill:['在对话侧边常驻显示轮次悬浮按钮（悬浮球右上角 × 可随时一键隐藏）','Floating turn badge on conversation edge (click × on badge to hide anytime)'],prompts:['输入框快捷调出 {{参数}} 提示词模板与实时填空（Alt+P）','Parameterized {{variable}} prompt templates & live fill-in (Alt+P)'],sidePreview:['侧边栏直接预览 PDF、Word/Excel/PPT、UTF-16、压缩包与 SQLite','Preview PDF, Word/Excel/PPT, UTF-16, ZIP & SQLite right in side panel'],tokenSpeed:['在模型选择旁实时显示当前对话的 tok/s 输出速度','Show current conversation tok/s output speed beside the model selector'],guardian:['官方更新后自动恢复套件','Recover the suite after app updates'],showUsage:['仅统计中转 API，官方模型不计入','Relay API only; excludes official models']};
-    for(const key of Object.keys(labels)){
-      const row=document.createElement('label');row.className='suite-row';const label=document.createElement('span');label.textContent=labels[key][settings.i18n?0:1];
-      if(descriptions[key]){const desc=document.createElement('small');desc.className='suite-description';desc.textContent=descriptions[key][settings.i18n?0:1];label.appendChild(desc);}
-      if(key==='reverseProxy'){
-        const riskLine=document.createElement('small');riskLine.className='suite-risk-inline';riskLine.id='agy-suite-proxy-risk';
-        riskLine.textContent=text('⚠️ 风险提示：反代存在风险，可能导致账号 Antigravity 功能被封禁或封号。','⚠️ Risk Warning: Reverse-proxying may cause Antigravity feature suspension or account ban.');
+    const name = text('增强套件控制中心', 'Enhancement Suite');
+    if (button.lastElementChild.textContent !== name) button.lastElementChild.textContent = name;
+    if (api) {
+      if (button.nextElementSibling !== api) api.before(button);
+    } else if (custom.nextElementSibling !== button) {
+      custom.after(button);
+    }
+  }
+
+  function closeCenter() {
+    document.getElementById('agy-suite-backdrop')?.remove();
+    returnFocus?.focus?.();
+    returnFocus = null;
+  }
+
+  function openCenter() {
+    if (document.getElementById('agy-suite-backdrop')) return;
+    returnFocus = document.activeElement;
+    const backdrop = document.createElement('div');
+    backdrop.id = 'agy-suite-backdrop';
+    backdrop.setAttribute('data-ag-localization-skip', 'true');
+    backdrop.addEventListener('click', (event) => {
+      if (event.target === backdrop) closeCenter();
+    });
+    document.body.appendChild(backdrop);
+    renderCenter(true);
+    document.getElementById('agy-suite-close')?.focus();
+  }
+
+  const HIGHER_OVERLAY_SELECTOR = [
+    '#agy-command-palette-backdrop',
+    '#agy-mermaid-lightbox',
+    '.agy-ms-image-preview-overlay',
+    '#agy-account-menu',
+    '#agy-token-speed-popover',
+    '#agy-history-backdrop',
+    '#agy-network-doctor-backdrop',
+    '#agy-notifier-backdrop',
+    '#agy-pinboard-backdrop',
+    '#agy-context-health-backdrop',
+    '#agy-prompt-vault-backdrop',
+    '.agy-ms-modal-backdrop',
+    '#agy-token-stats-backdrop',
+    '#agy-reverse-proxy-backdrop',
+  ].join(', ');
+
+  function onKey(event) {
+    const center = document.getElementById('agy-suite-center');
+    if (!center) return;
+    if (event.key === 'Escape') {
+      if (event.defaultPrevented || document.querySelector(HIGHER_OVERLAY_SELECTOR)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      event.stopImmediatePropagation();
+      closeCenter();
+    } else if (event.key === 'Tab') {
+      const focus = [...center.querySelectorAll('button,input,select')].filter((el) => !el.disabled);
+      const first = focus[0];
+      const last = focus.at(-1);
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last?.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first?.focus();
+      }
+    }
+  }
+
+  function getRowActionConfig(key) {
+    if (key === 'geminiPet') {
+      return {
+        id: 'agy-suite-open-pet',
+        cn: '🎨 动作/节日',
+        en: '🎨 Actions',
+        run: () => {
+          closeCenter();
+          window.__agyGeminiPet?.openMenu?.();
+        },
+      };
+    }
+    if (key === 'reverseProxy') {
+      return {
+        id: 'agy-suite-open-proxy',
+        cn: '⚙️ 配置账号池',
+        en: '⚙️ Pool & Config',
+        run: () => {
+          closeCenter();
+          if (!window.__agyReverseProxy && window.__agySuiteModules?.reverseProxy) {
+            window.__agySuiteModules.reverseProxy();
+          }
+          window.__agyReverseProxy?.openModal?.();
+        },
+      };
+    }
+    if (key === 'tokenStats') {
+      return {
+        id: 'agy-suite-open-stats',
+        cn: '📊 面板',
+        en: '📊 Open',
+        run: () => {
+          closeCenter();
+          window.__agyTokenStats?.open?.();
+        },
+      };
+    }
+    if (key === 'historySearch') {
+      return {
+        id: 'agy-suite-open-history',
+        cn: '🔍 检索',
+        en: '🔍 Search',
+        run: () => {
+          closeCenter();
+          window.__agyHistorySearch?.open?.();
+        },
+      };
+    }
+    if (key === 'contextHealth') {
+      return {
+        id: 'agy-suite-open-context',
+        cn: '🧠 透视',
+        en: '🧠 Inspect',
+        run: () => {
+          closeCenter();
+          window.__agyContextHealth?.open?.();
+        },
+      };
+    }
+    if (key === 'notifier') {
+      return {
+        id: 'agy-suite-open-notifier',
+        cn: '⚙️ 配置',
+        en: '⚙️ Config',
+        run: () => {
+          closeCenter();
+          window.__agyNotifier?.open?.();
+        },
+      };
+    }
+    if (key === 'networkDoctor') {
+      return {
+        id: 'agy-suite-open-doctor',
+        cn: '🩺 体检',
+        en: '🩺 Check',
+        run: () => {
+          closeCenter();
+          window.__agyNetworkDoctor?.open?.();
+        },
+      };
+    }
+    return null;
+  }
+
+  function renderCenter(rebuild = true) {
+    if (!settings) return;
+    const anchor = document.getElementById('agy-suite-backdrop');
+    let center = document.getElementById('agy-suite-center');
+    if (!anchor) return;
+    if (!center) {
+      center = document.createElement('section');
+      center.id = 'agy-suite-center';
+      center.setAttribute('data-ag-localization-skip', 'true');
+      center.setAttribute('role', 'dialog');
+      center.setAttribute('aria-modal', 'true');
+      center.setAttribute('aria-labelledby', 'agy-suite-heading');
+      anchor.prepend(center);
+      rebuild = true;
+    } else if (center.parentElement !== anchor) {
+      anchor.prepend(center);
+    }
+
+    const localeKey = String(settings.i18n !== false);
+    const installedKey = Array.isArray(settings.installedModules) ? settings.installedModules.join(',') : '*';
+    const renderKey = `${localeKey}|${installedKey}`;
+    if (!rebuild && center.dataset.locale === renderKey) {
+      for (const input of center.querySelectorAll('[data-setting]')) {
+        const key = input.dataset.setting;
+        const value = key in pending ? pending[key] : settings[key];
+        const installed = isModuleInstalled(key, settings);
+        if (input.type === 'checkbox') {
+          input.checked = installed && isSwitchChecked(key, value);
+        } else if (document.activeElement !== input) {
+          input.value = value ?? '';
+        }
+        const isTypography = ['themeMode', 'replyFont', 'replySize', 'readingWidth'].includes(key);
+        input.disabled =
+          !installed ||
+          key in pending ||
+          (isTypography && (!settings.skin || !isModuleInstalled('skin', settings)));
+        const waiting = String(key in pending);
+        if (input.dataset.pending !== waiting) input.dataset.pending = waiting;
+      }
+      for (const btn of center.querySelectorAll('[data-row-action-for]')) {
+        const key = btn.dataset.rowActionFor;
+        const installed = isModuleInstalled(key, settings);
+        const value = key in pending ? pending[key] : settings[key];
+        btn.disabled = key === 'reverseProxy' ? !installed : (!installed || !isSwitchChecked(key, value));
+      }
+      for (const pill of center.querySelectorAll('[data-quick-module]')) {
+        const modKey = pill.dataset.quickModule;
+        const installed = isModuleInstalled(modKey, settings);
+        const value = modKey in pending ? pending[modKey] : settings[modKey];
+        pill.disabled = !installed || !isSwitchChecked(modKey, value);
+      }
+      const status = center.querySelector('[role=status]');
+      const message = statusMessage || text('设置自动保存到本机 · 按需开关即时生效', 'Settings save automatically on this device');
+      if (status && status.textContent !== message) status.textContent = message;
+      if (status) status.dataset.error = String(statusError);
+      return;
+    }
+
+    const focused = center.contains(document.activeElement) ? document.activeElement.dataset.setting : null;
+    if (focused && (document.activeElement.type === 'text' || document.activeElement.tagName === 'SELECT')) return;
+
+    center.dataset.locale = renderKey;
+    center.replaceChildren();
+
+    const heading = document.createElement('h2');
+    heading.id = 'agy-suite-heading';
+    heading.textContent = text('增强套件控制中心', 'Enhancement Suite');
+    center.appendChild(heading);
+
+    const subtitle = document.createElement('p');
+    subtitle.className = 'suite-subtitle';
+    subtitle.textContent = text('按需独立启停，零改写官方 app.asar，关闭即零残留', 'Modular toggles with zero app.asar modification and clean teardown');
+    center.appendChild(subtitle);
+
+    const quickbar = document.createElement('div');
+    quickbar.className = 'suite-quickbar';
+    const quickItems = [
+      ['agy-suite-open-palette', 'commandPalette', '⌘ 命令面板', '⌘ Command Palette', 'Alt+K', () => { closeCenter(); if (!window.__agyCommandPalette && window.__agySuiteModules?.commandPalette) window.__agySuiteModules.commandPalette(); window.__agyCommandPalette?.open?.(); }],
+      ['agy-suite-open-token-stats', 'tokenStats', '📊 Token 统计', '📊 Token Stats', 'Alt+T', () => { closeCenter(); window.__agyTokenStats?.open?.(); }],
+      ['agy-suite-open-history-quick', 'historySearch', '🔍 历史检索', '🔍 History Search', 'Alt+F', () => { closeCenter(); window.__agyHistorySearch?.open?.(); }],
+      ['agy-suite-open-context-quick', 'contextHealth', '🧠 上下文健康', '🧠 Context Health', 'Alt+H', () => { closeCenter(); window.__agyContextHealth?.open?.(); }],
+      ['agy-suite-open-doctor-quick', 'networkDoctor', '🩺 网络医生', '🩺 Network Doctor', '', () => { closeCenter(); window.__agyNetworkDoctor?.open?.(); }],
+      ['agy-suite-open-notifier-quick', 'notifier', '🔔 通知设置', '🔔 Notifier', '', () => { closeCenter(); window.__agyNotifier?.open?.(); }],
+      ['agy-suite-open-prompts', 'prompts', '✦ 提示词库', '✦ Prompt Vault', 'Alt+P', () => { closeCenter(); window.__agyPromptVault?.open?.(); }],
+      ['agy-suite-open-pinboard', 'pinboard', '📌 暂存匣', '📌 Pinboard', 'Alt+B', () => { closeCenter(); window.__agyPinboard?.open?.(); }],
+      ['agy-suite-open-outline', 'outline', '📑 对话目录', '📑 Outline', 'Alt+O', () => { closeCenter(); window.__agyConvTools?.open?.(); }],
+      ['agy-suite-open-zen', 'outline', '🧘 沉浸阅读', '🧘 Zen Focus', 'Alt+Z', () => { closeCenter(); window.__agyConvTools?.toggleZenMode?.(); }],
+    ];
+    for (const [id, modKey, zh, en, kbd, fn] of quickItems) {
+      if (!isModuleInstalled(modKey, settings)) continue;
+      const pill = document.createElement('button');
+      pill.type = 'button';
+      pill.id = id;
+      pill.className = 'suite-quick-pill';
+      pill.dataset.quickModule = modKey;
+      pill.disabled = !isSwitchChecked(modKey, settings[modKey]);
+      pill.onclick = fn;
+      const lbl = document.createElement('span');
+      lbl.textContent = text(zh, en);
+      pill.appendChild(lbl);
+      if (kbd) {
+        const keyEl = document.createElement('span');
+        keyEl.className = 'suite-quick-kbd';
+        keyEl.textContent = kbd;
+        pill.appendChild(keyEl);
+      }
+      quickbar.appendChild(pill);
+    }
+    if (quickbar.childElementCount > 0) center.appendChild(quickbar);
+
+    const close = document.createElement('button');
+    close.id = 'agy-suite-close';
+    close.type = 'button';
+    close.textContent = '×';
+    close.setAttribute('aria-label', text('关闭', 'Close'));
+    close.onclick = closeCenter;
+    center.appendChild(close);
+
+    const makeSection = (title, classes) => {
+      const h = document.createElement('h3');
+      h.textContent = title;
+      const content = document.createElement('div');
+      content.className = classes;
+      center.append(h, content);
+      return content;
+    };
+
+    const coreSection = makeSection(text('核心与陪伴', 'CORE & COMPANION'), 'suite-grid');
+    const workbenchSection = makeSection(text('全能工作台与诊断', 'WORKBENCH & DIAGNOSTICS'), 'suite-grid');
+    const appearanceSection = makeSection(text('外观设置', 'APPEARANCE'), 'suite-form');
+    const backgroundSection = makeSection(text('显示与后台', 'DISPLAY & BACKGROUND'), 'suite-form');
+
+    const buildSwitchRow = (key, asCard) => {
+      const installed = isModuleInstalled(key, settings);
+      const row = document.createElement('label');
+      row.className = asCard ? 'suite-row suite-feature' : 'suite-row';
+      if (key === 'geminiPet') row.classList.add('suite-feature-pet');
+      if (key === 'reverseProxy') row.classList.add('suite-feature-wide');
+      if (!installed) row.dataset.uninstalled = 'true';
+
+      const label = document.createElement('span');
+      label.textContent = labels[key][settings.i18n === false ? 1 : 0];
+      if (!installed) {
+        const tag = document.createElement('span');
+        tag.className = 'suite-uninstalled-tag';
+        tag.textContent = text('未安装', 'Not installed');
+        label.appendChild(tag);
+      }
+      if (descriptions[key]) {
+        const desc = document.createElement('small');
+        desc.className = 'suite-description';
+        desc.textContent = descriptions[key][settings.i18n === false ? 1 : 0];
+        label.appendChild(desc);
+      }
+      if (key === 'reverseProxy') {
+        const riskLine = document.createElement('small');
+        riskLine.className = 'suite-risk-inline';
+        riskLine.id = 'agy-suite-proxy-risk';
+        riskLine.textContent = text(
+          '⚠️ 风险提示：反代存在风险，可能导致账号 Antigravity 功能被封禁或封号。',
+          '⚠️ Risk Warning: Reverse-proxying may cause Antigravity feature suspension or account ban.'
+        );
         label.appendChild(riskLine);
       }
-      const input=document.createElement('input');input.type='checkbox';input.setAttribute('role','switch');input.setAttribute('aria-label',labels[key][settings.i18n?0:1]);input.dataset.setting=key;input.checked=(key==='outline'||key==='prompts'||key==='sidePreview'||key==='tokenSpeed')?settings[key]!==false:Boolean(settings[key]);input.onchange=()=>save({[key]:input.checked});
-      if(key==='reverseProxy'){
-        row.classList.add('suite-feature','suite-feature-wide');
-        const rightWrap=document.createElement('div');rightWrap.className='suite-feature-actions';
-        const cfgBtn=document.createElement('button');cfgBtn.type='button';cfgBtn.id='agy-suite-open-proxy';cfgBtn.className='suite-config-btn';
-        cfgBtn.textContent=text('⚙️ 配置账号池','⚙️ Pool & Config');
-        cfgBtn.onclick=(e)=>{e.preventDefault();e.stopPropagation();closeCenter();window.__agyReverseProxy?.openModal?.();};
-        rightWrap.append(cfgBtn,input);
-        row.append(label,rightWrap);
-        modules.appendChild(row);
-      }else{
-        row.append(label,input);
-        if(['skin','i18n','accounts','api'].includes(key)){row.classList.add('suite-feature');modules.appendChild(row);}
-        else options.appendChild(row);
+
+      const input = document.createElement('input');
+      input.type = 'checkbox';
+      input.setAttribute('role', 'switch');
+      input.setAttribute('aria-label', labels[key][settings.i18n === false ? 1 : 0]);
+      input.dataset.setting = key;
+      input.checked = installed && isSwitchChecked(key, settings[key]);
+      input.disabled = !installed;
+      input.onchange = () => save({ [key]: input.checked });
+
+      const actionCfg = getRowActionConfig(key);
+      if (actionCfg) {
+        const rightWrap = document.createElement('div');
+        rightWrap.className = 'suite-feature-actions';
+        const cfgBtn = document.createElement('button');
+        cfgBtn.type = 'button';
+        cfgBtn.id = actionCfg.id;
+        cfgBtn.className = 'suite-config-btn';
+        cfgBtn.dataset.rowActionFor = key;
+        cfgBtn.textContent = text(actionCfg.cn, actionCfg.en);
+        cfgBtn.disabled = key === 'reverseProxy' ? !installed : (!installed || !isSwitchChecked(key, settings[key]));
+        cfgBtn.onclick = (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          actionCfg.run();
+        };
+        rightWrap.append(cfgBtn, input);
+        row.append(label, rightWrap);
+      } else {
+        row.append(label, input);
       }
+      return row;
+    };
+
+    for (const key of CORE_MODULE_KEYS) coreSection.appendChild(buildSwitchRow(key, true));
+    for (const key of WORKBENCH_KEYS) workbenchSection.appendChild(buildSwitchRow(key, true));
+    for (const key of BACKGROUND_KEYS) backgroundSection.appendChild(buildSwitchRow(key, false));
+
+    const skinInstalled = isModuleInstalled('skin', settings);
+    for (const [key, cn, en, selectOptions] of [
+      [
+        'themeMode',
+        '切换皮肤（白天/黑夜/跟随系统）',
+        'Skin theme mode',
+        [
+          ['light', '☀️ 白天（羊皮纸浅色）', '☀️ Light (Warm Parchment)'],
+          ['dark', '🌙 黑夜（暖炭黑深色）', '🌙 Dark (Warm Charcoal)'],
+          ['system', '💻 跟随系统', '💻 Follow System'],
+        ],
+      ],
+      [
+        'replyFont',
+        'AI 回复字体',
+        'Reply font',
+        [
+          ['default', '跟随主题', 'Follow theme'],
+          ['serif', '书卷衬线体', 'Serif'],
+          ['sans', '现代无衬线体', 'Sans serif'],
+        ],
+      ],
+      [
+        'replySize',
+        '字号',
+        'Reply size',
+        [
+          ['small', '小', 'Small'],
+          ['standard', '标准', 'Standard'],
+          ['large', '大', 'Large'],
+        ],
+      ],
+      [
+        'readingWidth',
+        '对话阅读宽度',
+        'Reading width',
+        [
+          ['standard', '标准书卷（51rem）', 'Standard (51rem)'],
+          ['wide', '宽屏代码（68rem）', 'Wide (68rem)'],
+          ['full', '全宽画布（92%）', 'Full width (92%)'],
+        ],
+      ],
+    ]) {
+      const row = document.createElement('label');
+      row.className = 'suite-row';
+      if (!skinInstalled) row.dataset.uninstalled = 'true';
+      const labelSpan = document.createElement('span');
+      labelSpan.textContent = text(cn, en);
+      if (!skinInstalled) {
+        const tag = document.createElement('span');
+        tag.className = 'suite-uninstalled-tag';
+        tag.textContent = text('未安装', 'Not Installed');
+        labelSpan.appendChild(tag);
+      }
+      row.appendChild(labelSpan);
+      const input = document.createElement('select');
+      for (const [value, zh, english] of selectOptions) {
+        const option = document.createElement('option');
+        option.value = value;
+        option.textContent = text(zh, english);
+        input.appendChild(option);
+      }
+      input.dataset.setting = key;
+      input.value = settings[key] || (key === 'themeMode' ? 'light' : key === 'readingWidth' ? 'standard' : 'default');
+      input.disabled = !skinInstalled || !settings.skin;
+      input.onchange = () => save({ [key]: input.value });
+      row.appendChild(input);
+      appearanceSection.appendChild(row);
     }
-    for(const [key,cn,en,options] of [['themeMode','切换皮肤（白天/黑夜/跟随系统）','Skin theme mode',[['light','☀️ 白天（羊皮纸浅色）','☀️ Light (Warm Parchment)'],['dark','🌙 黑夜（暖炭黑深色）','🌙 Dark (Warm Charcoal)'],['system','💻 跟随系统','💻 Follow System']]],['replyFont','AI 回复字体','Reply font',[['default','跟随主题','Follow theme'],['serif','书卷衬线体','Serif'],['sans','现代无衬线体','Sans serif']]],['replySize','字号','Reply size',[['small','小','Small'],['standard','标准','Standard'],['large','大','Large']]],['readingWidth','对话阅读宽度','Reading width',[['standard','标准书卷（51rem）','Standard (51rem)'],['wide','宽屏代码（68rem）','Wide (68rem)'],['full','全宽画布（92%）','Full width (92%)']]]]){
-      const row=document.createElement('label');row.className='suite-row';row.appendChild(document.createTextNode(text(cn,en)));
-      const input=document.createElement(options?'select':'input');if(!options){input.type='text';input.maxLength=60;}
-      else for(const [value,zh,english] of options){const option=document.createElement('option');option.value=value;option.textContent=text(zh,english);input.appendChild(option);}
-      input.dataset.setting=key;input.value=settings[key]||(key==='themeMode'?'light':key==='readingWidth'?'standard':'');input.onchange=()=>save({[key]:input.value});if(!options)input.oninput=()=>{clearTimeout(input.debounce);input.debounce=setTimeout(()=>save({[key]:input.value}),400);};row.appendChild(input);appearance.appendChild(row);
-    }
-    const status=document.createElement('p');status.setAttribute('role','status');center.appendChild(status);renderCenter(false);
-    if(focused)center.querySelector('[data-setting="'+focused+'"]')?.focus();
+
+    const status = document.createElement('p');
+    status.setAttribute('role', 'status');
+    center.appendChild(status);
+    renderCenter(false);
+    if (focused) center.querySelector('[data-setting="' + focused + '"]')?.focus();
   }
-  function refreshUI(){if(disposed||scheduled)return;scheduled=true;requestAnimationFrame(()=>{scheduled=false;if(settings){renderCenter(false);mountSidebar();}});}
-  const observer=new MutationObserver(refreshUI);observer.observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:['style','class','hidden']});
-  async function refresh(){try{if(!disposed&&!saving)apply(await request());}catch(error){if(!settings)console.warn('[Suite]',error.message);}}
-  if(window.__agySuiteInitialSettings){const initial=window.__agySuiteInitialSettings;delete window.__agySuiteInitialSettings;apply(initial);}
-  poll=setInterval(refresh,5000);refresh();
-  document.addEventListener('keydown',onKey);
-  window.__agySuite={apply,save,getSettings:()=>settings,refresh,openCenter,closeCenter,isSaving:()=>saving};
-  window.__agySuiteCleanup=()=>{disposed=true;observer.disconnect();clearInterval(poll);document.removeEventListener('keydown',onKey);window.__agyConvToolsCleanup?.();window.__agyPromptVaultCleanup?.();window.__agyPinboardCleanup?.();window.__agySidePreviewCleanup?.();window.__agyTokenSpeedCleanup?.();window.__agyReverseProxyCleanup?.();window.__agyCommandPaletteCleanup?.();style.remove();document.getElementById('agy-suite-center')?.remove();document.getElementById('agy-suite-backdrop')?.remove();document.getElementById('agy-suite-sidebar-button')?.remove();};
+
+  function refreshUI() {
+    if (disposed || scheduled) return;
+    scheduled = true;
+    requestAnimationFrame(() => {
+      scheduled = false;
+      if (disposed || !settings) return;
+      renderCenter(false);
+      mountSidebar();
+    });
+  }
+
+  const observer = new MutationObserver(refreshUI);
+  observer.observe(document.body || document.documentElement, { childList: true, subtree: true });
+
+  async function refresh() {
+    try {
+      if (!disposed && !saving) apply(await request());
+    } catch (error) {
+      if (!settings) console.warn('[Suite]', error.message);
+    }
+  }
+
+  if (window.__agySuiteInitialSettings) {
+    const initial = window.__agySuiteInitialSettings;
+    delete window.__agySuiteInitialSettings;
+    apply(initial);
+  }
+  poll = setInterval(refresh, 5000);
+  refresh();
+  document.addEventListener('keydown', onKey);
+
+  window.__agySuite = { apply, save, getSettings: () => settings, refresh, openCenter, closeCenter, isSaving: () => saving };
+  window.__agySuiteCleanup = () => {
+    disposed = true;
+    observer.disconnect();
+    clearInterval(poll);
+    document.removeEventListener('keydown', onKey);
+    for (const key of [
+      'i18n',
+      'accounts',
+      'api',
+      'skin',
+      'geminiPet',
+      'reverseProxy',
+      'outline',
+      'prompts',
+      'pinboard',
+      'sidePreview',
+      'tokenSpeed',
+      'tokenStats',
+      'historySearch',
+      'contextHealth',
+      'notifier',
+      'networkDoctor',
+      'commandPalette',
+    ]) {
+      try {
+        cleanupModule(key);
+      } catch {}
+    }
+    document.getElementById('agy-claude-skin')?.remove();
+    document.getElementById('agy-suite-typography')?.remove();
+    style.remove();
+    document.getElementById('agy-suite-center')?.remove();
+    document.getElementById('agy-suite-backdrop')?.remove();
+    document.getElementById('agy-suite-sidebar-button')?.remove();
+    delete window.__agySuite;
+  };
 })();

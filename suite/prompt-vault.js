@@ -13,6 +13,8 @@
   let statusError = false;
   let returnFocus = null;
   let scheduled = false;
+  let scheduleTimer = null;
+  let isSearchComposing = false;
   let lastFocusedComposer = null;
   let bypassedSecretSignature = '';
   let draftSaveTimer = null;
@@ -67,10 +69,24 @@
     }
   }
 
-  function saveDraftSnapshot(rawText) {
+  function getActiveConversationId(el = null) {
+    if (window.__agySuiteCore?.getActiveConversationId) {
+      try {
+        const coreId = window.__agySuiteCore.getActiveConversationId(el);
+        if (coreId) return coreId;
+      } catch {}
+    }
+    const target = el || lastFocusedComposer || resolveComposerBox();
+    const paneId = target?.closest?.('[data-cascade-id]')?.getAttribute('data-cascade-id')
+      || document.querySelector('[data-cascade-id]')?.getAttribute('data-cascade-id');
+    if (paneId) return paneId;
+    return location.pathname.match(/\/c\/([^/?#]+)/)?.[1] || 'home';
+  }
+
+  function saveDraftSnapshot(rawText, el = null) {
     const clean = String(rawText || '').trim();
     if (clean.length < 12 || detectSecrets(clean).length > 0) return;
-    const convId = location.pathname.match(/\/c\/([^/?#]+)/)?.[1] || 'home';
+    const convId = getActiveConversationId(el);
     const title = clean.replace(/\s+/g, ' ').slice(0, 44);
     const list = getDrafts().filter(d => d.convId !== convId && d.content !== clean);
     list.unshift({
@@ -114,11 +130,12 @@
 
   const style = document.createElement('style');
   style.id = 'agy-prompt-vault-style';
+  style.setAttribute('data-ag-localization-skip', 'true');
   style.textContent = `
     #agy-account-capsule { gap: 6px; flex-wrap: wrap; }
     #agy-prompt-capsule {
       display: flex; align-items: center; justify-content: flex-end; align-self: flex-end;
-      flex: 0 0 auto; margin: 4px 12px 8px; gap: 6px; max-width: 100%;
+      flex: 0 0 auto; flex-wrap: wrap; margin: 4px 12px 8px; gap: 6px; max-width: 100%;
     }
     #agy-prompt-vault-trigger {
       display: inline-flex; align-items: center; gap: 6px; flex: 0 0 auto; width: auto !important;
@@ -131,7 +148,7 @@
     }
     #agy-prompt-vault-trigger .agy-pv-spark { color: #D97757; font-size: 12px; line-height: 1; }
     #agy-prompt-vault-backdrop {
-      position: fixed; inset: 0; z-index: 10020; background: var(--scrim, rgba(15, 14, 13, 0.42));
+      position: fixed; inset: 0; z-index: 10024; background: var(--scrim, rgba(15, 14, 13, 0.42));
       backdrop-filter: blur(3px); display: flex; align-items: center; justify-content: center; padding: 20px;
     }
     #agy-prompt-vault {
@@ -330,7 +347,9 @@
       selectedId = prompts[0]?.id || null;
     }
     const modal = document.getElementById('agy-prompt-vault');
-    if (modal && !editingItem && !modal.querySelector('input:focus, textarea:focus') && JSON.stringify(prompts) !== prevSig) {
+    const focusedInput = modal?.querySelector('input:focus, textarea:focus');
+    const editingVarOrForm = Boolean(focusedInput && !focusedInput.classList.contains('agy-pv-search'));
+    if (modal && !editingItem && !editingVarOrForm && !isSearchComposing && JSON.stringify(prompts) !== prevSig) {
       renderModal();
     }
     return prompts;
@@ -457,112 +476,63 @@
     }
   }
 
-  function renderModal() {
-    const backdrop = document.getElementById('agy-prompt-vault-backdrop');
-    if (!backdrop) return;
+  function ensureModalShell(backdrop) {
     let modal = document.getElementById('agy-prompt-vault');
-    if (!modal) {
-      modal = document.createElement('section');
-      modal.id = 'agy-prompt-vault';
-      modal.setAttribute('role', 'dialog');
-      modal.setAttribute('aria-modal', 'true');
-      modal.setAttribute('aria-label', text('提示词灵感库', 'Prompt Vault'));
-      backdrop.appendChild(modal);
-    }
-    modal.replaceChildren();
+    if (modal && modal._agyRefs) return modal;
+    if (modal) modal.remove();
 
-    // Left column
+    modal = document.createElement('section');
+    modal.id = 'agy-prompt-vault';
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+    modal.setAttribute('aria-label', text('提示词灵感库', 'Prompt Vault'));
+
     const left = document.createElement('div');
     left.className = 'agy-pv-left';
     const leftHead = document.createElement('div');
     leftHead.className = 'agy-pv-left-head';
     const brand = document.createElement('div');
     brand.className = 'agy-pv-brand';
-    brand.innerHTML = `<span style="display:flex;align-items:center;gap:6px"><span style="color:#D97757">✦</span><span>${text('提示词灵感库', 'Prompt Vault')}</span></span>`;
+    const brandTitle = document.createElement('span');
+    brandTitle.style.cssText = 'display:flex;align-items:center;gap:6px';
+    const brandStar = document.createElement('span');
+    brandStar.style.color = '#D97757';
+    brandStar.textContent = '✦';
+    const brandLabel = document.createElement('span');
+    brandTitle.append(brandStar, brandLabel);
+
     const closeTop = document.createElement('button');
     closeTop.type = 'button';
     closeTop.className = 'agy-pv-btn';
     closeTop.style.padding = '2px 8px';
     closeTop.textContent = '×';
-    closeTop.setAttribute('aria-label', text('关闭', 'Close'));
     closeTop.onclick = close;
-    brand.appendChild(closeTop);
+    brand.append(brandTitle, closeTop);
 
     const search = document.createElement('input');
     search.type = 'search';
     search.className = 'agy-pv-search';
-    search.placeholder = text('搜索模板标题或内容…', 'Search templates…');
     search.value = searchQuery;
-    search.oninput = () => {
+    search.addEventListener('compositionstart', () => {
+      isSearchComposing = true;
+    });
+    search.addEventListener('compositionend', () => {
+      isSearchComposing = false;
       searchQuery = search.value;
-      renderModal();
-      const nextSearch = modal.querySelector('.agy-pv-search');
-      nextSearch?.focus();
-      nextSearch?.setSelectionRange(searchQuery.length, searchQuery.length);
-    };
+      renderModalContent(modal);
+    });
+    search.addEventListener('input', e => {
+      if (isSearchComposing || e.isComposing) return;
+      searchQuery = search.value;
+      renderModalContent(modal);
+    });
 
-    const savedDrafts = getDrafts();
-    const categories = ['all', 'pinned', ...(savedDrafts.length ? ['__drafts__'] : []), ...new Set(prompts.map(p => p.category).filter(Boolean))];
     const catsRow = document.createElement('div');
     catsRow.className = 'agy-pv-cats';
-    for (const cat of categories) {
-      const chip = document.createElement('button');
-      chip.type = 'button';
-      chip.className = 'agy-pv-cat';
-      chip.dataset.active = String(activeCategory === cat);
-      chip.textContent = cat === 'all'
-        ? text('全部', 'All')
-        : cat === 'pinned'
-          ? text('★ 置顶', '★ Pinned')
-          : cat === '__drafts__'
-            ? text(`🕒 草稿 (${savedDrafts.length})`, `🕒 Drafts (${savedDrafts.length})`)
-            : cat;
-      chip.onclick = () => {
-        activeCategory = cat;
-        if (cat === '__drafts__' && savedDrafts[0]) selectedId = savedDrafts[0].id;
-        else if (cat !== '__drafts__' && String(selectedId || '').startsWith('draft-')) selectedId = prompts[0]?.id || null;
-        renderModal();
-      };
-      catsRow.appendChild(chip);
-    }
     leftHead.append(brand, search, catsRow);
-
-    const q = searchQuery.trim().toLowerCase();
-    const sourcePool = activeCategory === '__drafts__' ? savedDrafts : prompts;
-    const filtered = sourcePool.filter(p => {
-      if (activeCategory === 'pinned' && !p.pinned) return false;
-      if (activeCategory !== 'all' && activeCategory !== 'pinned' && activeCategory !== '__drafts__' && p.category !== activeCategory) return false;
-      if (!q) return true;
-      return p.title.toLowerCase().includes(q) || p.content.toLowerCase().includes(q) || (p.category || '').toLowerCase().includes(q);
-    });
 
     const list = document.createElement('div');
     list.className = 'agy-pv-list';
-    for (const item of filtered) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'agy-pv-card';
-      btn.dataset.promptId = item.id;
-      btn.dataset.selected = String(!editingItem && item.id === selectedId);
-      const isDraft = item.category === '__drafts__';
-      const varsCount = isDraft ? 0 : parseVariables(item.content).length;
-      const t = document.createElement('div');
-      t.className = 'agy-pv-card-title';
-      t.textContent = (item.pinned ? '★ ' : '') + item.title;
-      const meta = document.createElement('div');
-      meta.className = 'agy-pv-card-meta';
-      meta.textContent = isDraft
-        ? text('未发送草稿快照', 'Unsent composer draft')
-        : `${item.category || text('通用', 'General')}${varsCount ? ` · ${varsCount} ${text('个参数', 'vars')}` : ''}`;
-      btn.append(t, meta);
-      btn.onclick = () => {
-        editingItem = null;
-        selectedId = item.id;
-        varValues = {};
-        renderModal();
-      };
-      list.appendChild(btn);
-    }
 
     const leftFoot = document.createElement('div');
     leftFoot.className = 'agy-pv-left-foot';
@@ -571,7 +541,6 @@
     addBtn.id = 'agy-pv-new-btn';
     addBtn.className = 'agy-pv-btn primary';
     addBtn.style.flex = '1';
-    addBtn.textContent = text('+ 新建模板', '+ New Template');
     addBtn.onclick = () => {
       editingItem = { title: '', category: text('工程', 'Engineering'), pinned: true, content: '' };
       renderModal();
@@ -598,27 +567,110 @@
     importBtn.type = 'button';
     importBtn.id = 'agy-pv-import-btn';
     importBtn.className = 'agy-pv-btn';
-    importBtn.title = text('从 JSON 文件导入提示词模板包', 'Import templates from JSON file');
-    importBtn.textContent = text('导入', 'Import');
     importBtn.onclick = () => importFileInput.click();
 
     const exportBtn = document.createElement('button');
     exportBtn.type = 'button';
     exportBtn.className = 'agy-pv-btn';
-    exportBtn.title = text('复制全部模板 JSON 备份', 'Copy all templates as JSON');
-    exportBtn.textContent = text('导出', 'Export');
     exportBtn.onclick = async () => {
       try {
+        if (!navigator.clipboard?.writeText) throw new Error('Clipboard unavailable');
         await navigator.clipboard.writeText(JSON.stringify(prompts, null, 2));
         setStatus(text('✓ 已复制模板库 JSON 到剪贴板', '✓ Copied templates JSON to clipboard'));
-      } catch {}
+      } catch {
+        setStatus(text('复制失败，请检查剪贴板权限', 'Copy failed — check clipboard permissions'), true);
+      }
     };
     leftFoot.append(addBtn, importBtn, exportBtn, importFileInput);
     left.append(leftHead, list, leftFoot);
 
-    // Right column
     const right = document.createElement('div');
     right.className = 'agy-pv-right';
+
+    modal.append(left, right);
+    modal._agyRefs = { brandLabel, closeTop, search, catsRow, list, addBtn, importBtn, exportBtn, right };
+    backdrop.appendChild(modal);
+    return modal;
+  }
+
+  function renderModalContent(modal) {
+    if (!modal || !modal._agyRefs) return;
+    const { brandLabel, closeTop, search, catsRow, list, addBtn, importBtn, exportBtn, right } = modal._agyRefs;
+
+    modal.setAttribute('aria-label', text('提示词灵感库', 'Prompt Vault'));
+    brandLabel.textContent = text('提示词灵感库', 'Prompt Vault');
+    closeTop.setAttribute('aria-label', text('关闭', 'Close'));
+    search.placeholder = text('搜索模板标题或内容…', 'Search templates…');
+    if (document.activeElement !== search && search.value !== searchQuery) {
+      search.value = searchQuery;
+    }
+    addBtn.textContent = text('+ 新建模板', '+ New Template');
+    importBtn.title = text('从 JSON 文件导入提示词模板包', 'Import templates from JSON file');
+    importBtn.textContent = text('导入', 'Import');
+    exportBtn.title = text('复制全部模板 JSON 备份', 'Copy all templates as JSON');
+    exportBtn.textContent = text('导出', 'Export');
+
+    const savedDrafts = getDrafts();
+    const categories = ['all', 'pinned', ...(savedDrafts.length ? ['__drafts__'] : []), ...new Set(prompts.map(p => p.category).filter(Boolean))];
+    catsRow.replaceChildren();
+    for (const cat of categories) {
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'agy-pv-cat';
+      chip.dataset.active = String(activeCategory === cat);
+      chip.textContent = cat === 'all'
+        ? text('全部', 'All')
+        : cat === 'pinned'
+          ? text('★ 置顶', '★ Pinned')
+          : cat === '__drafts__'
+            ? text(`🕒 草稿 (${savedDrafts.length})`, `🕒 Drafts (${savedDrafts.length})`)
+            : cat;
+      chip.onclick = () => {
+        activeCategory = cat;
+        if (cat === '__drafts__' && savedDrafts[0]) selectedId = savedDrafts[0].id;
+        else if (cat !== '__drafts__' && String(selectedId || '').startsWith('draft-')) selectedId = prompts[0]?.id || null;
+        renderModalContent(modal);
+      };
+      catsRow.appendChild(chip);
+    }
+
+    const q = searchQuery.trim().toLowerCase();
+    const sourcePool = activeCategory === '__drafts__' ? savedDrafts : prompts;
+    const filtered = sourcePool.filter(p => {
+      if (activeCategory === 'pinned' && !p.pinned) return false;
+      if (activeCategory !== 'all' && activeCategory !== 'pinned' && activeCategory !== '__drafts__' && p.category !== activeCategory) return false;
+      if (!q) return true;
+      return p.title.toLowerCase().includes(q) || p.content.toLowerCase().includes(q) || (p.category || '').toLowerCase().includes(q);
+    });
+
+    list.replaceChildren();
+    for (const item of filtered) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'agy-pv-card';
+      btn.dataset.promptId = item.id;
+      btn.dataset.selected = String(!editingItem && item.id === selectedId);
+      const isDraft = item.category === '__drafts__';
+      const varsCount = isDraft ? 0 : parseVariables(item.content).length;
+      const t = document.createElement('div');
+      t.className = 'agy-pv-card-title';
+      t.textContent = (item.pinned ? '★ ' : '') + item.title;
+      const meta = document.createElement('div');
+      meta.className = 'agy-pv-card-meta';
+      meta.textContent = isDraft
+        ? text('未发送草稿快照', 'Unsent composer draft')
+        : `${item.category || text('通用', 'General')}${varsCount ? ` · ${varsCount} ${text('个参数', 'vars')}` : ''}`;
+      btn.append(t, meta);
+      btn.onclick = () => {
+        editingItem = null;
+        selectedId = item.id;
+        varValues = {};
+        renderModalContent(modal);
+      };
+      list.appendChild(btn);
+    }
+
+    right.replaceChildren();
 
     if (editingItem) {
       const head = document.createElement('div');
@@ -699,7 +751,7 @@
       cancelBtn.onclick = () => {
         editingItem = null;
         setStatus('');
-        renderModal();
+        renderModalContent(modal);
       };
       const saveBtn = document.createElement('button');
       saveBtn.type = 'button';
@@ -721,12 +773,14 @@
         try {
           prompts = await apiCall({ action: 'upsert', prompt: nextItem });
           saveCachedPrompts(prompts);
-          const saved = prompts.find(p => p.title === nextItem.title) || prompts[0];
+          const saved = (nextItem.id ? prompts.find(p => p.id === nextItem.id) : null)
+            || prompts.find(p => p.title === nextItem.title && p.content === nextItem.content)
+            || prompts[0];
           selectedId = saved?.id || null;
           editingItem = null;
           varValues = {};
           setStatus(text('✓ 模板已保存', '✓ Template saved'));
-          renderModal();
+          renderModalContent(modal);
         } catch (err) {
           setStatus(err.message, true);
         }
@@ -760,7 +814,7 @@
             try {
               prompts = await apiCall({ action: 'upsert', prompt: { ...active, pinned: !active.pinned } });
               saveCachedPrompts(prompts);
-              renderModal();
+              renderModalContent(modal);
             } catch (err) {
               setStatus(err.message, true);
             }
@@ -771,7 +825,7 @@
           editBtn.textContent = text('✎ 编辑', '✎ Edit');
           editBtn.onclick = () => {
             editingItem = { ...active };
-            renderModal();
+            renderModalContent(modal);
           };
           const delBtn = document.createElement('button');
           delBtn.type = 'button';
@@ -785,7 +839,7 @@
               selectedId = prompts[0]?.id || null;
               varValues = {};
               setStatus(text('已删除模板', 'Template deleted'));
-              renderModal();
+              renderModalContent(modal);
             } catch (err) {
               setStatus(err.message, true);
             }
@@ -852,8 +906,13 @@
         copyBtn.className = 'agy-pv-btn';
         copyBtn.textContent = text('📋 复制', '📋 Copy');
         copyBtn.onclick = async () => {
-          await navigator.clipboard?.writeText?.(composePrompt(active.content, varValues));
-          setStatus(text('✓ 已复制到剪贴板', '✓ Copied to clipboard'));
+          try {
+            if (!navigator.clipboard?.writeText) throw new Error('Clipboard unavailable');
+            await navigator.clipboard.writeText(composePrompt(active.content, varValues));
+            setStatus(text('✓ 已复制到剪贴板', '✓ Copied to clipboard'));
+          } catch {
+            setStatus(text('复制失败，请检查剪贴板权限', 'Copy failed — check clipboard permissions'), true);
+          }
         };
         const appendBtn = document.createElement('button');
         appendBtn.type = 'button';
@@ -876,15 +935,24 @@
         right.appendChild(foot);
       }
     }
+  }
 
-    modal.append(left, right);
+  function renderModal() {
+    const backdrop = document.getElementById('agy-prompt-vault-backdrop');
+    if (!backdrop) return;
+    const modal = ensureModalShell(backdrop);
+    renderModalContent(modal);
   }
 
   function renderTrigger() {
     if (disposed) return;
+    if (window.__agySuiteSettings?.secretShield === false) {
+      document.getElementById('agy-secret-shield-banner')?.remove();
+    }
     if (window.__agySuiteSettings?.prompts === false) {
       document.getElementById('agy-prompt-vault-trigger')?.remove();
-      document.getElementById('agy-prompt-capsule')?.remove();
+      const host = document.getElementById('agy-prompt-capsule');
+      if (host && host.children.length === 0) host.remove();
       close();
       return;
     }
@@ -913,7 +981,7 @@
       if (oldHost) {
         const pinBtn = document.getElementById('agy-pinboard-trigger');
         if (pinBtn && pinBtn.parentElement === oldHost) accountCapsule.insertBefore(pinBtn, accountCapsule.firstChild);
-        oldHost.remove();
+        if (oldHost.children.length === 0) oldHost.remove();
       }
       if (btn.parentElement !== accountCapsule) {
         const badge = document.getElementById('agy-account-badge');
@@ -924,19 +992,34 @@
       if (!host) {
         host = document.createElement('div');
         host.id = 'agy-prompt-capsule';
+        host.setAttribute('data-ag-localization-skip', 'true');
       }
       if (host.parentElement !== composer) composer.appendChild(host);
       if (btn.parentElement !== host) host.appendChild(btn);
     }
   }
 
-  function scheduleRender() {
-    if (disposed || scheduled) return;
-    scheduled = true;
-    requestAnimationFrame(() => {
+  function scheduleRender(immediate = false) {
+    if (disposed) return;
+    if (immediate) {
+      if (scheduleTimer) {
+        clearTimeout(scheduleTimer);
+        scheduleTimer = null;
+      }
       scheduled = false;
       renderTrigger();
-    });
+      return;
+    }
+    if (scheduled || scheduleTimer) return;
+    scheduleTimer = setTimeout(() => {
+      scheduleTimer = null;
+      if (disposed) return;
+      scheduled = true;
+      requestAnimationFrame(() => {
+        scheduled = false;
+        renderTrigger();
+      });
+    }, 120);
   }
 
   function showSecretShieldBanner(composerBox, rawText, hits, resumeSend) {
@@ -993,16 +1076,19 @@
   }
 
   function onComposerInput(e) {
+    if (disposed || window.__agySuiteSettings?.prompts === false) return;
     const editor = e.target?.closest?.('[data-testid="agent-input-box"] [data-lexical-editor="true"]');
     if (!editor) return;
     clearTimeout(draftSaveTimer);
     draftSaveTimer = setTimeout(() => {
-      if (!disposed) saveDraftSnapshot(editor.textContent || '');
+      if (!disposed && window.__agySuiteSettings?.prompts !== false) {
+        saveDraftSnapshot(editor.textContent || '', editor);
+      }
     }, 650);
   }
 
   function checkSecretBeforeSend(e, composerBox, triggerSubmit) {
-    if (disposed || window.__agySuiteSettings?.prompts === false || !composerBox) return false;
+    if (disposed || window.__agySuiteSettings?.secretShield === false || !composerBox) return false;
     const editor = composerBox.querySelector('[data-lexical-editor="true"]');
     if (!editor) return false;
     const rawText = (editor.textContent || '').trim();
@@ -1020,6 +1106,7 @@
   }
 
   const SEND_BTN_SEL = 'button[data-testid="send-button"], button[aria-label="Send message"], button[aria-label="发送消息"], button[data-tooltip-id*="send-button-send"]';
+  const HIGHER_OVERLAY_SEL = '#agy-mermaid-lightbox, .agy-ms-image-preview-overlay, #agy-command-palette-backdrop, #agy-account-menu, #agy-network-doctor-backdrop, #agy-history-search-backdrop, #agy-notifier-backdrop, #agy-pinboard-backdrop, #agy-context-health-backdrop';
 
   function onCaptureClick(e) {
     const sendBtn = e.target?.closest?.(SEND_BTN_SEL);
@@ -1047,7 +1134,10 @@
       else open();
     } else if (document.getElementById('agy-prompt-vault-backdrop')) {
       if (e.key === 'Escape') {
+        if (document.querySelector(HIGHER_OVERLAY_SEL)) return;
         e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
         close();
       } else if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
         e.preventDefault();
@@ -1057,6 +1147,7 @@
     }
   }
 
+  const onImmediateSync = () => scheduleRender(true);
   const observer = new MutationObserver(mutations => {
     for (const m of mutations) {
       if (m.target?.closest?.('#agy-prompt-vault-backdrop, #agy-secret-shield-banner')) continue;
@@ -1065,14 +1156,14 @@
     }
   });
   observer.observe(document.documentElement, { childList: true, subtree: true });
-  window.addEventListener('agy-suite-settings-updated', scheduleRender);
-  window.addEventListener('agy-composer-capsules-sync', scheduleRender);
+  window.addEventListener('agy-suite-settings-updated', onImmediateSync);
+  window.addEventListener('agy-composer-capsules-sync', onImmediateSync);
   document.addEventListener('focusin', onFocusIn);
   document.addEventListener('input', onComposerInput, true);
   window.addEventListener('click', onCaptureClick, true);
   window.addEventListener('keydown', onCaptureKeyDown, true);
   document.addEventListener('keydown', onKeyDown);
-  scheduleRender();
+  renderTrigger();
 
   async function importPromptsJson(rawJson) {
     let parsed;
@@ -1105,6 +1196,10 @@
     return normalized.length;
   }
 
+  window.__agySuiteCore = Object.assign(window.__agySuiteCore || {}, {
+    insertIntoComposer
+  });
+
   window.__agyPromptVault = {
     open,
     openWithDraft: draft => open(draft),
@@ -1125,20 +1220,27 @@
   window.__agyPromptVaultCleanup = () => {
     disposed = true;
     clearTimeout(draftSaveTimer);
+    if (scheduleTimer) {
+      clearTimeout(scheduleTimer);
+      scheduleTimer = null;
+    }
     observer.disconnect();
-    window.removeEventListener('agy-suite-settings-updated', scheduleRender);
-    window.removeEventListener('agy-composer-capsules-sync', scheduleRender);
+    window.removeEventListener('agy-suite-settings-updated', onImmediateSync);
+    window.removeEventListener('agy-composer-capsules-sync', onImmediateSync);
     document.removeEventListener('focusin', onFocusIn);
     document.removeEventListener('input', onComposerInput, true);
     window.removeEventListener('click', onCaptureClick, true);
     window.removeEventListener('keydown', onCaptureKeyDown, true);
     document.removeEventListener('keydown', onKeyDown);
     document.getElementById('agy-prompt-vault-trigger')?.remove();
-    document.getElementById('agy-prompt-capsule')?.remove();
+    const host = document.getElementById('agy-prompt-capsule');
+    if (host && host.children.length === 0) host.remove();
     document.getElementById('agy-prompt-vault-backdrop')?.remove();
     document.getElementById('agy-secret-shield-banner')?.remove();
-    window.__agyPinboardCleanup?.();
     style.remove();
+    if (window.__agySuiteCore?.insertIntoComposer === insertIntoComposer) {
+      delete window.__agySuiteCore.insertIntoComposer;
+    }
     delete window.__agyPromptVault;
   };
 })();

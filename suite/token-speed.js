@@ -21,6 +21,13 @@
   const paneSessions = new WeakMap();
   const relayConvSessions = new Map();
   const knownComposers = new Set();
+  const pendingCommitTimers = new Set();
+
+  function pruneDisconnectedComposers() {
+    for (const c of knownComposers) {
+      if (!c?.isConnected) knownComposers.delete(c);
+    }
+  }
 
   const text = (cn, en) => window.__agySuiteSettings?.i18n === false ? en : cn;
 
@@ -90,9 +97,17 @@
       50% { opacity: 0.4; transform: scale(0.82); }
     }
     .agy-ts-value { overflow: hidden; text-overflow: ellipsis; }
+    @media (max-width: 1180px) {
+      body button.agy-ts-pill[data-agy-token-speed="true"] {
+        flex: 0 1 auto !important;
+        min-width: 0 !important;
+        max-width: 120px !important;
+        padding: 0 7px !important;
+      }
+    }
     #agy-token-speed-popover {
       position: fixed;
-      z-index: 10030;
+      z-index: 10040;
       width: min(352px, calc(100vw - 20px));
       max-height: min(440px, calc(100vh - 24px));
       display: flex; flex-direction: column;
@@ -370,6 +385,7 @@
       rawReplyText: '',
       rawThinkingText: '',
       calibratedUsage: null,
+      exchangeId: null,
       finished: false
     };
   }
@@ -554,6 +570,30 @@
     };
     store.conversations[session.convId] = conv;
     saveStore();
+    try {
+      const turnId = session.source === 'relay' && session.exchangeId
+        ? String(session.exchangeId)
+        : recordTurn.id;
+      const usage = session.calibratedUsage || {};
+      window.dispatchEvent(new CustomEvent('agy-token-turn-recorded', {
+        detail: {
+          turnId,
+          source: recordTurn.source === 'relay' ? 'relay' : 'official',
+          calibrated: recordTurn.calibrated,
+          modelName: recordTurn.modelName,
+          conversationId: session.convId,
+          outputTokens: recordTurn.tokens,
+          inputTokens: Number.isFinite(usage.inputTokens) ? Number(usage.inputTokens) : 0,
+          cacheReadTokens: Number.isFinite(usage.cacheReadTokens) ? Number(usage.cacheReadTokens) : 0,
+          thinkingTokens: Number.isFinite(usage.thinkingTokens) ? Number(usage.thinkingTokens) : 0,
+          tokPerSec: recordTurn.tokPerSec,
+          peakTokPerSec: recordTurn.peakTokPerSec,
+          ttftMs: recordTurn.ttftMs,
+          activeMs: recordTurn.activeMs,
+          wallMs: recordTurn.wallMs
+        }
+      }));
+    } catch {}
     return conv;
   }
 
@@ -629,10 +669,12 @@
           else session.finished = true;
         } else if (session.tokens > 0 && !session._commitScheduled) {
           session._commitScheduled = true;
-          setTimeout(() => {
+          const t = setTimeout(() => {
+            pendingCommitTimers.delete(t);
             session._commitScheduled = false;
             if (!disposed) renderAll();
           }, Math.max(20, 210 - sinceLast));
+          pendingCommitTimers.add(t);
         }
       }
     }
@@ -890,6 +932,7 @@
 
   function renderAll() {
     if (disposed) return;
+    pruneDisconnectedComposers();
     if (window.__agySuiteSettings?.tokenSpeed === false) {
       closePopover();
       document.querySelectorAll('.agy-ts-pill[data-agy-token-speed="true"]').forEach(el => el.remove());
@@ -936,6 +979,10 @@
 
   function onDocumentKeyDown(e) {
     if (e.key === 'Escape' && popoverEl) {
+      if (e.defaultPrevented || document.querySelector('#agy-command-palette-backdrop, #agy-mermaid-lightbox, .agy-ms-image-preview-overlay')) return;
+      e.preventDefault();
+      e.stopPropagation();
+      e.stopImmediatePropagation();
       closePopover();
       return;
     }
@@ -968,6 +1015,7 @@
         || document.querySelector('[data-testid="agent-input-box"]');
       const triggerBtn = composer?.querySelector('button[data-testid="model-selector-trigger"]');
       const session = createSession({ convId: cid, composer, triggerBtn, source: 'relay', modelName: d.modelName });
+      if (d.exchangeId) session.exchangeId = String(d.exchangeId);
       relayConvSessions.set(cid, session);
       if (composer) paneSessions.set(composer, session);
       scheduleRender();
@@ -975,6 +1023,7 @@
       let session = relayConvSessions.get(cid);
       if (!session || session.finished) {
         session = createSession({ convId: cid, composer: document.querySelector('[data-testid="agent-input-box"]'), source: 'relay', modelName: d.modelName });
+        if (d.exchangeId) session.exchangeId = String(d.exchangeId);
         relayConvSessions.set(cid, session);
       }
       if (d.kind === 'thinking') session.rawThinkingText += String(d.delta || '');
@@ -989,6 +1038,7 @@
       if (finalCombined && finalCombined.length >= session.chars) {
         pushTokenSample(session, estimateTokens(finalCombined), finalCombined.length);
       }
+      if (d.exchangeId) session.exchangeId = String(d.exchangeId);
       session.calibratedUsage = d.usage || null;
       commitSession(session);
       relayConvSessions.delete(cid);
@@ -1019,6 +1069,7 @@
 
   const liveTicker = setInterval(() => {
     if (disposed) return;
+    pruneDisconnectedComposers();
     const hasActive = [...relayConvSessions.values()].some(s => !s.finished)
       || [...knownComposers].some(c => c.isConnected && paneSessions.get(c) && !paneSessions.get(c).finished);
     if (hasActive) {
@@ -1058,6 +1109,8 @@
     disposed = true;
     clearInterval(liveTicker);
     clearTimeout(renderTimer);
+    for (const t of pendingCommitTimers) clearTimeout(t);
+    pendingCommitTimers.clear();
     observer.disconnect();
     window.removeEventListener('keydown', onDocumentKeyDown, true);
     window.removeEventListener('click', onDocumentClick, true);
@@ -1066,6 +1119,8 @@
     window.removeEventListener('agy-suite-settings-updated', scheduleRender);
     closePopover();
     pendingHomeSession = null;
+    knownComposers.clear();
+    relayConvSessions.clear();
     document.querySelectorAll('.agy-ts-pill[data-agy-token-speed="true"]').forEach(el => el.remove());
     style.remove();
     delete window.__agyTokenSpeed;

@@ -5,14 +5,16 @@
   let activeIndex = 0;
   let items = [];
   let returnFocus = null;
+  let noticeTimer = null;
 
   const text = (cn, en) => window.__agySuiteSettings?.i18n === false ? en : cn;
 
   const style = document.createElement('style');
   style.id = 'agy-command-palette-style';
+  style.setAttribute('data-ag-localization-skip', 'true');
   style.textContent = `
     #agy-command-palette-backdrop {
-      position: fixed; inset: 0; z-index: 10040;
+      position: fixed; inset: 0; z-index: 10050;
       background: var(--scrim, rgba(15, 14, 13, 0.42));
       backdrop-filter: blur(3px);
       display: flex; align-items: flex-start; justify-content: center;
@@ -31,10 +33,12 @@
       overflow: hidden;
       animation: agyCpDrop 0.15s cubic-bezier(0.16, 1, 0.3, 1) both;
     }
-    body.theme-dark #agy-command-palette, html.dark #agy-command-palette {
+    :is(body.theme-dark, html.dark, html.theme-dark, body.dark) #agy-command-palette {
       background: #232220;
+      color: #ECE9E2;
       border-color: rgba(236, 233, 226, 0.13);
       box-shadow: 0 32px 96px rgba(0, 0, 0, 0.65);
+      color-scheme: dark;
     }
     @keyframes agyCpDrop {
       from { opacity: 0; transform: translateY(-8px) scale(0.985); }
@@ -56,6 +60,21 @@
     }
     .agy-cp-list {
       flex: 1; overflow-y: auto; padding: 8px; display: flex; flex-direction: column; gap: 2px;
+      scrollbar-width: thin;
+      scrollbar-color: rgba(128, 128, 128, 0.28) transparent;
+    }
+    .agy-cp-list::-webkit-scrollbar { width: 6px; height: 6px; }
+    .agy-cp-list::-webkit-scrollbar-track { background: transparent; }
+    .agy-cp-list::-webkit-scrollbar-thumb { background: rgba(20, 20, 19, 0.18); border-radius: 999px; }
+    .agy-cp-list::-webkit-scrollbar-thumb:hover { background: rgba(20, 20, 19, 0.32); }
+    :is(body.theme-dark, html.dark, html.theme-dark, body.dark) .agy-cp-list {
+      scrollbar-color: rgba(236, 233, 226, 0.24) transparent;
+    }
+    :is(body.theme-dark, html.dark, html.theme-dark, body.dark) .agy-cp-list::-webkit-scrollbar-thumb {
+      background: rgba(236, 233, 226, 0.22);
+    }
+    :is(body.theme-dark, html.dark, html.theme-dark, body.dark) .agy-cp-list::-webkit-scrollbar-thumb:hover {
+      background: rgba(236, 233, 226, 0.36);
     }
     .agy-cp-group {
       padding: 7px 10px 3px; font-size: 10.5px; font-weight: 600; letter-spacing: 0.06em;
@@ -70,8 +89,8 @@
     .agy-cp-item[data-active="true"] {
       background: rgba(217, 119, 87, 0.13);
     }
-    body.theme-dark .agy-cp-item[data-active="true"], html.dark .agy-cp-item[data-active="true"] {
-      background: rgba(217, 119, 87, 0.2);
+    :is(body.theme-dark, html.dark, html.theme-dark, body.dark) .agy-cp-item[data-active="true"] {
+      background: rgba(217, 119, 87, 0.22);
     }
     .agy-cp-item-main { display: flex; align-items: center; gap: 9px; min-width: 0; flex: 1; }
     .agy-cp-item-title { font-size: 13px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -85,8 +104,43 @@
       padding: 8px 14px; font-size: 11px; opacity: 0.55;
       border-top: 1px solid var(--border, rgba(128, 128, 128, 0.13));
     }
+    #agy-command-palette-toast {
+      position: fixed; right: 20px; bottom: 26px; z-index: 10060;
+      padding: 9px 15px; border-radius: 999px;
+      background: #232220; color: #ECE9E2;
+      border: 1px solid rgba(217, 119, 87, 0.5);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
+      font: 500 12px/1.4 system-ui, -apple-system, sans-serif;
+      max-width: min(420px, calc(100vw - 32px));
+    }
+    #agy-command-palette-toast[data-error="true"] {
+      border-color: rgba(217, 83, 79, 0.65);
+      color: #F6C5C1;
+    }
   `;
-  document.head.appendChild(style);
+  (document.head || document.documentElement).appendChild(style);
+
+  function showNotice(msg, isError = false) {
+    if (disposed || !msg) return;
+    document.getElementById('agy-command-palette-toast')?.remove();
+    clearTimeout(noticeTimer);
+    const el = document.createElement('div');
+    el.id = 'agy-command-palette-toast';
+    el.setAttribute('data-ag-localization-skip', 'true');
+    el.setAttribute('role', 'status');
+    el.dataset.error = String(Boolean(isError));
+    el.textContent = String(msg);
+    document.body.appendChild(el);
+    noticeTimer = setTimeout(() => el.remove(), 3400);
+  }
+
+  function hasLightboxOpen() {
+    return Boolean(document.querySelector('#agy-mermaid-lightbox, .agy-ms-image-preview-overlay'));
+  }
+
+  function isInstalled(key, s) {
+    return !Array.isArray(s?.installedModules) || s.installedModules.includes(key);
+  }
 
   function buildActions() {
     const s = window.__agySuite?.getSettings?.() || window.__agySuiteSettings || {};
@@ -94,48 +148,51 @@
 
     // 1. Theme & Reading
     const appearanceGroup = text('外观与排版', 'APPEARANCE & READING');
-    list.push({
-      id: 'theme-light',
-      group: appearanceGroup,
-      title: text('☀️ 切换为白天模式（羊皮纸浅色）', '☀️ Switch to Light Theme (Warm Parchment)'),
-      badge: s.skin && s.themeMode === 'light' ? text('当前', 'Active') : '',
-      keywords: 'light theme warm parchment 白天 浅色 羊皮纸 皮肤',
-      run: () => window.__agySuite?.save({ skin: true, themeMode: 'light' })
-    });
-    list.push({
-      id: 'theme-dark',
-      group: appearanceGroup,
-      title: text('🌙 切换为黑夜模式（暖炭黑深色）', '🌙 Switch to Dark Theme (Warm Charcoal)'),
-      badge: s.skin && s.themeMode === 'dark' ? text('当前', 'Active') : '',
-      keywords: 'dark theme night charcoal 黑夜 深色 暗黑 炭黑 皮肤',
-      run: () => window.__agySuite?.save({ skin: true, themeMode: 'dark' })
-    });
-    list.push({
-      id: 'theme-system',
-      group: appearanceGroup,
-      title: text('💻 皮肤跟随系统深浅色', '💻 Follow System Appearance'),
-      badge: s.skin && s.themeMode === 'system' ? text('当前', 'Active') : '',
-      keywords: 'system auto theme 跟随系统 自动',
-      run: () => window.__agySuite?.save({ skin: true, themeMode: 'system' })
-    });
-    for (const [val, zh, en] of [
-      ['standard', '📖 阅读宽度：标准书卷 (51rem)', '📖 Reading Width: Standard (51rem)'],
-      ['wide', '🖥️ 阅读宽度：宽屏代码 (68rem)', '🖥️ Reading Width: Wide (68rem)'],
-      ['full', '↔️ 阅读宽度：全宽画布 (92%)', '↔️ Reading Width: Full (92%)']
-    ]) {
+    if (isInstalled('skin', s)) {
       list.push({
-        id: 'width-' + val,
+        id: 'theme-light',
         group: appearanceGroup,
-        title: text(zh, en),
-        badge: (s.readingWidth || 'standard') === val ? text('当前', 'Active') : '',
-        keywords: `width reading layout 宽度 宽屏 ${val}`,
-        run: () => window.__agySuite?.save({ skin: true, readingWidth: val })
+        title: text('☀️ 切换为白天模式（羊皮纸浅色）', '☀️ Switch to Light Theme (Warm Parchment)'),
+        badge: s.skin && s.themeMode === 'light' ? text('当前', 'Active') : '',
+        keywords: 'light theme warm parchment 白天 浅色 羊皮纸 皮肤',
+        run: () => window.__agySuite?.save({ skin: true, themeMode: 'light' })
       });
+      list.push({
+        id: 'theme-dark',
+        group: appearanceGroup,
+        title: text('🌙 切换为黑夜模式（暖炭黑深色）', '🌙 Switch to Dark Theme (Warm Charcoal)'),
+        badge: s.skin && s.themeMode === 'dark' ? text('当前', 'Active') : '',
+        keywords: 'dark theme night charcoal 黑夜 深色 暗黑 炭黑 皮肤',
+        run: () => window.__agySuite?.save({ skin: true, themeMode: 'dark' })
+      });
+      list.push({
+        id: 'theme-system',
+        group: appearanceGroup,
+        title: text('💻 皮肤跟随系统深浅色', '💻 Follow System Appearance'),
+        badge: s.skin && s.themeMode === 'system' ? text('当前', 'Active') : '',
+        keywords: 'system auto theme 跟随系统 自动',
+        run: () => window.__agySuite?.save({ skin: true, themeMode: 'system' })
+      });
+      for (const [val, zh, en] of [
+        ['standard', '📖 阅读宽度：标准书卷 (51rem)', '📖 Reading Width: Standard (51rem)'],
+        ['wide', '🖥️ 阅读宽度：宽屏代码 (68rem)', '🖥️ Reading Width: Wide (68rem)'],
+        ['full', '↔️ 阅读宽度：全宽画布 (92%)', '↔️ Reading Width: Full (92%)']
+      ]) {
+        list.push({
+          id: 'width-' + val,
+          group: appearanceGroup,
+          title: text(zh, en),
+          badge: (s.readingWidth || 'standard') === val ? text('当前', 'Active') : '',
+          keywords: `width reading layout 宽度 宽屏 ${val}`,
+          run: () => window.__agySuite?.save({ skin: true, readingWidth: val })
+        });
+      }
     }
 
     // 2. Conversation Tools
-    const turns = window.__agyConvTools?.getTurns?.() || [];
-    if (turns.length > 0) {
+    const outlineAvailable = isInstalled('outline', s) && s.outline !== false && Boolean(window.__agyConvTools);
+    const turns = outlineAvailable ? (window.__agyConvTools?.getTurns?.() || []) : [];
+    if (outlineAvailable && turns.length > 0) {
       const convGroup = text('当前对话增强', 'CONVERSATION');
       list.push({
         id: 'conv-outline',
@@ -188,7 +245,17 @@
         run: () => window.__agySuite?.save({ showOutlinePill: !s.showOutlinePill })
       });
     }
-    if (window.__agyConvTools?.toggleZenMode) {
+    if (outlineAvailable && window.__agyConvTools?.toggleToolBlocks) {
+      list.push({
+        id: 'conv-toggle-tools',
+        group: text('当前对话增强', 'CONVERSATION'),
+        title: text('🗜️ 折叠/展开长对话历史工具块', '🗜️ Collapse / Expand Long-Chat Tool Blocks'),
+        badge: 'Alt+C',
+        keywords: 'collapse expand tool blocks fold history 折叠 展开 工具块 长对话 提速',
+        run: () => window.__agyConvTools?.toggleToolBlocks?.()
+      });
+    }
+    if (outlineAvailable && window.__agyConvTools?.toggleZenMode) {
       list.push({
         id: 'zen-focus',
         group: appearanceGroup,
@@ -200,44 +267,132 @@
         run: () => window.__agyConvTools?.toggleZenMode?.()
       });
     }
+
+    // 2.5 Workbench, Analytics, Diagnostics & Companion
+    const diagGroup = text('工作台与诊断分析', 'WORKBENCH & DIAGNOSTICS');
+    if (isInstalled('tokenStats', s) && window.__agyTokenStats) {
+      list.push({
+        id: 'token-stats-open',
+        group: diagGroup,
+        title: text('📊 打开总体 Token 用量统计中心', '📊 Open Token Usage Analytics Hub'),
+        badge: 'Alt+T',
+        keywords: 'token stats analytics usage chart cost csv 统计 用量 趋势 图表 排行',
+        run: () => window.__agyTokenStats?.open?.()
+      });
+    }
+    if (isInstalled('historySearch', s) && window.__agyHistorySearch) {
+      list.push({
+        id: 'history-search-open',
+        group: diagGroup,
+        title: text('🔍 全局全文检索历史对话', '🔍 Global Full-Text History Search'),
+        badge: 'Alt+F',
+        keywords: 'history search transcript regex recover find 历史 全文 检索 搜索 找回',
+        run: () => window.__agyHistorySearch?.open?.()
+      });
+      list.push({
+        id: 'history-cleaner-open',
+        group: diagGroup,
+        title: text('🧹 扫描并清理 Brain 空间缓存', '🧹 Scan & Clean Brain Storage Cache'),
+        badge: 'Brain',
+        keywords: 'brain storage disk cache clean recycle 清理 空间 磁盘 缓存 回收站',
+        run: () => window.__agyHistorySearch?.openCleaner?.()
+      });
+    }
+    if (isInstalled('contextHealth', s) && window.__agyContextHealth) {
+      list.push({
+        id: 'context-health-open',
+        group: diagGroup,
+        title: text('🧠 打开上下文健康与 KV Cache 透视镜', '🧠 Open Context Health & KV Cache Monitor'),
+        badge: 'Alt+H',
+        keywords: 'context health kv cache prompt bloat rules mcp ignore 上下文 健康 缓存 瘦身',
+        run: () => window.__agyContextHealth?.open?.()
+      });
+    }
+    if (isInstalled('networkDoctor', s) && window.__agyNetworkDoctor) {
+      list.push({
+        id: 'network-doctor-open',
+        group: diagGroup,
+        title: text('🩺 一键运行 6 维网络与代理诊断医生', '🩺 Run 6-Point Network & Proxy Doctor'),
+        badge: 'Doctor',
+        keywords: 'network proxy tls doctor ping latency ls 诊断 网络 代理 延迟 体检 医生',
+        run: () => window.__agyNetworkDoctor?.open?.()
+      });
+    }
+    if (isInstalled('notifier', s) && window.__agyNotifier) {
+      list.push({
+        id: 'notifier-open',
+        group: diagGroup,
+        title: text('🔔 打开智能任务通知中心配置', '🔔 Open Smart Task Notifier Settings'),
+        badge: 'Notify',
+        keywords: 'notifier toast sound webhook feishu dingtalk bark 通知 提醒 声音 飞书 钉钉',
+        run: () => window.__agyNotifier?.open?.()
+      });
+    }
+    if (isInstalled('geminiPet', s)) {
+      if (window.__agyGeminiPet) {
+        list.push({
+          id: 'gemini-pet-menu',
+          group: appearanceGroup,
+          title: text('🐾 呼出 Gemini 娘动作与节日装扮菜单', '🐾 Open Gemini Companion Actions & Festivals Menu'),
+          badge: 'Pet',
+          keywords: 'gemini pet catgirl festival action dress 宠物 猫娘 动作 节日 装扮 菜单',
+          run: () => window.__agyGeminiPet?.openMenu?.()
+        });
+      }
+      list.push({
+        id: 'gemini-pet-toggle',
+        group: appearanceGroup,
+        title: s.geminiPet === false
+          ? text('🐾 显示 Gemini 娘桌面宠物', '🐾 Show Gemini Companion Pet')
+          : text('🐾 隐藏 Gemini 娘桌面宠物', '🐾 Hide Gemini Companion Pet'),
+        badge: s.geminiPet === false ? text('已隐藏', 'Hidden') : text('已显示', 'Shown'),
+        keywords: 'gemini pet toggle show hide 宠物 猫娘 切换 显示 隐藏',
+        run: () => window.__agySuite?.save({ geminiPet: s.geminiPet === false })
+      });
+    }
+
     if (window.__agyTokenSpeed) {
       const rec = window.__agyTokenSpeed.getConversationRecord?.();
       list.push({
         id: 'token-speed-details',
         group: appearanceGroup,
         title: text('⚡ 查看当前对话 Token 输出速度详情', '⚡ Inspect Current Conversation Output Speed'),
-        badge: rec?.lastTurn ? `${rec.lastTurn.tokPerSec.toFixed(1)} tok/s` : 'tok/s',
+        badge: Number.isFinite(rec?.lastTurn?.tokPerSec) ? `${rec.lastTurn.tokPerSec.toFixed(1)} tok/s` : 'tok/s',
         keywords: 'token speed rate tps ttft 速度 测速 速率 首字',
         run: () => window.__agyTokenSpeed?.openPopover?.()
       });
     }
-    list.push({
-      id: 'token-speed-toggle',
-      group: appearanceGroup,
-      title: s.tokenSpeed === false
-        ? text('⚡ 显示模型选择旁对话输出测速胶囊 (tok/s)', '⚡ Show Token Output Speed Pill Beside Model Selector')
-        : text('⊘ 隐藏模型选择旁对话输出测速胶囊', '⊘ Hide Token Output Speed Pill'),
-      badge: s.tokenSpeed === false ? text('已隐藏', 'Hidden') : text('已开启', 'On'),
-      keywords: 'token speed hide show pill 速度 测速 隐藏 显示',
-      run: () => window.__agySuite?.save({ tokenSpeed: s.tokenSpeed === false })
-    });
+    if (isInstalled('tokenSpeed', s)) {
+      list.push({
+        id: 'token-speed-toggle',
+        group: appearanceGroup,
+        title: s.tokenSpeed === false
+          ? text('⚡ 显示模型选择旁对话输出测速胶囊 (tok/s)', '⚡ Show Token Output Speed Pill Beside Model Selector')
+          : text('⊘ 隐藏模型选择旁对话输出测速胶囊', '⊘ Hide Token Output Speed Pill'),
+        badge: s.tokenSpeed === false ? text('已隐藏', 'Hidden') : text('已开启', 'On'),
+        keywords: 'token speed hide show pill 速度 测速 隐藏 显示',
+        run: () => window.__agySuite?.save({ tokenSpeed: s.tokenSpeed === false })
+      });
+    }
 
-    list.push({
-      id: 'reverse-proxy-open',
-      group: appearanceGroup,
-      title: s.reverseProxy
-        ? text('🌐 管理本地 API 反代网关（运行中 · 存在封号风险）', '🌐 Manage Local API Reverse Proxy (Running · Risk Warning)')
-        : text('🌐 配置本地 API 反代网关（默认关闭 · 按需选池）', '🌐 Configure Local API Reverse Proxy (Default Off)'),
-      badge: s.reverseProxy ? text('已开启', 'On') : text('默认关闭', 'Off'),
-      keywords: 'reverse proxy api gateway pool openai anthropic 反代 代理 账号池 网关',
-      run: () => {
-        window.__agyReverseProxy?.openModal?.();
-      }
-    });
+    if (isInstalled('reverseProxy', s) && window.__agyReverseProxy) {
+      list.push({
+        id: 'reverse-proxy-open',
+        group: appearanceGroup,
+        title: s.reverseProxy
+          ? text('🌐 管理本地 API 反代网关（运行中 · 存在封号风险）', '🌐 Manage Local API Reverse Proxy (Running · Risk Warning)')
+          : text('🌐 配置本地 API 反代网关（默认关闭 · 按需选池）', '🌐 Configure Local API Reverse Proxy (Default Off)'),
+        badge: s.reverseProxy ? text('已开启', 'On') : text('默认关闭', 'Off'),
+        keywords: 'reverse proxy api gateway pool openai anthropic 反代 代理 账号池 网关',
+        run: () => {
+          window.__agyReverseProxy?.openModal?.();
+        }
+      });
+    }
 
     // 3. Prompt Vault & Cross-Session Pinboard
-    if (window.__agyPromptVault) {
-      const pvGroup = text('提示词与跨会话暂存', 'PROMPTS & PINBOARD');
+    const pvGroup = text('提示词与跨会话暂存', 'PROMPTS & PINBOARD');
+    if (isInstalled('prompts', s) && s.prompts !== false && window.__agyPromptVault) {
       list.push({
         id: 'pv-open',
         group: pvGroup,
@@ -246,28 +401,6 @@
         keywords: 'prompt template vault variable 提示词 模板 灵感库 参数',
         run: () => window.__agyPromptVault.open()
       });
-      if (window.__agyPinboard) {
-        const pins = window.__agyPinboard.getPins?.() || [];
-        const activePins = pins.filter(p => p.enabled !== false).length;
-        list.push({
-          id: 'pb-open',
-          group: pvGroup,
-          title: text(`📌 打开跨会话上下文暂存匣${pins.length ? `（${pins.length} 条）` : ''}`, `📌 Open Cross-Session Context Pinboard${pins.length ? ` (${pins.length})` : ''}`),
-          badge: 'Alt+B',
-          keywords: 'pinboard context scratchpad memory 暂存 跨会话 记忆 上下文',
-          run: () => window.__agyPinboard.open()
-        });
-        if (activePins > 0) {
-          list.push({
-            id: 'pb-inject',
-            group: pvGroup,
-            title: text(`⚡ 将暂存匣已勾选的 ${activePins} 条上下文注入当前输入框`, `⚡ Inject ${activePins} Active Pinboard Items into Composer`),
-            badge: 'Pinboard',
-            keywords: 'inject pinboard context 注入 暂存 上下文',
-            run: () => window.__agyPinboard.injectActivePins({ append: true })
-          });
-        }
-      }
       const drafts = window.__agyPromptVault.getDrafts?.() || [];
       if (drafts.length > 0) {
         list.push({
@@ -294,9 +427,31 @@
         });
       }
     }
+    if (isInstalled('pinboard', s) && s.pinboard !== false && window.__agyPinboard) {
+      const pins = window.__agyPinboard.getPins?.() || [];
+      const activePins = pins.filter(p => p.enabled !== false).length;
+      list.push({
+        id: 'pb-open',
+        group: pvGroup,
+        title: text(`📌 打开跨会话上下文暂存匣${pins.length ? `（${pins.length} 条）` : ''}`, `📌 Open Cross-Session Context Pinboard${pins.length ? ` (${pins.length})` : ''}`),
+        badge: 'Alt+B',
+        keywords: 'pinboard context scratchpad memory 暂存 跨会话 记忆 上下文',
+        run: () => window.__agyPinboard.open()
+      });
+      if (activePins > 0) {
+        list.push({
+          id: 'pb-inject',
+          group: pvGroup,
+          title: text(`⚡ 将暂存匣已勾选的 ${activePins} 条上下文注入当前输入框`, `⚡ Inject ${activePins} Active Pinboard Items into Composer`),
+          badge: 'Pinboard',
+          keywords: 'inject pinboard context 注入 暂存 上下文',
+          run: () => window.__agyPinboard.injectActivePins({ append: true })
+        });
+      }
+    }
 
     // 4. Multi-Account Hot Switch
-    if (s.accounts && window.__agyQuotaBadge) {
+    if (isInstalled('accounts', s) && s.accounts && window.__agyQuotaBadge) {
       const accGroup = text('Google 账号热切换', 'ACCOUNTS');
       const accs = window.__agyQuotaBadge.getAccounts?.() || [];
       for (const acc of accs) {
@@ -310,12 +465,24 @@
           keywords: `account switch google gemini 账号 切换 配额 ${acc.email} ${acc.label || ''}`,
           run: async () => {
             if (!acc.isCurrent) {
-              await fetch('http://127.0.0.1:19823/api/switch', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ email: acc.email })
-              });
-              window.__agyQuotaBadge?.refresh?.({ notify: true });
+              try {
+                const res = await fetch('http://127.0.0.1:19823/api/switch', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ email: acc.email }),
+                  signal: AbortSignal.timeout(15000)
+                });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok || data.ok === false) {
+                  throw new Error(data.error || `HTTP ${res.status}`);
+                }
+                window.__agyQuotaBadge?.refresh?.({ notify: true });
+              } catch (err) {
+                showNotice(
+                  text('账号切换失败：', 'Account switch failed: ') + (err?.message || text('本机守护进程不可用', 'local daemon unavailable')),
+                  true
+                );
+              }
             }
           }
         });
@@ -331,7 +498,7 @@
     }
 
     // 5. Relay API Models
-    if (s.api && window.__AGY_MODEL_SWITCHER) {
+    if (isInstalled('api', s) && s.api && window.__AGY_MODEL_SWITCHER) {
       const apiGroup = text('模型与中转 API', 'MODELS & RELAY API');
       const st = window.__AGY_MODEL_SWITCHER.getState?.() || {};
       list.push({
@@ -384,22 +551,26 @@
       keywords: 'suite control center settings 控制中心 设置 开关',
       run: () => window.__agySuite?.openCenter?.()
     });
-    list.push({
-      id: 'toggle-i18n',
-      group: suiteGroup,
-      title: s.i18n ? text('🌐 切换为英文原版界面（关闭汉化）', '🌐 Switch to English UI') : text('🇨🇳 开启简体中文界面汉化', '🇨🇳 Enable Chinese Localization'),
-      badge: s.i18n ? 'ON' : 'OFF',
-      keywords: 'i18n chinese english language 汉化 中文 英文 语言',
-      run: () => window.__agySuite?.save({ i18n: !s.i18n })
-    });
-    list.push({
-      id: 'toggle-skin',
-      group: suiteGroup,
-      title: s.skin ? text('🎨 恢复官方默认配色（关闭 Claude 皮肤）', '🎨 Restore Official Appearance') : text('🎨 启用 Claude 羊皮纸书卷皮肤', '🎨 Enable Claude Skin'),
-      badge: s.skin ? 'ON' : 'OFF',
-      keywords: 'skin claude official appearance 皮肤 主题 官方配色',
-      run: () => window.__agySuite?.save({ skin: !s.skin })
-    });
+    if (isInstalled('i18n', s)) {
+      list.push({
+        id: 'toggle-i18n',
+        group: suiteGroup,
+        title: s.i18n ? text('🌐 切换为英文原版界面（关闭汉化）', '🌐 Switch to English UI') : text('🇨🇳 开启简体中文界面汉化', '🇨🇳 Enable Chinese Localization'),
+        badge: s.i18n ? 'ON' : 'OFF',
+        keywords: 'i18n chinese english language 汉化 中文 英文 语言',
+        run: () => window.__agySuite?.save({ i18n: !s.i18n })
+      });
+    }
+    if (isInstalled('skin', s)) {
+      list.push({
+        id: 'toggle-skin',
+        group: suiteGroup,
+        title: s.skin ? text('🎨 恢复官方默认配色（关闭 Claude 皮肤）', '🎨 Restore Official Appearance') : text('🎨 启用 Claude 羊皮纸书卷皮肤', '🎨 Enable Claude Skin'),
+        badge: s.skin ? 'ON' : 'OFF',
+        keywords: 'skin claude official appearance 皮肤 主题 官方配色',
+        run: () => window.__agySuite?.save({ skin: !s.skin })
+      });
+    }
 
     return list;
   }
@@ -424,7 +595,11 @@
     if (!chosen) return;
     returnFocus = null;
     document.getElementById('agy-command-palette-backdrop')?.remove();
-    chosen.run?.();
+    Promise.resolve()
+      .then(() => chosen.run?.())
+      .catch(err => {
+        showNotice(text('命令执行失败：', 'Command failed: ') + (err?.message || text('未知错误', 'unknown error')), true);
+      });
   }
 
   function renderListOnly() {
@@ -533,6 +708,7 @@
       renderListOnly();
     };
     input.onkeydown = e => {
+      if (e.isComposing || e.keyCode === 229) return;
       if (e.key === 'ArrowDown') {
         e.preventDefault();
         if (items.length) activeIndex = (activeIndex + 1) % items.length;
@@ -545,7 +721,10 @@
         e.preventDefault();
         executeIndex(activeIndex);
       } else if (e.key === 'Escape') {
+        if (e.defaultPrevented || hasLightboxOpen()) return;
         e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
         close();
       }
     };
@@ -555,20 +734,35 @@
   }
 
   function onGlobalKeyDown(e) {
-    if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'k') {
+    if (disposed || e.isComposing || e.keyCode === 229) return;
+    if (e.key === 'Escape' && document.getElementById('agy-command-palette-backdrop')) {
+      if (e.defaultPrevented || hasLightboxOpen()) return;
       e.preventDefault();
+      e.stopPropagation();
+      e.stopImmediatePropagation();
+      close();
+      return;
+    }
+    if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && String(e.key || '').toLowerCase() === 'k') {
+      if (window.__agySuiteSettings?.commandPalette === false) return;
+      e.preventDefault();
+      e.stopPropagation();
       if (document.getElementById('agy-command-palette-backdrop')) close();
       else open();
     }
   }
 
-  document.addEventListener('keydown', onGlobalKeyDown);
+  document.addEventListener('keydown', onGlobalKeyDown, true);
 
   window.__agyCommandPalette = { open, close, isOpen: () => !!document.getElementById('agy-command-palette-backdrop') };
   window.__agyCommandPaletteCleanup = () => {
     disposed = true;
-    document.removeEventListener('keydown', onGlobalKeyDown);
+    items = [];
+    returnFocus = null;
+    clearTimeout(noticeTimer);
+    document.removeEventListener('keydown', onGlobalKeyDown, true);
     document.getElementById('agy-command-palette-backdrop')?.remove();
+    document.getElementById('agy-command-palette-toast')?.remove();
     style.remove();
     delete window.__agyCommandPalette;
   };

@@ -15,6 +15,7 @@
 
   const style = document.createElement('style');
   style.id = STYLE_ID;
+  style.setAttribute('data-ag-localization-skip', 'true');
   style.textContent = `
     .agy-sp-host {
       position: absolute;
@@ -38,7 +39,7 @@
       right: 10px;
       bottom: 10px;
       width: min(560px, calc(100vw - 24px));
-      z-index: 9995;
+      z-index: 9980;
       display: flex;
       flex-direction: column;
       border-radius: 14px;
@@ -345,6 +346,29 @@
   `;
   (document.head || document.documentElement).appendChild(style);
 
+  function safeDecodeURIComponent(value) {
+    const raw = String(value ?? '');
+    try {
+      return decodeURIComponent(raw);
+    } catch {
+      return raw;
+    }
+  }
+
+  function injectCspIntoHtml(rawHtml, cspMeta) {
+    const html = String(rawHtml || '').replace(/^\uFEFF/, '');
+    if (/<head\b[^>]*>/i.test(html)) {
+      return html.replace(/<head\b[^>]*>/i, (m) => `${m}${cspMeta}`);
+    }
+    if (/<html\b[^>]*>/i.test(html)) {
+      return html.replace(/<html\b[^>]*>/i, (m) => `${m}<head>${cspMeta}</head>`);
+    }
+    if (/^\s*<!doctype\b[^>]*>/i.test(html)) {
+      return html.replace(/^\s*<!doctype\b[^>]*>/i, (m) => `${m}<head>${cspMeta}</head>`);
+    }
+    return `<!DOCTYPE html><html><head>${cspMeta}</head><body>${html}</body></html>`;
+  }
+
   function escapeHtml(value) {
     return String(value ?? '')
       .replace(/&/g, '&amp;')
@@ -565,7 +589,7 @@
     host.innerHTML = `
       <div class="agy-sp-toolbar">
         <div class="agy-sp-meta">
-          <span class="agy-sp-title">${escapeHtml(decodeURIComponent(String(uri).split(/[\\/]/).pop() || 'File'))}</span>
+          <span class="agy-sp-title">${escapeHtml(safeDecodeURIComponent(String(uri).split(/[\\/]/).pop() || 'File'))}</span>
           <span class="agy-sp-badge">${escapeHtml(text('正在解析预览…', 'Loading preview…'))}</span>
         </div>
       </div>
@@ -580,7 +604,7 @@
       host.innerHTML = `
         <div class="agy-sp-toolbar">
           <div class="agy-sp-meta">
-            <span class="agy-sp-title">${escapeHtml(decodeURIComponent(String(uri).split(/[\\/]/).pop() || 'File'))}</span>
+            <span class="agy-sp-title">${escapeHtml(safeDecodeURIComponent(String(uri).split(/[\\/]/).pop() || 'File'))}</span>
             <span class="agy-sp-badge">${escapeHtml(text('预览受限', 'Unavailable'))}</span>
           </div>
           <div class="agy-sp-actions">
@@ -680,7 +704,7 @@
       iframe.className = 'agy-sp-html-frame';
       iframe.setAttribute('sandbox', 'allow-scripts');
       const csp = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; font-src data:;">`;
-      iframe.srcdoc = csp + String(data.content || '');
+      iframe.srcdoc = injectCspIntoHtml(data.content || '', csp);
       bodyEl.appendChild(iframe);
       return;
     }
@@ -907,7 +931,7 @@
     const panels = document.querySelectorAll('[data-side-panel-body]');
     for (const panel of panels) {
       const scope = panel.querySelector('[data-side-panel-focus-scope="true"]') || panel;
-      if (getComputedStyle(scope).position === 'static') {
+      if (scope.style.position !== 'relative' && getComputedStyle(scope).position === 'static') {
         scope.style.position = 'relative';
       }
 
@@ -935,7 +959,6 @@
         if (!existingHost || existingHost.dataset.uri !== uri) {
           const host = existingHost || document.createElement('div');
           host.className = 'agy-sp-host';
-          host.setAttribute('data-ag-i18n-skip', 'true');
           host.setAttribute('data-ag-localization-skip', 'true');
           if (!existingHost) scope.appendChild(host);
           mountPreviewIntoContainer(host, uri, {
@@ -955,7 +978,6 @@
             pill.type = 'button';
             pill.className = 'agy-sp-float-pill';
             pill.dataset.uri = uri;
-            pill.setAttribute('data-ag-i18n-skip', 'true');
             pill.setAttribute('data-ag-localization-skip', 'true');
             pill.textContent = '👁️ ' + text('增强预览', 'Rich Preview');
             pill.onclick = () => {
@@ -983,20 +1005,24 @@
     if (!dock) {
       dock = document.createElement('aside');
       dock.id = DOCK_ID;
-      dock.setAttribute('data-ag-i18n-skip', 'true');
       dock.setAttribute('data-ag-localization-skip', 'true');
       document.body.appendChild(dock);
     }
     mountPreviewIntoContainer(dock, uri, { onClose: closeDock });
   }
 
+  let inspectTimer = null;
   function scheduleInspect() {
-    if (disposed || scheduled) return;
-    scheduled = true;
-    requestAnimationFrame(() => {
-      scheduled = false;
-      inspectSidePanels();
-    });
+    if (disposed || scheduled || inspectTimer) return;
+    inspectTimer = setTimeout(() => {
+      inspectTimer = null;
+      if (disposed) return;
+      scheduled = true;
+      requestAnimationFrame(() => {
+        scheduled = false;
+        inspectSidePanels();
+      });
+    }, 120);
   }
 
   function onDocumentClick(event) {
@@ -1043,8 +1069,14 @@
     }, 360);
   }
 
+  const HIGHER_OVERLAY_SEL = '#agy-mermaid-lightbox, .agy-ms-image-preview-overlay, #agy-command-palette-backdrop, #agy-account-menu, #agy-network-doctor-backdrop, #agy-history-search-backdrop, #agy-notifier-backdrop, #agy-pinboard-backdrop, #agy-context-health-backdrop, #agy-prompt-vault-backdrop, .agy-ms-modal-backdrop, #agy-model-manager-backdrop, #agy-token-stats-backdrop, #agy-reverse-proxy-backdrop, #agy-suite-backdrop, #agy-outline-drawer, [role="dialog"]';
+
   function onKeyDown(event) {
     if (event.key === 'Escape' && document.getElementById(DOCK_ID)) {
+      if (document.querySelector(HIGHER_OVERLAY_SEL)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      event.stopImmediatePropagation();
       closeDock();
     }
   }
@@ -1052,7 +1084,28 @@
   document.addEventListener('click', onDocumentClick, true);
   document.addEventListener('keydown', onKeyDown);
 
-  const observer = new MutationObserver(scheduleInspect);
+  function isSidePanelMutation(mutations) {
+    for (const m of mutations) {
+      const target = m.target;
+      if (target instanceof Element) {
+        if (target.closest(`#${DOCK_ID}, .agy-sp-host`)) continue;
+        if (target.closest('[data-side-panel-body]')) return true;
+      }
+      for (const n of m.addedNodes) {
+        if (n.nodeType !== 1) continue;
+        if (n.matches?.('[data-side-panel-body]') || n.querySelector?.('[data-side-panel-body]')) return true;
+      }
+      for (const n of m.removedNodes) {
+        if (n.nodeType !== 1) continue;
+        if (n.matches?.('[data-side-panel-body]') || n.querySelector?.('[data-side-panel-body]')) return true;
+      }
+    }
+    return false;
+  }
+
+  const observer = new MutationObserver((mutations) => {
+    if (isSidePanelMutation(mutations)) scheduleInspect();
+  });
   observer.observe(document.documentElement, { childList: true, subtree: true });
   inspectSidePanels();
 
@@ -1066,6 +1119,10 @@
   window.__agySidePreviewCleanup = () => {
     disposed = true;
     observer.disconnect();
+    if (inspectTimer) {
+      clearTimeout(inspectTimer);
+      inspectTimer = null;
+    }
     document.removeEventListener('click', onDocumentClick, true);
     document.removeEventListener('keydown', onKeyDown);
     document.querySelectorAll('.agy-sp-host, .agy-sp-float-pill').forEach((el) => el.remove());

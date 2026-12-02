@@ -4,11 +4,40 @@ const SIGNATURE_END = "'__ANTIGRAVITY_CHINESE_LOCALIZATION_END__';";
 function buildRendererScript(dictJson, entriesJson) {
   const jsSource = `${SIGNATURE_START}
 (() => {
-    const map = new Map(Object.entries(DICT_PLACEHOLDER));
-    const lowerMap = new Map();
-    for (const [k, v] of map.entries()) lowerMap.set(k.toLowerCase(), v);
+    function norm(s) {
+        if (!s) return '';
+        return s
+            .replace(/\\s+/g, ' ')
+            .replace(/[\\u2018\\u2019\\u2032\\u02BC‘’]/g, "'")
+            .replace(/[\\u201C\\u201D\\u2033“”]/g, '"')
+            .replace(/\\u2026/g, '...')
+            .trim();
+    }
 
-    const longEntries = REPLACEMENT_ENTRIES_PLACEHOLDER;
+    const rawDictEntries = Object.entries(DICT_PLACEHOLDER);
+    const map = new Map(rawDictEntries);
+    const lowerMap = new Map();
+    for (const [k, v] of rawDictEntries) {
+        const nk = norm(k);
+        if (nk && !map.has(nk)) map.set(nk, v);
+    }
+    for (const [k, v] of map.entries()) {
+        const lk = k.toLowerCase();
+        if (!lowerMap.has(lk)) lowerMap.set(lk, v);
+    }
+
+    const longEntries = (() => {
+        const seen = new Set();
+        const out = [];
+        for (const pair of REPLACEMENT_ENTRIES_PLACEHOLDER) {
+            if (!Array.isArray(pair) || !pair[0]) continue;
+            const nk = norm(pair[0]);
+            if (nk.length <= 20 || seen.has(nk)) continue;
+            seen.add(nk);
+            out.push([nk, map.get(nk) || pair[1]]);
+        }
+        return out;
+    })();
     const translatedValues = new WeakMap();
 
     const BLOCKED_CLASSES = ['monaco-editor', 'editor-container', 'terminal', 'output-view', 'debug-console', 'code-view', 'artifact-container', 'suggest-widget'];
@@ -17,41 +46,150 @@ function buildRendererScript(dictJson, entriesJson) {
     const BLOCKED_TEST_IDS = new Set(['user-input-step']);
     const SKIP_TRANSLATION_ATTR = 'data-ag-localization-skip';
 
-    function norm(s) {
-        if (!s) return '';
-        return s.replace(/\\s+/g, ' ').replace(/[‘’]/g, "'").replace(/[“”]/g, '"').trim();
+    let lastOrigPruneAt = 0;
+    let origPruneScheduled = false;
+    let origMutationCount = 0;
+    function pruneDisconnectedOrigMaps(force) {
+        if (typeof window === 'undefined') return;
+        const textMap = window.__agyCnOrigTextValues;
+        const attrMap = window.__agyCnOrigAttrValues;
+        if (!textMap && !attrMap) return;
+        const totalSize = (textMap ? textMap.size : 0) + (attrMap ? attrMap.size : 0);
+        if (totalSize === 0) return;
+        const now = Date.now();
+        if (!force && totalSize < 1500 && now - lastOrigPruneAt < 15000) return;
+        lastOrigPruneAt = now;
+        try {
+            if (textMap && typeof textMap.keys === 'function') {
+                for (const node of textMap.keys()) {
+                    if (!node || !node.isConnected) textMap.delete(node);
+                }
+            }
+            if (attrMap && typeof attrMap.keys === 'function') {
+                for (const el of attrMap.keys()) {
+                    if (!el || !el.isConnected) attrMap.delete(el);
+                }
+            }
+        } catch (_) {}
+    }
+
+    function scheduleOrigPrune(hasRemovals) {
+        if (typeof window === 'undefined') return;
+        const textMap = window.__agyCnOrigTextValues;
+        const attrMap = window.__agyCnOrigAttrValues;
+        const totalSize = (textMap ? textMap.size : 0) + (attrMap ? attrMap.size : 0);
+        if (totalSize === 0) return;
+        if (totalSize >= 1500) {
+            pruneDisconnectedOrigMaps(true);
+            return;
+        }
+        origMutationCount++;
+        if (!hasRemovals && totalSize < 300 && origMutationCount < 25) return;
+        const now = Date.now();
+        if (now - lastOrigPruneAt < 10000) return;
+        origMutationCount = 0;
+        if (origPruneScheduled) return;
+        origPruneScheduled = true;
+        const run = () => {
+            origPruneScheduled = false;
+            if (typeof window !== 'undefined' && window.__agyCnI18nActive === false) return;
+            pruneDisconnectedOrigMaps(true);
+        };
+        if (typeof requestIdleCallback === 'function') {
+            requestIdleCallback(run, { timeout: 2000 });
+        } else {
+            setTimeout(run, 100);
+        }
+    }
+
+    function normalizeWithIndexMap(raw) {
+        let normalized = '';
+        const rawStarts = [];
+        const rawEnds = [];
+        let i = 0;
+        const len = raw.length;
+        while (i < len) {
+            const ch = raw[i];
+            if (/\\s/.test(ch)) {
+                const start = i;
+                while (i < len && /\\s/.test(raw[i])) i++;
+                normalized += ' ';
+                rawStarts.push(start);
+                rawEnds.push(i);
+                continue;
+            }
+            if (ch === '\\u2018' || ch === '\\u2019' || ch === '\\u2032' || ch === '\\u02BC') {
+                normalized += "'";
+                rawStarts.push(i);
+                rawEnds.push(i + 1);
+                i++;
+                continue;
+            }
+            if (ch === '\\u201C' || ch === '\\u201D' || ch === '\\u2033') {
+                normalized += '"';
+                rawStarts.push(i);
+                rawEnds.push(i + 1);
+                i++;
+                continue;
+            }
+            if (ch === '\\u2026') {
+                normalized += '...';
+                rawStarts.push(i, i, i);
+                rawEnds.push(i + 1, i + 1, i + 1);
+                i++;
+                continue;
+            }
+            normalized += ch;
+            rawStarts.push(i);
+            rawEnds.push(i + 1);
+            i++;
+        }
+        return { normalized, rawStarts, rawEnds };
     }
 
     // Long dictionary entries may be replaced inside surrounding UI text, but
     // they must not match inside a larger English identifier or word.
+    // Match against quote/ellipsis/whitespace-normalized text while preserving
+    // surrounding raw characters and edge whitespace.
     function replaceLongDictionaryEntry(value, key, translated) {
-        if (!value || !key || !value.includes(key)) return value;
+        if (!value || !key) return value;
+        const normKey = norm(key);
+        if (!normKey) return value;
 
         const asciiWord = /[A-Za-z0-9_]/;
-        const needsLeftBoundary = asciiWord.test(key[0]);
-        const needsRightBoundary = asciiWord.test(key[key.length - 1]);
+        const needsLeftBoundary = asciiWord.test(normKey[0]);
+        const needsRightBoundary = asciiWord.test(normKey[normKey.length - 1]);
+
+        const { normalized, rawStarts, rawEnds } = normalizeWithIndexMap(value);
+        if (!normalized.includes(normKey)) return value;
+
         let searchFrom = 0;
+        let rawCursor = 0;
         let result = '';
         let changed = false;
 
-        while (searchFrom < value.length) {
-            const index = value.indexOf(key, searchFrom);
+        while (searchFrom < normalized.length) {
+            const index = normalized.indexOf(normKey, searchFrom);
             if (index === -1) break;
 
-            const end = index + key.length;
-            const hasLeftBoundary = !needsLeftBoundary || index === 0 || !asciiWord.test(value[index - 1]);
-            const hasRightBoundary = !needsRightBoundary || end === value.length || !asciiWord.test(value[end]);
-            if (hasLeftBoundary && hasRightBoundary) {
-                result += value.slice(searchFrom, index) + translated;
+            const end = index + normKey.length;
+            const splitsRawChar = (index > 0 && rawStarts[index] === rawStarts[index - 1])
+                || (end < normalized.length && rawEnds[end - 1] === rawEnds[end]);
+            const hasLeftBoundary = !needsLeftBoundary || index === 0 || !asciiWord.test(normalized[index - 1]);
+            const hasRightBoundary = !needsRightBoundary || end === normalized.length || !asciiWord.test(normalized[end]);
+            if (!splitsRawChar && hasLeftBoundary && hasRightBoundary) {
+                const rawStart = rawStarts[index];
+                const rawEnd = rawEnds[end - 1];
+                result += value.slice(rawCursor, rawStart) + translated;
+                rawCursor = rawEnd;
                 searchFrom = end;
                 changed = true;
             } else {
-                result += value.slice(searchFrom, index + 1);
                 searchFrom = index + 1;
             }
         }
 
-        return changed ? result + value.slice(searchFrom) : value;
+        return changed ? result + value.slice(rawCursor) : value;
     }
 
     function translateWithShortcut(val) {
@@ -3858,9 +3996,14 @@ function buildRendererScript(dictJson, entriesJson) {
                     }
                 } else {
                     if (valNorm.length > 20) {
+                        let curNorm = valNorm;
                         for (const [key, translated] of longEntries) {
-                            if (key.length > 20 && key.length <= valNorm.length && valNorm.includes(key)) {
-                                newVal = replaceLongDictionaryEntry(newVal, key, translated);
+                            if (key.length > 20 && key.length <= curNorm.length && curNorm.includes(key)) {
+                                const updated = replaceLongDictionaryEntry(newVal, key, translated);
+                                if (updated !== newVal) {
+                                    newVal = updated;
+                                    curNorm = norm(newVal);
+                                }
                             }
                         }
                     }
@@ -4081,9 +4224,11 @@ function buildRendererScript(dictJson, entriesJson) {
 
     const observer = new MutationObserver(mutations => {
         let hasChildAdditions = false;
+        let hasChildRemovals = false;
         for (const m of mutations) {
             if (m.type === 'childList') {
                 if (m.addedNodes.length > 0) hasChildAdditions = true;
+                if (m.removedNodes.length > 0) hasChildRemovals = true;
                 for (const n of m.addedNodes) translateNode(n);
             } else if (m.type === 'characterData') {
                 translateNode(m.target);
@@ -4094,6 +4239,7 @@ function buildRendererScript(dictJson, entriesJson) {
         if (hasChildAdditions) {
             mountClaudeStartPageHero();
         }
+        scheduleOrigPrune(hasChildRemovals);
     });
 
     const obsOpts = {

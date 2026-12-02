@@ -173,6 +173,7 @@
     if (!el) {
       el = document.createElement("style");
       el.id = STYLE_ID;
+      el.setAttribute("data-ag-localization-skip", "true");
       (document.head || document.documentElement).appendChild(el);
     }
     if (el.textContent !== css) el.textContent = css;
@@ -217,7 +218,6 @@
   function buildWidget() {
     const root = document.createElement("div");
     root.id = WIDGET_ID;
-    root.setAttribute("data-ag-i18n-skip", "true");
     root.setAttribute("data-ag-localization-skip", "true");
     root.innerHTML = `
       <span class="agy-ts-label"></span>
@@ -297,16 +297,30 @@
     }
   } catch (_) {}
 
-  let rafScheduled = false;
-  const observer = new MutationObserver(() => {
-    if (rafScheduled) return;
-    rafScheduled = true;
-    requestAnimationFrame(() => {
+  let throttleTimer = null;
+  let rafId = 0;
+  function scheduleSync() {
+    if (disposed || throttleTimer || rafId) return;
+    throttleTimer = setTimeout(() => {
+      throttleTimer = null;
       if (disposed) return;
-      rafScheduled = false;
-      applyThemeClasses(getSavedMode());
-      checkAndMount();
-    });
+      rafId = requestAnimationFrame(() => {
+        rafId = 0;
+        if (disposed) return;
+        applyThemeClasses(getSavedMode());
+        if (document.querySelector(".settings-modal-container")) {
+          checkAndMount();
+        }
+      });
+    }, 120);
+  }
+
+  const observer = new MutationObserver((mutations) => {
+    for (const m of mutations) {
+      if (m.target instanceof Element && m.target.closest(`#${WIDGET_ID}`)) continue;
+      scheduleSync();
+      break;
+    }
   });
 
   observer.observe(document.documentElement, {
@@ -314,19 +328,31 @@
     subtree: true
   });
 
-  const onSuiteSettings = () => syncWidgetState();
+  const onSuiteSettings = () => {
+    applyThemeClasses(getSavedMode());
+    syncWidgetState();
+  };
   window.addEventListener("agy-suite-settings-updated", onSuiteSettings);
 
-  window.__AGY_THEME_SWITCHER = {
+  const switcherApi = {
     getMode: getSavedMode,
     setMode: setThemeMode,
     getResolvedTheme: () => (resolveIsDark(getSavedMode()) ? "dark" : "light"),
     applyTheme: applyThemeClasses
   };
+  window.__AGY_THEME_SWITCHER = switcherApi;
 
   window.__agyThemeSwitcherCleanup = () => {
     if (disposed) return;
     disposed = true;
+    if (throttleTimer) {
+      clearTimeout(throttleTimer);
+      throttleTimer = null;
+    }
+    if (rafId && typeof cancelAnimationFrame === "function") {
+      cancelAnimationFrame(rafId);
+      rafId = 0;
+    }
     window.removeEventListener("agy-suite-settings-updated", onSuiteSettings);
     try {
       observer.disconnect();
@@ -341,5 +367,8 @@
     for(const entry of originalTheme){for(const [name,present] of entry.classes)entry.el.classList.toggle(name,present);for(const [name,value] of entry.attrs){if(value===null)entry.el.removeAttribute(name);else entry.el.setAttribute(name,value);}}
     const wasDark=originalTheme.some(entry=>entry.classes.get('dark')||entry.classes.get('theme-dark')||entry.classes.get('dark-theme'));
     try{window.electronNative?.setTitleBarOverlay?.({color:wasDark?'#131313':'#FAFAFA',symbolColor:wasDark?'#FAFAFA':'#383A42',height:30});}catch{}
+    if (window.__AGY_THEME_SWITCHER === switcherApi) {
+      delete window.__AGY_THEME_SWITCHER;
+    }
   };
 })();
