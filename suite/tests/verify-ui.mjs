@@ -7,16 +7,19 @@ try{
   const storage=()=>{const values=new Map();return {getItem:key=>values.has(key)?values.get(key):null,setItem:(key,value)=>values.set(key,String(value)),removeItem:key=>values.delete(key),clear:()=>values.clear(),key:index=>[...values.keys()][index]||null,get length(){return values.size;}};};
   Object.defineProperty(w,'localStorage',{value:storage()});Object.defineProperty(w,'sessionStorage',{value:storage()});
   const results=[],assert=(value,message)=>{if(!value)throw Error(message);results.push(message);},pause=ms=>new Promise(r=>setTimeout(r,ms));
-  let settings={version:1,skin:false,i18n:true,accounts:false,api:false,reverseProxy:false,guardian:false,outline:true,showOutlinePill:false,prompts:true,sidePreview:true,tokenSpeed:true,replyFont:'serif',replySize:'standard',readingWidth:'standard',showUsage:false,showQuota:true,quotaReminder:true};
+  let settings={version:1,skin:false,i18n:true,accounts:false,api:false,reverseProxy:false,guardian:false,outline:true,showOutlinePill:false,prompts:true,pinboard:true,secretShield:true,sidePreview:true,tokenSpeed:true,tokenStats:true,geminiPet:true,historySearch:true,contextHealth:true,notifier:true,networkDoctor:true,commandPalette:true,replyFont:'serif',replySize:'standard',readingWidth:'standard',showUsage:false,showQuota:true,quotaReminder:true};
   let proxyPoolEmails=[],proxyPort=19824,proxyStrategy='round-robin',proxyKey='sk-agy-local-fixturekey1234';
   let vaultPrompts=[{id:'tpl-1',title:'Audit Module',category:'Engineering',pinned:true,content:'Audit {{module}} with constraint {{limit:zero-regression}}.'}];
   let pinItems=[];
+  let tokenStatEvents=[{turnId:'seed-1',ts:Date.now()-3600000,source:'official',calibrated:false,modelId:'gemini-4',modelName:'Gemini 4 Pro',inputTokens:12000,outputTokens:2400,cacheReadTokens:8000,thinkingTokens:600,totalTokens:14400,tokPerSec:82.5,peakTokPerSec:96.0}];
+  let recordedTokenTurnIds=[];
+  let notifierCfg={version:1,enabled:true,onlyWhenUnfocused:true,minDurationSec:15,debounceSec:10,sound:{enabled:true,preset:'chime',volume:0.45},toast:{enabled:true},quietHours:{enabled:false,start:'23:00',end:'08:00'},events:{completed:true,approval:true,error:true,quotaRecovered:true},webhook:{enabled:false,provider:'feishu',urlConfigured:false,urlMasked:'',hasSecret:false}};
   let posts=0,quotaCalls=0,switches=0,imported,discoverCalls=0,quotaFailure=false,holdSettings=false,releaseSettings=null,failSettings=false,holdInitial=true,releaseInitial,usageExchanges=[],savedModels=[],activeMode='official',activeModelId=null;
   const account=(email,percent,isCurrent)=>({email,label:email,isCurrent,quotaSummary:{updatedAt:new Date().toISOString(),groups:[{displayName:'Gemini',buckets:[{displayName:'Gemini',remainingPercent:percent}]}]}});
   let accounts=[account('main@example.test',8,true),account('backup@example.test',100,false)];
   const providers=[{id:'fixture-provider',name:'Fixture',baseUrl:'https://fixture.test/v1',protocol:'openai',hasApiKey:true}];
   d.documentElement.setAttribute('style','--shell:#FAFAFA;--sidebar:#FAFAFA;--glass:#FFFFFF;--onyx-selected:#FFFFFF;');
-  d.body.innerHTML='<div class="agy-inset-shell"><div class="contents" style="--color-sidebar: var(--shell-canvas); --sidebar: var(--shell-canvas);"><nav class="bg-sidebar"><a href="/" data-testid="new-conversation-button">New conversation</a><a href="/customizations">Customizations</a><button id="feedback-btn">Give Feedback</button></nav></div></div><div data-testid="settings-content"><h1>Settings</h1><div id="plan-title">Your Plan: Google AI Ultra</div><p id="plan-desc">You are subscribed to the best Google AI plan.</p><div id="account-row"><span>Email</span><span>main@example.test</span><button id="signout-btn">Sign out</button></div><h3 id="remote-data-h">Remote Agents Data</h3><div id="remote-data-del">Delete All Remote Agents Data</div></div><section id="onboarding-fixture"><h1 id="ob-title">One last thing before getting started...</h1><p id="ob-sub">A few things to know, and a couple settings to review.</p><h3 id="ob-opt">Optimized for you</h3><p id="ob-opt-p">Customize your experience across the agent, plugins, and product from the settings and marketplace. We won\\'t show you ads or let advertisers influence what Antigravity says.</p><h3 id="ob-safe">Built to help, not hurt</h3><p id="ob-safe-p">Automated safeguards help to protect your conversations from insecure or unsafe content. That being said, users should be aware of potential agentic risks, including data exfiltration.</p><h3 id="ob-ctrl">You are in control</h3><p id="ob-ctrl-p">Antigravity\\'s agents are powerful and will help you get a lot done better and faster than before, but still make sure to verify the actions taken by the agent.</p><label id="ob-improve"><span>Help us improve Antigravity.</span> Allow Google to collect and use your Interactions data, subject to the <a href="#tos">Google Antigravity Terms of Service</a> and <a href="#pp">Google Privacy Policy</a>. You can control this from your settings at any point.</label><div id="ob-news"><span>Stay up to date.</span><span>Sign up for newsletters, tips and tricks, and other notifications about Antigravity.</span></div></section><button id="translate-me">Settings</button><span id="effort-ex">Extra High</span><span id="new-badge">New</span><button id="voice-inline">Use Fola</button><button id="voice-split"><span>Use </span><span>Fola</span></button><p id="voice-prose">Use Fola</p><h2 id="native-welcome">Welcome back, 谢忱轩. Where should we pick up?</h2><button id="checkout-btn" aria-label="Turn 2 of 4">Local Checkout</button><button id="history-top" aria-label="No more older messages, showing 92 of 92"></button><main><div data-testid="user-input-step"><div data-quotable="true">Design a cache module</div><button id="undo-turn-btn" aria-label="Undo to this point"></button></div><div data-testid="planner-response-text"><h2>Architecture</h2><p>A <strong>fast</strong> LRU cache.</p><div class="rounded-xl bg-muted border"><div class="border-b">js</div><pre><code>const cap = 64;</code></pre></div></div><div data-testid="user-input-step"><div data-quotable="true">Add benchmark table</div></div><div data-testid="planner-response-text"><table><tr><th>Metric</th><th>Ops</th></tr><tr><td>Hit</td><td>1.2M</td></tr></table></div><div data-testid="agent-input-box"><div data-lexical-editor="true" contenteditable="true"></div><button data-testid="model-selector-trigger">Gemini</button><button data-testid="send-button">Send</button></div></main><div data-side-panel-body="true" style="width:420px;height:500px;position:relative"><div data-side-panel-focus-scope="true" style="width:100%;height:100%;position:relative"></div></div>';
+  d.body.innerHTML='<div class="agy-inset-shell"><div class="contents" style="--color-sidebar: var(--shell-canvas); --sidebar: var(--shell-canvas);"><nav class="bg-sidebar"><a href="/" data-testid="new-conversation-button">New conversation</a><a href="/customizations">Customizations</a><button id="feedback-btn">Give Feedback</button></nav></div></div><div data-testid="settings-content"><h1>Settings</h1><div id="plan-title">Your Plan: Google AI Ultra</div><p id="plan-desc">You are subscribed to the best Google AI plan.</p><div id="account-row"><span>Email</span><span>main@example.test</span><button id="signout-btn">Sign out</button></div><h3 id="remote-data-h">Remote Agents Data</h3><div id="remote-data-del">Delete All Remote Agents Data</div></div><section id="onboarding-fixture"><h1 id="ob-title">One last thing before getting started...</h1><p id="ob-sub">A few things to know, and a couple settings to review.</p><h3 id="ob-opt">Optimized for you</h3><p id="ob-opt-p">Customize your experience across the agent, plugins, and product from the settings and marketplace. We won\\'t show you ads or let advertisers influence what Antigravity says.</p><h3 id="ob-safe">Built to help, not hurt</h3><p id="ob-safe-p">Automated safeguards help to protect your conversations from insecure or unsafe content. That being said, users should be aware of potential agentic risks, including data exfiltration.</p><h3 id="ob-ctrl">You are in control</h3><p id="ob-ctrl-p">Antigravity\\'s agents are powerful and will help you get a lot done better and faster than before, but still make sure to verify the actions taken by the agent.</p><label id="ob-improve"><span>Help us improve Antigravity.</span> Allow Google to collect and use your Interactions data, subject to the <a href="#tos">Google Antigravity Terms of Service</a> and <a href="#pp">Google Privacy Policy</a>. You can control this from your settings at any point.</label><div id="ob-news"><span>Stay up to date.</span><span>Sign up for newsletters, tips and tricks, and other notifications about Antigravity.</span></div></section><button id="translate-me">Settings</button><span id="effort-ex">Extra High</span><span id="new-badge">New</span><button id="voice-inline">Use Fola</button><button id="voice-split"><span>Use </span><span>Fola</span></button><p id="voice-prose">Use Fola</p><h2 id="native-welcome">Welcome back, 测试用户. Where should we pick up?</h2><button id="checkout-btn" aria-label="Turn 2 of 4">Local Checkout</button><button id="history-top" aria-label="No more older messages, showing 92 of 92"></button><main><div data-testid="user-input-step"><div data-quotable="true">Design a cache module</div><button id="undo-turn-btn" aria-label="Undo to this point"></button></div><div data-testid="planner-response-text"><h2>Architecture</h2><p>A <strong>fast</strong> LRU cache.</p><div class="rounded-xl bg-muted border"><div class="border-b">js</div><pre><code>const cap = 64;</code></pre></div></div><div data-testid="user-input-step"><div data-quotable="true">Add benchmark table</div></div><div data-testid="planner-response-text"><table><tr><th>Metric</th><th>Ops</th></tr><tr><td>Hit</td><td>1.2M</td></tr></table></div><div data-testid="agent-input-box"><div data-lexical-editor="true" contenteditable="true"></div><button data-testid="model-selector-trigger">Gemini</button><button data-testid="send-button">Send</button></div></main><div data-side-panel-body="true" style="width:420px;height:500px;position:relative"><div data-side-panel-focus-scope="true" style="width:100%;height:100%;position:relative"></div></div>';
   const nativeStyle=d.createElement('style');nativeStyle.textContent='body{background:#fafafa;color:#383a42;font-family:system-ui}';d.head.appendChild(nativeStyle);const nativeBackground=w.getComputedStyle(d.body).backgroundColor,nativeFont=w.getComputedStyle(d.querySelector('[data-testid="planner-response-text"]')).fontFamily;
   w.requestAnimationFrame=fn=>w.setTimeout(fn,0);
   const editor=d.querySelector('[data-lexical-editor]'),root={getWritable:()=>({clear:()=>{editor.textContent='';}})};
@@ -28,6 +31,30 @@ try{
     else if(value.includes('/api/suite/prompts')){if(options.method==='POST'){if(body.action==='upsert'){const item={id:body.prompt.id||'tpl-new',...body.prompt};vaultPrompts=[item,...vaultPrompts.filter(p=>p.id!==item.id)];}else if(body.action==='import'){for(const raw of (body.prompts||[])){const item={id:raw.id||'tpl-imp',...raw};vaultPrompts=[item,...vaultPrompts.filter(p=>p.id!==item.id)];}}else if(body.action==='delete')vaultPrompts=vaultPrompts.filter(p=>p.id!==body.id);}payload.prompts=vaultPrompts;}
     else if(value.includes('/api/suite/pinboard')){if(options.method==='POST'){if(body.action==='upsert'){const p={id:body.pin.id||'pin-1',enabled:true,...body.pin};pinItems=[p,...pinItems.filter(x=>x.id!==p.id)];}else if(body.action==='toggle'){pinItems=pinItems.map(x=>x.id===body.id?{...x,enabled:Boolean(body.enabled)}:x);}else if(body.action==='delete'){pinItems=pinItems.filter(x=>x.id!==body.id);}else if(body.action==='clear'){pinItems=[];}}payload.pins=pinItems;}
     else if(value.includes('/api/suite/file-preview')){const u=new URL(value).searchParams.get('uri')||'';if(u.endsWith('.docx'))payload={ok:true,kind:'docx',fileName:'spec.docx',filePath:'D:/spec.docx',size:4096,blocks:[{type:'heading',level:1,text:'Design Doc'},{type:'table',rows:[['Key','Val'],['Mode','Zero-ASAR']]}]};else if(u.endsWith('.pdf'))payload={ok:true,kind:'pdf',fileName:'paper.pdf',filePath:'D:/paper.pdf',size:8192,pageCount:5,streamable:true};else if(u.endsWith('.csv'))payload={ok:true,kind:'table',fileName:'bench.csv',filePath:'D:/bench.csv',size:512,encoding:'UTF-16LE',rows:[['Model','TPS'],['Gemini 4','210']]};}
+    else if(value.includes('/api/suite/token-stats')){
+      if(options.method==='POST'&&body.action==='record'&&body.turn){const t=body.turn;recordedTokenTurnIds.push(String(t.turnId||''));const tot=(Number(t.inputTokens)||0)+(Number(t.outputTokens)||0);tokenStatEvents=[...tokenStatEvents.filter(e=>e.turnId!==t.turnId),{...t,totalTokens:Number(t.totalTokens)||tot}];}
+      const totIn=tokenStatEvents.reduce((s,e)=>s+(e.inputTokens||0),0),totOut=tokenStatEvents.reduce((s,e)=>s+(e.outputTokens||0),0),totCache=tokenStatEvents.reduce((s,e)=>s+(e.cacheReadTokens||0),0),totAll=tokenStatEvents.reduce((s,e)=>s+(e.totalTokens||0),0);
+      const todayKey=new Date().toISOString().slice(0,10);
+      payload={ok:true,stats:{range:'7d',source:'all',totals:{turns:tokenStatEvents.length,calibratedTurns:tokenStatEvents.filter(e=>e.calibrated).length,estimatedTurns:tokenStatEvents.filter(e=>!e.calibrated).length,inputTokens:totIn,outputTokens:totOut,cacheReadTokens:totCache,thinkingTokens:600,totalTokens:totAll,avgTokPerSec:84.2,peakTokPerSec:96.0},bySource:{official:{turns:tokenStatEvents.length,inputTokens:totIn,outputTokens:totOut,cacheReadTokens:totCache,totalTokens:totAll},relay:{turns:0,inputTokens:0,outputTokens:0,cacheReadTokens:0,totalTokens:0},proxy:{turns:0,inputTokens:0,outputTokens:0,cacheReadTokens:0,totalTokens:0}},byModel:[{modelId:'gemini-4',modelName:'Gemini 4 Pro',source:'official',calibrated:false,turns:tokenStatEvents.length,inputTokens:totIn,outputTokens:totOut,cacheReadTokens:totCache,totalTokens:totAll,avgTokPerSec:84.2}],daily:[{date:todayKey,label:todayKey.slice(5),turns:tokenStatEvents.length,inputTokens:totIn,outputTokens:totOut,cacheReadTokens:totCache,totalTokens:totAll,official:totAll,relay:0,proxy:0}],hourly:[{hour:10,label:'10:00',turns:tokenStatEvents.length,totalTokens:totAll,official:totAll,relay:0,proxy:0}]}};
+    }
+    else if(value.includes('/api/suite/history')){
+      const u=new URL(value),act=u.searchParams.get('action')||body.action||'search';
+      if(act==='storage'){payload={ok:true,brainDir:'~/.gemini/antigravity/brain',activeConvId:'conv-active-1',conversationCount:2,totalBytes:52428800,totalCleanableBytes:41943040,durationMs:18,items:[{convId:'conv-old-1',title:'Legacy Architecture Audit',model:'gemini-4',updatedAt:new Date(Date.now()-10*86400000).toISOString(),updatedAtMs:Date.now()-10*86400000,ageDays:10,isActive:false,activeReason:'',hasProtectedFiles:false,totalBytes:46000000,cleanableBytes:41943040,breakdown:{mediaBytes:20971520,tempMediaBytes:20971520,browserBytes:0,fullLogBytes:0,stepsBytes:0,transcriptBytes:1048576,artifactBytes:102400,uploadedBytes:0,otherBytes:0}},{convId:'conv-active-1',title:'Current Active Session',model:'gemini-4',updatedAt:new Date().toISOString(),updatedAtMs:Date.now(),ageDays:0,isActive:true,activeReason:'current',hasProtectedFiles:false,totalBytes:6428800,cleanableBytes:1048576,breakdown:{mediaBytes:1048576,tempMediaBytes:0,browserBytes:0,fullLogBytes:0,stepsBytes:0,transcriptBytes:512000,artifactBytes:0,uploadedBytes:0,otherBytes:0}}]};}
+      else if(act==='clean'){payload={ok:true,mode:body.mode||'cache',recycledTargets:2,cleanedConversations:1,freedBytes:41943040,results:[{convId:'conv-old-1',bytes:41943040}],skipped:[]};}
+      else{const q=(u.searchParams.get('q')||'').trim();payload={ok:true,query:q,regex:false,caseSensitive:false,scope:'all',totalConversations:2,matchedConversations:1,totalHits:q?1:0,durationMs:9,results:[{convId:'conv-old-1',title:'Legacy Architecture Audit',model:'gemini-4',updatedAt:new Date(Date.now()-10*86400000).toISOString(),updatedAtMs:Date.now()-10*86400000,messageCount:12,artifactCount:1,artifacts:['walkthrough.md'],totalBytes:46000000,cleanableBytes:41943040,hitCount:q?1:0,matches:q?[{source:'assistant',label:'AI',stepIndex:2,createdAt:new Date().toISOString(),before:'Verified ',match:q,after:' in zero-asar design.'}]:[]}]};}
+    }
+    else if(value.includes('/api/suite/context-health')){
+      payload={ok:true,report:{version:1,generatedAt:Date.now(),offlineFallback:false,context:{convId:'conv-speed-a',transcriptFound:true,model:'gemini-4-hydrogen-medium',calibrated:true,usedTokens:76000,cachedTokens:66880,freshTokens:9120,lastOutputTokens:620,contextWindow:200000,remainingTokens:124000,occupancyPct:38,status:'healthy'},cache:{status:'healthy',severity:'ok',calibrated:true,turnsWithUsage:4,latestHitRate:88,warmAvgHitRate:86,totalCachedTokens:210000,totalFreshInputTokens:34000,cliffDrop:null,history:[{turn:1,hitRate:0,cachedTokens:0,freshTokens:22000,totalPromptTokens:22000},{turn:2,hitRate:84,cachedTokens:32000,freshTokens:6000,totalPromptTokens:38000},{turn:3,hitRate:87,cachedTokens:50000,freshTokens:7500,totalPromptTokens:57500},{turn:4,hitRate:88,cachedTokens:66880,freshTokens:9120,totalPromptTokens:76000}]},bloat:{rulesPoolLimitTokens:20000,singleRuleLimitBytes:24576,rules:{count:1,totalBytes:2048,estimatedTokens:512,poolPct:3,oversizedCount:0,items:[{path:'~/GEMINI.md',bytes:2048,estimatedTokens:512,oversized:false}]},skills:{count:2,alwaysOnTokens:320,fullTokens:1800,items:[{name:'demo-skill',alwaysOnTokens:160,fullTokens:900}]},mcp:{totalCount:2,enabledCount:1,estimatedSchemaTokens:1200,items:[{name:'github',enabled:true,estimatedTokens:1200}]},alwaysOnEstimatedTokens:2032},ignore:{workspaceDetected:true,workspaceName:'demo-repo',exists:false,existingCount:0,missingRecommended:[{pattern:'node_modules/',reasonZh:'依赖目录',reasonEn:'Dependencies',detectedInWorkspace:true},{pattern:'dist/',reasonZh:'构建产物',reasonEn:'Build output',detectedInWorkspace:false}],templatePreview:'# .antigravityignore\\nnode_modules/\\ndist/\\n'},recommendations:[],recentConversations:[{convId:'conv-speed-a',title:'Demo Chat',updatedAtMs:Date.now()}]}};
+    }
+    else if(value.includes('/api/suite/notify')){
+      if(options.method==='POST'&&body.action==='save'&&body.config)notifierCfg={...notifierCfg,...body.config};
+      payload={ok:true,config:notifierCfg,delivered:true};
+    }
+    else if(value.includes('/api/suite/network-doctor')){
+      const mkProbe=()=>({avgMs:18,minMs:14,maxMs:23,lossRate:0,successCount:3,samples:[{attempt:1,ok:true,latencyMs:14,protocol:'TLSv1.3'},{attempt:2,ok:true,latencyMs:17,protocol:'TLSv1.3'},{attempt:3,ok:true,latencyMs:23,protocol:'TLSv1.3'}]});
+      payload={ok:true,report:{version:1,checkedAt:new Date().toISOString(),durationMs:320,score:98,grade:{zh:'极佳',en:'Excellent'},dimensions:[{id:'systemProxy',status:'healthy',score:20,maxScore:20,title:{zh:'系统代理配置',en:'System Proxy'},summary:{zh:'回环排除正常',en:'Loopback bypass ok'},metrics:{effectiveProxyUrl:'http://127.0.0.1:7897',source:'registry',loopbackBypassOk:true}},{id:'cloudcodeTls',status:'healthy',score:20,maxScore:20,title:{zh:'CloudCode TLS 探测',en:'CloudCode TLS'},summary:{zh:'代理握手 18ms',en:'Proxy TLS 18ms'},metrics:{host:'daily-cloudcode-pa.googleapis.com',activeRoute:'proxy',direct:mkProbe(),proxy:mkProbe()}},{id:'geminiTls',status:'healthy',score:20,maxScore:20,title:{zh:'Gemini API TLS 探测',en:'Gemini API TLS'},summary:{zh:'代理握手 18ms',en:'Proxy TLS 18ms'},metrics:{host:'generativelanguage.googleapis.com',activeRoute:'proxy',direct:mkProbe(),proxy:mkProbe()}},{id:'daemon19823',status:'healthy',score:15,maxScore:15,title:{zh:'本机套件守护',en:'Local Daemon'},summary:{zh:'127.0.0.1:19823 在线',en:'127.0.0.1:19823 online'},metrics:{port:19823,reachable:true,latencyMs:2,pid:1234,inproc:false,activeRequests:0}},{id:'reverseProxy19824',status:'standby',score:10,maxScore:10,title:{zh:'本地反代状态',en:'Reverse Proxy'},summary:{zh:'默认关闭',en:'Default off'},metrics:{port:19824,configuredEnabled:false,listening:false,selectedAccountsCount:0}},{id:'languageServer',status:'healthy',score:15,maxScore:15,title:{zh:'Language Server 进程',en:'Language Server'},summary:{zh:'内存正常 420 MB',en:'Healthy RAM 420 MB'},metrics:{processCount:1,totalMemoryMB:420,peakMemoryMB:420,proxyConnections:2,directHttpsConnections:0,totalConnections:2,antigravityProcessCount:4,antigravityTotalMemoryMB:680}}],recommendations:[{severity:'healthy',zh:'所有 6 项检测均正常通过。',en:'All 6 checks passed.'}],textReport:'Score: 98/100'}};
+    }
+    else if(value.includes('/api/suite/modules')){payload={ok:true,catalog:{categories:[],modules:[],presets:{}}};}
     else if(value.includes('/api/models/discover')){discoverCalls++;payload.models=['model-a','model-b','model-c'];payload.endpointUrl='https://fixture.test/v1/models';}
     else if(value.includes('/api/models/import')){imported=body;savedModels=(body.modelIds||[]).map((id,idx)=>({id:'mdl-'+idx,name:idx===0?'Slow Node':'Fast Node',modelId:id,protocol:'openai',baseUrl:'https://fixture.test/v1',apiKeyMasked:'sk-***',lastTestOk:null,lastTestLatencyMs:null}));payload.models=savedModels;payload.state={models:savedModels,activeMode,activeModelId,providers};}
     else if(value.includes('/api/models/test')){const m=savedModels.find(x=>x.id===body.id);const ms=m?.modelId==='model-c'?125:680;if(m){m.lastTestOk=true;m.lastTestLatencyMs=ms;}payload.result={ok:true,latencyMs:ms,resolvedProtocol:'openai',endpointUrl:'https://fixture.test/v1/chat/completions',replyPreview:'OK'};}
@@ -44,8 +71,8 @@ try{
     assert(d.querySelector('#agy-suite-sidebar-button')&&!d.querySelector('#agy-suite-center'),'suite is accessible from the sidebar without adding content to native settings');
     d.querySelector('#agy-suite-sidebar-button').focus();d.querySelector('#agy-suite-sidebar-button').click();await pause(30);
     assert(d.querySelector('#agy-suite-center[role=dialog][aria-modal=true]'),'sidebar opens the independent suite dialog');
-    assert(d.querySelectorAll('#agy-suite-center [role=switch]').length===14,'five independent modules (including default-off reverse proxy) and outline, outline pill, prompt vault, side preview, token speed, quota, usage, reminders and recovery switches are accessible');
-    assert(d.querySelectorAll('.suite-feature').length===5&&d.querySelectorAll('#agy-suite-center h3').length===3,'control center groups five module cards, appearance and background preferences');
+    assert(d.querySelectorAll('#agy-suite-center [role=switch]').length===23,'all 19 modular switches (including geminiPet, tokenStats, historySearch, contextHealth, notifier, networkDoctor, pinboard, secretShield, commandPalette & default-off reverseProxy/guardian) plus display/background switches are accessible');
+    assert(d.querySelectorAll('.suite-feature').length===18&&d.querySelectorAll('#agy-suite-center h3').length===4&&d.querySelectorAll('#agy-suite-center .suite-quick-pill').length===10&&!!d.querySelector('.suite-feature-pet'),'control center groups 6 core/companion cards (2x2 + 2 full-width), 12 workbench/diagnostics cards (6x2), appearance and display/background sections with 10 quickbar pills');
     assert(!d.querySelector('[data-setting=reverseProxy]').checked&&d.querySelector('#agy-suite-proxy-risk')?.textContent.includes('反代存在风险')&&d.querySelector('#agy-suite-proxy-risk')?.textContent.includes('封号')&&!d.querySelector('#agy-rp-sidebar-btn'),'standalone reverse proxy defaults off with explicit account-ban risk warning and hidden sidebar entry');
     d.querySelector('#agy-suite-open-proxy').click();await pause(40);
     assert(!!d.getElementById('agy-reverse-proxy-style')&&w.getComputedStyle(d.getElementById('agy-reverse-proxy-backdrop')).position==='fixed'&&d.querySelector('#agy-reverse-proxy-modal[role=dialog]')&&d.querySelector('#agy-proxy-risk-warning')?.textContent.includes('反代存在风险')&&d.querySelector('#agy-proxy-risk-warning')?.textContent.includes('封号')&&d.querySelector('#agy-reverse-proxy-modal')?.textContent.includes('sk-agy-local-'),'clicking pool config opens standalone reverse proxy modal with fixed overlay styling, API key, and prominent ban-risk warning');
@@ -67,19 +94,19 @@ try{
     assert(!d.querySelector('#agy-suite-center')&&d.activeElement.id==='agy-suite-sidebar-button','Escape closes the dialog and restores focus to the sidebar');
     d.querySelector('#agy-suite-sidebar-button').click();
     assert(d.querySelector('#translate-me').textContent==='设置'&&!d.querySelector('#agy-claude-skin')&&!w.__AGY_MODEL_SWITCHER&&!d.querySelector('#agy-account-badge'),'Chinese localization runs independently without skin or account/API modules');
-    assert(d.querySelector('#native-welcome').textContent==='欢迎回来，谢忱轩。今天从哪里继续？'&&d.querySelector('#checkout-btn').textContent==='本地检出'&&d.querySelector('#checkout-btn').getAttribute('aria-label')==='第 2 / 4 轮'&&d.querySelector('#history-top').getAttribute('aria-label')==='没有更早的消息了（已显示 92 / 92）'&&d.querySelector('#undo-turn-btn').getAttribute('aria-label')==='回退到此处','dynamic welcome, history-end, turn and user-step action aria-labels localize cleanly without touching user prompt text');
+    assert(d.querySelector('#native-welcome').textContent==='欢迎回来，测试用户。今天从哪里继续？'&&d.querySelector('#checkout-btn').textContent==='本地检出'&&d.querySelector('#checkout-btn').getAttribute('aria-label')==='第 2 / 4 轮'&&d.querySelector('#history-top').getAttribute('aria-label')==='没有更早的消息了（已显示 92 / 92）'&&d.querySelector('#undo-turn-btn').getAttribute('aria-label')==='回退到此处','dynamic welcome, history-end, turn and user-step action aria-labels localize cleanly without touching user prompt text');
     assert(d.querySelector('#plan-title').textContent==='当前套餐：Google AI Ultra'&&d.querySelector('#plan-desc').textContent==='您已订阅最高等级的 Google AI 套餐。'&&d.querySelector('#feedback-btn').textContent==='意见反馈'&&d.querySelector('#remote-data-h').textContent==='远程智能体数据'&&d.querySelector('#remote-data-del').textContent==='删除所有远程智能体数据','Account settings plan tier, feedback and remote agent data strings localize accurately');
     assert(d.querySelector('#effort-ex').textContent==='极高'&&d.querySelector('#new-badge').textContent==='新'&&d.querySelector('#voice-inline').textContent==='使用 Fola'&&d.querySelector('#voice-split').textContent==='使用 Fola'&&d.querySelector('#voice-prose').textContent==='Use Fola','model effort level, New badge, and button-scoped voice CTA localize without touching prose');
     assert(d.querySelector('#ob-title').textContent==='开始前还有最后几件事……'&&d.querySelector('#ob-sub').textContent==='有几件事需要了解，还有几项设置需要确认。'&&d.querySelector('#ob-opt').textContent==='为你量身定制'&&d.querySelector('#ob-safe').textContent==='旨在帮助，而非伤害'&&d.querySelector('#ob-ctrl').textContent==='由你掌控'&&d.querySelector('#ob-improve').textContent.includes('帮助我们改进 Antigravity。')&&d.querySelector('#ob-improve').textContent.includes('允许 Google 收集并使用你的互动数据，但须遵守')&&d.querySelector('#ob-improve').textContent.includes('。你可以随时在设置中控制这一项。')&&!d.querySelector('#ob-improve').textContent.includes('Allow Google')&&d.querySelector('#ob-news').textContent.includes('及时了解最新动态。')&&d.querySelector('#ob-news').textContent.includes('订阅新闻简报'),'first-run onboarding page headings, descriptions, and multi-link consent notice localize completely');
     await w.__agySuite.save({i18n:false,api:true});await pause(150);
     assert(d.querySelector('#agy-suite-sidebar-button').nextElementSibling?.matches('[data-agy-custom-api-nav="1"]'),'suite entry sits directly above the relay API entry');
-    assert(d.querySelector('#translate-me').textContent==='Settings'&&d.querySelector('#ob-title').textContent==='One last thing before getting started...'&&d.querySelector('#ob-improve').textContent.includes('Allow Google to collect and use your Interactions data')&&d.querySelector('#effort-ex').textContent==='Extra High'&&d.querySelector('#new-badge').textContent==='New'&&d.querySelector('#voice-inline').textContent==='Use Fola'&&d.querySelector('#voice-split').textContent==='Use Fola'&&d.querySelector('#native-welcome').textContent==='Welcome back, 谢忱轩. Where should we pick up?'&&d.querySelector('#checkout-btn').getAttribute('aria-label')==='Turn 2 of 4'&&d.querySelector('#undo-turn-btn').getAttribute('aria-label')==='Undo to this point'&&!w.__agyCnI18nActive&&!!w.__AGY_MODEL_SWITCHER,'disabling localization restores static and dynamic English while API remains usable');
+    assert(d.querySelector('#translate-me').textContent==='Settings'&&d.querySelector('#ob-title').textContent==='One last thing before getting started...'&&d.querySelector('#ob-improve').textContent.includes('Allow Google to collect and use your Interactions data')&&d.querySelector('#effort-ex').textContent==='Extra High'&&d.querySelector('#new-badge').textContent==='New'&&d.querySelector('#voice-inline').textContent==='Use Fola'&&d.querySelector('#voice-split').textContent==='Use Fola'&&d.querySelector('#native-welcome').textContent==='Welcome back, 测试用户. Where should we pick up?'&&d.querySelector('#checkout-btn').getAttribute('aria-label')==='Turn 2 of 4'&&d.querySelector('#undo-turn-btn').getAttribute('aria-label')==='Undo to this point'&&!w.__agyCnI18nActive&&!!w.__AGY_MODEL_SWITCHER,'disabling localization restores static and dynamic English while API remains usable');
     holdSettings=true;const apiSwitch=d.querySelector('[data-setting=api]');apiSwitch.click();const noise=d.createElement('div');d.body.appendChild(noise);await pause(40);
-    assert(!apiSwitch.checked&&apiSwitch.disabled&&d.querySelector('[role=status]').textContent==='Saving…'&&w.__AGY_MODEL_SWITCHER,'API switch immediately shows pending feedback without reverting or unloading before confirmation');
+    assert(!apiSwitch.checked&&apiSwitch.disabled&&d.querySelector('#agy-suite-center [role=status]').textContent==='Saving…'&&w.__AGY_MODEL_SWITCHER,'API switch immediately shows pending feedback without reverting or unloading before confirmation');
     holdSettings=false;releaseSettings();await pause(60);assert(!w.__AGY_MODEL_SWITCHER&&!apiSwitch.disabled&&d.querySelector('[data-setting=api]')===apiSwitch,'confirmed API save preserves the input node and applies once');
     await w.__agySuite.save({api:true});noise.remove();
     failSettings=true;await w.__agySuite.save({showUsage:true});failSettings=false;
-    assert(!d.querySelector('[data-setting=showUsage]').checked&&!d.querySelector('[data-setting=showUsage]').disabled&&d.querySelector('[role=status]').textContent.includes('Fixture save failure'),'failed save restores committed checkbox state and reports the error');
+    assert(!d.querySelector('[data-setting=showUsage]').checked&&!d.querySelector('[data-setting=showUsage]').disabled&&d.querySelector('#agy-suite-center [role=status]').textContent.includes('Fixture save failure'),'failed save restores committed checkbox state and reports the error');
     await w.__agySuite.save({skin:true,replyFont:'sans',replySize:'large',readingWidth:'wide'});await pause(60);
     assert(d.querySelector('#agy-claude-skin')&&w.getComputedStyle(d.querySelector('[data-testid="planner-response-text"]')).fontSize==='18px'&&w.getComputedStyle(d.body).getPropertyValue('--max-conversation-width').trim()==='68rem','skin, font, font size and reading width update without page reload');
     assert(!d.querySelector('#agy-outline-pill')&&w.__agyConvTools,'floating conversation outline pill is hidden by default to avoid split-pane clutter');
@@ -162,9 +189,22 @@ try{
     d.querySelector('#agy-secret-redact-btn').click();
     assert(editor.textContent==='Debug key [REDACTED_SECRET]'&&!d.querySelector('#agy-secret-shield-banner'),'one-click secret redaction masks credentials in-place inside composer');
     editor.textContent='';
-    await w.__agySuite.save({prompts:false});await pause(40);
-    assert(!d.querySelector('#agy-prompt-vault-trigger')&&!w.__agyPromptVault&&!w.__agyPinboard,'disabling prompt vault removes vault and pinboard runtimes immediately');
-    await w.__agySuite.save({prompts:true});await pause(40);
+    await w.__agyPinboard.addPin({title:'Decouple Keep',content:'Survives prompts off'});
+    await w.__agySuite.save({prompts:false});await pause(50);
+    assert(!d.querySelector('#agy-prompt-vault-trigger')&&!!w.__agyPinboard,'disabling prompts hides prompt vault trigger while keeping independent pinboard runtime alive');
+    w.__agyPinboard.open();await pause(30);
+    assert(!!d.querySelector('#agy-pinboard'),'independent pinboard modal still opens and operates when prompts is disabled');
+    w.__agyPinboard.close();
+    editor.textContent='Leak check '+liveKey;d.querySelector('[data-testid="send-button"]').click();
+    assert(!!d.querySelector('#agy-secret-shield-banner'),'independent secretShield continues intercepting live keys even when prompts is disabled');
+    d.querySelector('#agy-secret-redact-btn').click();editor.textContent='';
+    await w.__agySuite.save({secretShield:false});await pause(50);
+    assert(!w.__agyPromptVault&&!d.querySelector('#agy-prompt-vault-trigger')&&!d.querySelector('#agy-secret-shield-banner')&&!!w.__agyPinboard,'disabling both prompts and secretShield unloads prompt-vault host cleanly while preserving pinboard');
+    await w.__agySuite.save({pinboard:false});await pause(50);
+    assert(!w.__agyPinboard&&!d.querySelector('#agy-pinboard-trigger')&&!d.querySelector('#agy-pinboard-backdrop'),'disabling pinboard removes pinboard runtime and trigger cleanly');
+    await w.__agySuite.save({prompts:true,pinboard:true,secretShield:true});await pause(50);
+    await w.__agyPinboard.clearPins();
+    assert(!!w.__agyPromptVault&&!!d.querySelector('#agy-prompt-vault-trigger')&&!!w.__agyPinboard,'re-enabling prompts, pinboard and secretShield restores all three independent modules cleanly');
     const spScope=d.querySelector('[data-side-panel-focus-scope="true"]');
     spScope.innerHTML='<div data-testid="binary-file-no-preview" data-agy-file-uri="file:///D:/spec.docx"><span>Preview is not available for this file type.</span></div>';
     w.__agySidePreview.inspectSidePanels();await pause(60);
@@ -177,7 +217,7 @@ try{
     const richPill=spScope.querySelector('.agy-sp-float-pill');assert(richPill&&!spScope.querySelector('.agy-sp-host'),'raw CSV/SVG tabs mount a non-intrusive rich preview pill');
     richPill.click();await pause(60);
     assert(spScope.querySelector('.agy-sp-host .agy-sp-table')?.textContent.includes('210')&&spScope.querySelector('.agy-sp-badge')?.textContent.includes('UTF-16LE'),'clicking rich preview pill renders interactive table with encoding badge');
-    spScope.querySelector('[data-sp-act="nativeView"]').click();await pause(30);
+    spScope.querySelector('[data-sp-act="nativeView"]').click();await pause(180);
     assert(!spScope.querySelector('.agy-sp-host')&&spScope.querySelector('.agy-sp-float-pill'),'clicking Native button returns cleanly to raw source view');
     const modelBtn=d.querySelector('button[data-testid="model-selector-trigger"]');
     const tsPill=modelBtn?.nextElementSibling;
@@ -350,8 +390,145 @@ try{
     w.__agyReverseProxy.openModal();await pause(80);
     assert(!!d.getElementById('agy-reverse-proxy-style')&&w.getComputedStyle(d.getElementById('agy-reverse-proxy-backdrop')).position==='fixed'&&d.querySelectorAll('#agy-proxy-pool-list input.suite-pool-check').length===2&&d.querySelector('#agy-reverse-proxy-modal')?.textContent.includes('sk-agy-local-'),'updated bundle reinjection keeps reverse proxy stylesheet, fixed overlay layout, API key, and authorized account pool intact');
     w.__agyReverseProxy.closeModal();await pause(20);
+    // ── Phase 3A: Full E2E Regression for All Newly Added Modules ──
+    // (a) Q-version Gemini Pet (geminiPet): dock, 18 actions, 7 festivals, menu side-avoidance, 0-residual cleanup
+    assert(!!w.__agyGeminiPet&&!!d.getElementById('agy-gemini-pet-root')&&d.getElementById('agy-gemini-pet-root').getAttribute('data-ag-localization-skip')==='true','Gemini companion pet mounts docked above composer with localization-skip guard');
+    assert(w.__agyGeminiPet.getActions().length>=18&&w.__agyGeminiPet.getFestivals().length>=7,'Gemini companion pet exposes 18+ rich actions and 7+ seasonal festival modes');
+    w.__agyGeminiPet.playAction('cheer');w.__agyGeminiPet.setFestival('spring');await pause(30);
+    assert(w.__agyGeminiPet.getState().activeFestival==='spring','Gemini companion pet switches actions and seasonal festival themes smoothly');
+    w.__agyGeminiPet.setFestival('christmas');await pause(20);
+    assert(w.__agyGeminiPet.getState().activeFestival==='christmas','Gemini companion pet switches to christmas theme cleanly');
+    w.__agyGeminiPet.openMenu();await pause(30);
+    const petEl=d.getElementById('agy-gemini-pet-root'),petMenu=d.getElementById('agy-gemini-pet-menu')||d.querySelector('.gp-menu');
+    const petRect=petEl?.getBoundingClientRect(),menuRect=petMenu?.getBoundingClientRect();
+    assert(!!petMenu&&menuRect.width>0&&(menuRect.right<=petRect.left+6||menuRect.left>=petRect.right-6||menuRect.bottom<=petRect.top+6),'Gemini pet context menu avoids occluding the character');
+    w.__agyGeminiPet.closeMenu();
+    await w.__agySuite.save({geminiPet:false});await pause(40);
+    assert(!w.__agyGeminiPet&&!d.getElementById('agy-gemini-pet-root')&&!d.getElementById('agy-gemini-pet-style'),'disabling geminiPet leaves zero residual DOM, style, or global state');
+    await w.__agySuite.save({geminiPet:true});await pause(40);
+    assert(!!w.__agyGeminiPet&&!!d.getElementById('agy-gemini-pet-root'),'re-enabling geminiPet restores companion cleanly');
+
+    // (b) Token Usage Analytics Hub (tokenStats): Alt+T dashboard, 4 KPIs, SVG chart, model rank, live event update, 0-residual cleanup
+    d.dispatchEvent(new w.KeyboardEvent('keydown',{key:'t',altKey:true,bubbles:true}));await pause(60);
+    assert(!!d.getElementById('agy-token-stats-modal')&&d.querySelectorAll('#agy-token-stats-modal .agy-tstats-kpi').length===4&&!!d.querySelector('#agy-token-stats-modal svg')&&d.getElementById('agy-token-stats-modal').textContent.includes('Gemini 4 Pro'),'Alt+T opens Token Usage Analytics dashboard with 4 KPI cards, SVG trend chart, and model rankings');
+    const prevTurns=tokenStatEvents.length;
+    w.dispatchEvent(new w.CustomEvent('agy-token-turn-recorded',{detail:{turnId:'live-e2e-1',source:'official',calibrated:false,modelName:'Gemini 4 Pro',conversationId:'conv-speed-a',outputTokens:500,inputTokens:1500,tokPerSec:91.0,peakTokPerSec:102.0,ttftMs:180,activeMs:5500,wallMs:5800}}));
+    await pause(80);
+    assert(tokenStatEvents.length===prevTurns+1,'agy-token-turn-recorded event reports live turn metrics into Token Analytics backend');
+    w.__agyTokenStats.close();
+    await w.__agySuite.save({tokenStats:false});await pause(40);
+    assert(!w.__agyTokenStats&&!d.getElementById('agy-token-stats-backdrop')&&!d.getElementById('agy-tstats-sidebar-btn')&&!d.getElementById('agy-token-stats-style'),'disabling tokenStats cleans dashboard, sidebar entry, style, and global API with zero residual');
+    await w.__agySuite.save({tokenStats:true});await pause(40);
+    assert(!!w.__agyTokenStats,'re-enabling tokenStats restores analytics module cleanly');
+
+    // (c) Global History Search & Brain Cleaner (historySearch): Alt+F, highlight <mark>, cleaner tab & confirm bar, 0-residual cleanup
+    d.dispatchEvent(new w.KeyboardEvent('keydown',{key:'f',altKey:true,bubbles:true}));await pause(60);
+    assert(!!d.getElementById('agy-history-modal'),'Alt+F opens Global History Search & Brain Cleaner modal');
+    const hsInput=d.getElementById('agy-hs-query');hsInput.value='Quantum';hsInput.dispatchEvent(new w.Event('input'));
+    hsInput.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Enter',bubbles:true}));await pause(60);
+    assert(d.querySelector('#agy-history-modal mark.agy-hs-mark')?.textContent==='Quantum','History search highlights matching transcript snippets safely with mark nodes');
+    const cleanerTab=[...d.querySelectorAll('#agy-history-modal .agy-hs-tab')][1];cleanerTab.click();await pause(60);
+    assert(d.querySelectorAll('#agy-history-modal .agy-hs-kpi').length===3&&d.querySelectorAll('#agy-history-modal .agy-hs-storage-row').length===2,'Brain Cleaner tab renders 3 KPI summary cards and per-session storage rows');
+    const oldCb=d.querySelector('#agy-history-modal .agy-hs-storage-row input[type="checkbox"]:not(:disabled)');oldCb.click();await pause(20);
+    d.querySelector('#agy-hs-foot button.primary').click();await pause(20);
+    assert(!!d.querySelector('#agy-hs-foot .agy-hs-confirm-bar'),'Brain Cleaner requires explicit second-step Recycle Bin confirmation bar before cleanup');
+    w.__agyHistorySearch.close();
+    await w.__agySuite.save({historySearch:false});await pause(40);
+    assert(!w.__agyHistorySearch&&!d.getElementById('agy-history-backdrop')&&!d.getElementById('agy-history-style'),'disabling historySearch removes modal, style, and global runtime with zero residual');
+    await w.__agySuite.save({historySearch:true});await pause(40);
+
+    // (d) Context Health & KV Cache Monitor (contextHealth): horizontal pill beside token-speed, Alt+H modal + SVG chart, 0-residual cleanup
+    await w.__agyContextHealth.refresh();await pause(40);
+    const chPill=d.querySelector('.agy-ch-pill'),tsPillNow=d.querySelector('.agy-ts-pill');
+    assert(!!chPill&&!!tsPillNow&&tsPillNow.nextElementSibling===chPill,'contextHealth micro-pill mounts horizontally right beside token-speed pill without disrupting order');
+    d.dispatchEvent(new w.KeyboardEvent('keydown',{key:'h',altKey:true,bubbles:true}));await pause(60);
+    assert(!!d.getElementById('agy-context-health-modal')&&d.getElementById('agy-context-health-modal').textContent.includes('38%')&&!!d.querySelector('#agy-context-health-modal svg'),'Alt+H opens Context Health & KV Cache monitor showing occupancy percentage and KV cache SVG chart');
+    w.__agyContextHealth.close();
+    await w.__agySuite.save({contextHealth:false});await pause(40);
+    assert(!w.__agyContextHealth&&!d.querySelector('.agy-ch-pill')&&!d.getElementById('agy-context-health-backdrop')&&!d.getElementById('agy-context-health-style'),'disabling contextHealth leaves zero residual pill, modal, style, or global state');
+    await w.__agySuite.save({contextHealth:true});await pause(40);
+
+    // (e) Smart Task Notifier & 6-Point Network Doctor (notifier & networkDoctor): modal render + 0-residual cleanup
+    w.__agyNotifier.open();await pause(50);
+    assert(!!d.getElementById('agy-notifier-modal')&&d.getElementById('agy-notifier-modal').getAttribute('data-ag-localization-skip')==='true','Smart Task Notifier config dialog opens with localization-skip guard');
+    w.__agyNotifier.close();
+    await w.__agySuite.save({notifier:false});await pause(40);
+    assert(!w.__agyNotifier&&!d.getElementById('agy-notifier-backdrop')&&!d.getElementById('agy-notifier-style'),'disabling notifier leaves zero residual DOM, style, or global runtime');
+    await w.__agySuite.save({notifier:true});await pause(40);
+
+    w.__agyNetworkDoctor.open();await pause(80);
+    assert(!!d.getElementById('agy-network-doctor')&&d.getElementById('agy-network-doctor').textContent.includes('98')&&d.querySelectorAll('#agy-network-doctor .agy-nd-card').length===6,'6-Point Network & Proxy Doctor modal displays health score and all 6 diagnostic dimension cards');
+    w.__agyNetworkDoctor.close();
+    await w.__agySuite.save({networkDoctor:false});await pause(40);
+    assert(!w.__agyNetworkDoctor&&!d.getElementById('agy-network-doctor-backdrop')&&!d.getElementById('agy-network-doctor-style'),'disabling networkDoctor leaves zero residual DOM, style, or global runtime');
+    await w.__agySuite.save({networkDoctor:true});await pause(40);
+
+    // (f) Reading Workbench Enhancements (conversation-tools.js): Mermaid scoped-#id lightbox + Alt+C tool block fold without export pollution
+    const respSlot=d.querySelector('[data-testid="planner-response-text"]');
+    const mermaidWrap=d.createElement('div');mermaidWrap.className='mermaid-container';
+    mermaidWrap.innerHTML='<svg id="mermaid-arch-01" width="240" height="80" viewBox="0 0 240 80"><style>#mermaid-arch-01 .node rect { fill: #F6EFE6; stroke: #D97757; }</style><g class="node"><rect x="10" y="10" width="100" height="40"/></g></svg>';
+    respSlot.appendChild(mermaidWrap);
+    const workedBtn=d.createElement('button');workedBtn.setAttribute('data-testid','worked-for-collapsible');workedBtn.setAttribute('aria-expanded','true');workedBtn.textContent='Thought for 3s';
+    workedBtn.onclick=()=>workedBtn.setAttribute('aria-expanded',workedBtn.getAttribute('aria-expanded')==='true'?'false':'true');
+    const toolStepDiv=d.createElement('div');toolStepDiv.setAttribute('data-testid','tool-call-step');toolStepDiv.textContent='tool-call-output';
+    respSlot.before(workedBtn,toolStepDiv);
+    w.__agyConvTools.refresh();await pause(30);
+    const mZoomBtn=mermaidWrap.querySelector('.agy-mermaid-toolbar button');
+    assert(!!mZoomBtn,'Mermaid v10/v11 diagram mounts interactive zoom/export hover toolbar');
+    mZoomBtn.click();await pause(40);
+    const lbSvg=d.querySelector('#agy-mermaid-lightbox svg');
+    const lbRectFill=lbSvg?w.getComputedStyle(lbSvg.querySelector('.node rect')).fill:'';
+    assert(!!lbSvg&&lbSvg.id==='mermaid-arch-01-agy-lb'&&lbRectFill==='rgb(246, 239, 230)','Mermaid lightbox rewrites scoped #id styles cleanly and preserves node fill color instead of black blocks');
+    d.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Escape',bubbles:true}));await pause(20);
+    assert(!d.getElementById('agy-mermaid-lightbox'),'Escape closes Mermaid lightbox cleanly');
+    d.dispatchEvent(new w.KeyboardEvent('keydown',{key:'c',altKey:true,bubbles:true}));await pause(20);
+    assert(w.__agyConvTools.isToolBlocksCollapsed()===true&&workedBtn.getAttribute('aria-expanded')==='false'&&toolStepDiv.getAttribute('data-agy-tool-collapsed')==='true'&&!w.__agyConvTools.exportMarkdown().includes('Thought for 3s')&&!w.__agyConvTools.exportMarkdown().includes('tool-call-output'),'Alt+C collapses long-chat tool blocks cleanly without polluting Markdown export');
+    d.dispatchEvent(new w.KeyboardEvent('keydown',{key:'c',altKey:true,bubbles:true}));await pause(20);
+    assert(w.__agyConvTools.isToolBlocksCollapsed()===false&&workedBtn.getAttribute('aria-expanded')==='true'&&toolStepDiv.getAttribute('data-agy-tool-collapsed')!=='true','pressing Alt+C again expands collapsed tool blocks cleanly');
+    mermaidWrap.remove();workedBtn.remove();toolStepDiv.remove();
+
+    // ── Phase 3B (#82): Cross-Module Hardening Regression Checks ──
+    // (g) Sidebar stability with api + showUsage + reverseProxy + tokenStats all enabled (zero infinite DOM ping-pong)
+    await w.__agySuite.save({api:true,showUsage:true,reverseProxy:true});await pause(120);
+    let sidebarMutations=0;
+    const navBar=d.querySelector('nav.bg-sidebar');
+    const sbObs=new w.MutationObserver(ms=>{sidebarMutations+=ms.length;});
+    sbObs.observe(navBar,{childList:true,subtree:true});
+    await pause(1000);
+    sbObs.disconnect();
+    assert(sidebarMutations<20&&!!d.querySelector('#agy-suite-sidebar-button')&&!!d.querySelector('[data-agy-custom-api-nav="1"]')&&!!d.querySelector('#agy-ms-usage')&&!!d.querySelector('#agy-rp-sidebar-btn')&&!!d.querySelector('#agy-tstats-sidebar-btn'),'enabling api + showUsage + reverseProxy + tokenStats simultaneously causes zero infinite sidebar DOM ping-pong');
+    await w.__agySuite.save({api:false,showUsage:false,reverseProxy:false});await pause(60);
+
+    // (h) Unified Z-Index layering & single-layer Escape (closing top overlay must never cascade-close lower modals)
+    w.__agySuite.openCenter();await pause(30);
+    const ccZ=Number(w.getComputedStyle(d.getElementById('agy-suite-backdrop')).zIndex)||0;
+    w.__agyHistorySearch.open();await pause(50);
+    const hsZ=Number(w.getComputedStyle(d.getElementById('agy-history-backdrop')).zIndex)||0;
+    w.__agyCommandPalette.open();await pause(40);
+    const cpZ=Number(w.getComputedStyle(d.getElementById('agy-command-palette-backdrop')).zIndex)||0;
+    assert(ccZ===10010&&hsZ===10032&&cpZ===10050&&ccZ<hsZ&&hsZ<cpZ,'unified z-index layering keeps control center (10010) < history search (10032) < command palette (10050)');
+    d.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Escape',bubbles:true}));await pause(30);
+    assert(!d.getElementById('agy-command-palette-backdrop')&&!!d.getElementById('agy-history-backdrop')&&!!d.getElementById('agy-suite-backdrop'),'pressing Escape with command palette stacked over sub-modal closes only command palette');
+    d.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Escape',bubbles:true}));await pause(30);
+    assert(!d.getElementById('agy-history-backdrop')&&!!d.getElementById('agy-suite-backdrop'),'second Escape closes only history search while keeping underlying control center open');
+    d.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Escape',bubbles:true}));await pause(30);
+    assert(!d.getElementById('agy-suite-backdrop'),'third Escape closes the bottom control center cleanly');
+
+    // (i) Relay agy-token-stream carrying exchangeId merges speed into existing turnId without 2x double counting in tokenStats
+    const dedupId='ex-relay-dedup-1';
+    tokenStatEvents.push({turnId:dedupId,ts:Date.now(),source:'relay',calibrated:true,modelId:'relay-fast',modelName:'Relay Fast',inputTokens:1200,outputTokens:48,cacheReadTokens:0,thinkingTokens:0,totalTokens:1248,tokPerSec:null,peakTokPerSec:null});
+    recordedTokenTurnIds=[];
+    w.dispatchEvent(new w.CustomEvent('agy-token-stream',{detail:{phase:'start',conversationId:'conv-dedup',exchangeId:dedupId,modelName:'Relay Fast'}}));
+    await pause(80);
+    w.dispatchEvent(new w.CustomEvent('agy-token-stream',{detail:{phase:'delta',conversationId:'conv-dedup',exchangeId:dedupId,modelName:'Relay Fast',kind:'text',delta:'Deduplicated relay turn verification response chunk '}}));
+    await pause(280);
+    w.dispatchEvent(new w.CustomEvent('agy-token-stream',{detail:{phase:'done',conversationId:'conv-dedup',exchangeId:dedupId,modelName:'Relay Fast',usage:{outputTokens:48},totalText:'Deduplicated relay turn verification response chunk done'}}));
+    await pause(120);
+    const matchingDedup=tokenStatEvents.filter(e=>e.turnId===dedupId);
+    assert(recordedTokenTurnIds.includes(dedupId)&&matchingDedup.length===1&&Number(matchingDedup[0].tokPerSec)>0,'relay agy-token-stream with exchangeId merges speed into the existing turnId without 2x double counting in tokenStats');
+
     return results;
-  }finally{w.__agySuiteCleanup?.();w.__agyAccountSwitcherCleanup?.();w.__AGY_MODEL_SWITCHER_CLEANUP?.();w.__agyThemeSwitcherCleanup?.();w.__agyTokenSpeedCleanup?.();w.__agyCnRestore?.();frame.remove();}
- })()`,30000);
+  }finally{w.__agySuiteCleanup?.();w.__agyAccountSwitcherCleanup?.();w.__AGY_MODEL_SWITCHER_CLEANUP?.();w.__agyThemeSwitcherCleanup?.();w.__agyTokenSpeedCleanup?.();w.__agyTokenStatsCleanup?.();w.__agyGeminiPetCleanup?.();w.__agyHistorySearchCleanup?.();w.__agyContextHealthCleanup?.();w.__agyNotifierCleanup?.();w.__agyNetworkDoctorCleanup?.();w.__agyCnRestore?.();frame.remove();}
+ })()`,45000);
  for(const result of results)console.log('PASS '+result);console.log(results.length+' suite browser checks passed.');
 }finally{cdp.close();}

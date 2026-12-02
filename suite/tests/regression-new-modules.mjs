@@ -1,0 +1,638 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import vm from 'node:vm';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+
+const require = createRequire(import.meta.url);
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const root = path.resolve(__dirname, '../..');
+
+const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-new-modules-ci-'));
+const origEnv = {
+  AGY_TOKEN_STATS_FILE: process.env.AGY_TOKEN_STATS_FILE,
+  AGY_TOKEN_STATS_MAX_EVENTS: process.env.AGY_TOKEN_STATS_MAX_EVENTS,
+  AGY_NOTIFIER_CONFIG_FILE: process.env.AGY_NOTIFIER_CONFIG_FILE,
+  AGY_BRAIN_DIR: process.env.AGY_BRAIN_DIR,
+  AGY_GEMINI_DIR: process.env.AGY_GEMINI_DIR,
+  AGY_SUITE_SETTINGS_FILE: process.env.AGY_SUITE_SETTINGS_FILE,
+};
+
+let passed = 0;
+function check(condition, message) {
+  assert.ok(condition, message);
+  passed += 1;
+  console.log('PASS ' + message);
+}
+
+function expectThrows(fn, message) {
+  let threw = false;
+  try {
+    fn();
+  } catch {
+    threw = true;
+  }
+  check(threw, message);
+}
+
+async function expectRejects(fn, message) {
+  let threw = false;
+  try {
+    await fn();
+  } catch {
+    threw = true;
+  }
+  check(threw, message);
+}
+
+try {
+  // Isolate every persistent path inside os.tmpdir() — zero repo writes, zero real user data
+  const tokenStatsFile = path.join(tmpRoot, 'token-stats.json');
+  const notifierConfigFile = path.join(tmpRoot, 'notifier.json');
+  const geminiDir = path.join(tmpRoot, 'gemini');
+  const brainDir = path.join(geminiDir, 'antigravity', 'brain');
+  const settingsFile = path.join(tmpRoot, 'suite-settings.json');
+  fs.mkdirSync(brainDir, { recursive: true });
+
+  process.env.AGY_TOKEN_STATS_FILE = tokenStatsFile;
+  process.env.AGY_NOTIFIER_CONFIG_FILE = notifierConfigFile;
+  process.env.AGY_GEMINI_DIR = geminiDir;
+  process.env.AGY_BRAIN_DIR = brainDir;
+  process.env.AGY_SUITE_SETTINGS_FILE = settingsFile;
+
+  // =========================================================================
+  // 1. suite/modules.cjs — 19-module registry, 3 presets, keepRiskOff, paths
+  // =========================================================================
+  {
+    const mods = require(path.join(root, 'suite', 'modules.cjs'));
+    const categoryIds = new Set(mods.CATEGORIES.map((c) => c.id));
+    check(mods.MODULES.length === 19 && mods.MODULE_IDS.length === 19, 'modules.cjs registers all 19 modular components');
+    check(new Set(mods.MODULE_IDS).size === 19, 'all 19 module IDs are unique');
+    check(
+      mods.MODULES.every((m) => categoryIds.has(m.category) && m.zhName && m.enName && m.zhDesc && m.enDesc),
+      'every module declares valid category and bilingual metadata'
+    );
+
+    const pMin = mods.resolveModuleSelection({ preset: 'minimal' });
+    const pRec = mods.resolveModuleSelection({ preset: 'recommended' });
+    const pFull = mods.resolveModuleSelection({ preset: 'full' });
+    check(
+      pMin.modules.length === 3 &&
+        pMin.modules.includes('skin') &&
+        pMin.modules.includes('i18n') &&
+        pMin.modules.includes('commandPalette'),
+      'minimal preset selects skin + i18n + commandPalette cleanly'
+    );
+    check(
+      pRec.modules.length === 17 && !pRec.modules.includes('reverseProxy') && !pRec.modules.includes('guardian'),
+      'recommended preset includes 17 safe modules and excludes reverseProxy & guardian'
+    );
+    check(
+      pFull.modules.length === 18 && pFull.modules.includes('guardian') && !pFull.modules.includes('reverseProxy'),
+      'full preset includes guardian while still excluding opt-in reverseProxy by default'
+    );
+
+    const rpSel = mods.resolveModuleSelection('reverseProxy', { resolveDependencies: true, keepRiskOff: true });
+    check(
+      rpSel.modules.includes('reverseProxy') &&
+        rpSel.modules.includes('accounts') &&
+        rpSel.autoAddedDependencies.includes('accounts') &&
+        rpSel.settingsPatch.reverseProxy === false &&
+        rpSel.settingsPatch.accounts === true,
+      'keepRiskOff auto-resolves reverseProxy -> accounts dependency while keeping reverseProxy switch off'
+    );
+
+    expectThrows(() => mods.validateModules(['skin', 'nonExistentMod']), 'validateModules rejects unknown module IDs');
+
+    const missingPaths = [];
+    const checkPath = (rel) => {
+      if (!fs.existsSync(path.join(root, rel))) missingPaths.push(rel);
+    };
+    for (const rel of mods.CORE_BASE.suiteFiles) checkPath(rel);
+    for (const rel of mods.CORE_BASE.bootstrapFiles) checkPath(rel);
+    for (const mod of mods.MODULES) {
+      for (const rel of mod.runtimeDirs || []) checkPath(rel);
+      for (const rel of mod.runtimeAssets || []) checkPath(rel);
+      for (const rel of mod.suiteFiles || []) checkPath(rel);
+      for (const rel of mod.rendererFiles || []) checkPath(rel);
+      for (const p of mod.plugins || []) checkPath(p.sourceDir);
+    }
+    check(missingPaths.length === 0, 'all paths declared across CORE_BASE and 19 modules exist on disk: ' + missingPaths.join(','));
+  }
+
+  // =========================================================================
+  // 2. suite/token-stats.cjs — multi-source, dedup, prototype safety, cache, CSV/JSON
+  // =========================================================================
+  {
+    const tokenStats = require(path.join(root, 'suite', 'token-stats.cjs'));
+    tokenStats.resetStats({ source: 'all' });
+
+    // Multi-source aggregation
+    tokenStats.recordTurn({
+      turnId: 'off-1',
+      source: 'official',
+      modelName: 'Gemini 3.1 Pro',
+      inputTokens: 800,
+      outputTokens: 200,
+      calibrated: false,
+      tokPerSec: 62.5,
+      peakTokPerSec: 75.0,
+    });
+    // Relay backend calibrated write + frontend speed enrichment sharing same exchangeId
+    tokenStats.recordTurn({
+      turnId: 'ex-relay-100',
+      source: 'relay',
+      modelName: 'Claude Sonnet 4.6',
+      inputTokens: 1200,
+      outputTokens: 300,
+      cacheReadTokens: 400,
+      thinkingTokens: 120,
+      calibrated: true,
+    });
+    tokenStats.recordTurn({
+      turnId: 'ex-relay-100',
+      source: 'relay',
+      modelName: 'Claude Sonnet 4.6',
+      inputTokens: 0,
+      outputTokens: 295,
+      calibrated: false,
+      tokPerSec: 88.4,
+      peakTokPerSec: 104.2,
+      ttftMs: 210,
+    });
+    // Proxy calibrated write
+    tokenStats.recordTurn({
+      turnId: 'prx-1',
+      source: 'proxy',
+      modelName: 'gemini-2.5-pro',
+      protocol: 'openai',
+      usage: { input_tokens: 1000, output_tokens: 250, input_tokens_details: { cached_tokens: 600 } },
+      calibrated: true,
+    });
+
+    const summary = tokenStats.getSummary({ range: 'all', source: 'all' });
+    check(
+      summary.totals.turns === 3 &&
+        summary.totals.calibratedTurns === 2 &&
+        summary.totals.estimatedTurns === 1,
+      'token-stats aggregates official/relay/proxy and deduplicates identical exchangeId without 2x inflation'
+    );
+    const relayEvt = tokenStats.listEvents({ source: 'relay' }).events[0];
+    check(
+      relayEvt.inputTokens === 1200 &&
+        relayEvt.outputTokens === 300 &&
+        relayEvt.calibrated === true &&
+        relayEvt.tokPerSec === 88.4 &&
+        relayEvt.peakTokPerSec === 104.2 &&
+        relayEvt.ttftMs === 210,
+      'duplicate exchangeId preserves calibrated backend tokens while merging frontend speed telemetry'
+    );
+
+    // OpenAI Responses cached_tokens must NOT double-count into inputTokens or totalTokens
+    const normResp = tokenStats.normalizeUsage({
+      input_tokens: 1000,
+      output_tokens: 200,
+      input_tokens_details: { cached_tokens: 600 },
+    });
+    check(
+      normResp.inputTokens === 1000 &&
+        normResp.cacheReadTokens === 600 &&
+        normResp.outputTokens === 200 &&
+        normResp.totalTokens === 1200,
+      'OpenAI Responses input_tokens_details.cached_tokens is never double-counted into input or total tokens'
+    );
+
+    // CSV (BOM + headers) & JSON export/import roundtrip
+    const csv = tokenStats.exportCsv({ range: 'all', source: 'all' });
+    check(
+      csv.startsWith('\uFEFF') && csv.includes('Claude Sonnet 4.6') && csv.includes('ex-relay-100'),
+      'token-stats CSV export includes UTF-8 BOM and recorded turn rows'
+    );
+    const exported = tokenStats.exportJson({ range: 'all', source: 'all' });
+    check(Array.isArray(exported.events) && exported.events.length === 3, 'token-stats JSON export serializes all events');
+    tokenStats.resetStats({ source: 'all' });
+    check(tokenStats.getSummary({ range: 'all', source: 'all' }).totals.turns === 0, 'token-stats reset clears all records');
+    const impRes = tokenStats.importData(exported, { mode: 'replace' });
+    check(
+      impRes.imported === 3 && tokenStats.getSummary({ range: 'all', source: 'all' }).totals.turns === 3,
+      'token-stats importData restores exported records cleanly'
+    );
+
+    // Prototype-key safety during archival cap eviction
+    process.env.AGY_TOKEN_STATS_MAX_EVENTS = '2';
+    tokenStats.resetStats({ source: 'all' });
+    for (const [idx, badModel] of ['__proto__', 'constructor', 'toString', 'valueOf'].entries()) {
+      tokenStats.recordTurn({
+        turnId: `proto-${idx}`,
+        source: 'official',
+        modelName: badModel,
+        inputTokens: 10,
+        outputTokens: 5,
+        calibrated: false,
+      });
+    }
+    const protoSummary = tokenStats.getSummary({ range: 'all', source: 'all' });
+    check(
+      protoSummary.totals.turns === 4 &&
+        Object.prototype.polluted === undefined &&
+        !Object.prototype.hasOwnProperty.call(Object.prototype, '__proto__turns'),
+      'token-stats handles prototype-chain model names (__proto__/constructor/toString) safely across archival eviction'
+    );
+    delete process.env.AGY_TOKEN_STATS_MAX_EVENTS;
+  }
+
+  // =========================================================================
+  // 3. suite/history-brain.cjs — search, regex, ReDoS guard, path safety, cleaner
+  // =========================================================================
+  {
+    const historyBrain = require(path.join(root, 'suite', 'history-brain.cjs'));
+    historyBrain.clearCache();
+
+    const oldTime = new Date(Date.now() - 10 * 60 * 1000);
+    const convA = path.join(brainDir, 'conv-alpha-1');
+    const mediaDirA = path.join(convA, '.system_generated', 'logs', 'media');
+    fs.mkdirSync(mediaDirA, { recursive: true });
+    const logA = path.join(convA, '.system_generated', 'logs', 'transcript.jsonl');
+    fs.writeFileSync(
+      logA,
+      [
+        JSON.stringify({ type: 'USER_INPUT', step_index: 0, content: 'Inspect Zero-ASAR modular pipeline alphaToken42' }),
+        JSON.stringify({ type: 'ASSISTANT_RESPONSE', step_index: 1, content: 'Verified modular architecture with zero residue.' }),
+      ].join('\n') + '\n'
+    );
+    const artA = path.join(convA, 'report.md');
+    fs.writeFileSync(artA, '# Audit Notes\nFound latency budget 125ms on route /api/suite/history.\n');
+    const mediaA = path.join(mediaDirA, 'preview.bin');
+    fs.writeFileSync(mediaA, Buffer.alloc(4096, 0x41));
+    for (const p of [logA, artA, mediaA, mediaDirA, path.join(convA, '.system_generated', 'logs'), path.join(convA, '.system_generated'), convA]) {
+      fs.utimesSync(p, oldTime, oldTime);
+    }
+
+    const convProtected = path.join(brainDir, 'conv-protected-2');
+    fs.mkdirSync(convProtected, { recursive: true });
+    const pbFile = path.join(convProtected, 'checkpoint.pb');
+    fs.writeFileSync(pbFile, Buffer.alloc(512, 0x42));
+    fs.utimesSync(pbFile, oldTime, oldTime);
+    fs.utimesSync(convProtected, oldTime, oldTime);
+
+    // Full-text + regex search
+    const litRes = historyBrain.searchHistory({ brainDir, query: 'alphaToken42', refresh: true });
+    check(
+      litRes.ok &&
+        litRes.matchedConversations === 1 &&
+        litRes.results[0].convId === 'conv-alpha-1' &&
+        litRes.results[0].matches[0].match === 'alphaToken42',
+      'history-brain full-text search locates exact transcript hits with snippet segments'
+    );
+    const regRes = historyBrain.searchHistory({ brainDir, query: 'budget\\s+\\d+ms', regex: true, scope: 'artifacts', refresh: true });
+    check(
+      regRes.ok && regRes.matchedConversations === 1 && regRes.results[0].matches[0].match === 'budget 125ms',
+      'history-brain regex search matches artifact files accurately'
+    );
+
+    // ReDoS millisecond rejection (< 200ms)
+    const redosStart = Date.now();
+    expectThrows(
+      () => historyBrain.searchHistory({ brainDir, query: '(a+)+$', regex: true }),
+      'history-brain rejects catastrophic nested-quantifier ReDoS regex (a+)+$'
+    );
+    expectThrows(
+      () => historyBrain.searchHistory({ brainDir, query: '([a-z]+)*$', regex: true }),
+      'history-brain rejects catastrophic ReDoS regex ([a-z]+)*$'
+    );
+    const redosElapsed = Date.now() - redosStart;
+    check(redosElapsed < 200, `history-brain ReDoS rejection finishes fast (${redosElapsed}ms < 200ms)`);
+
+    // Path traversal escape defense
+    expectThrows(() => historyBrain.resolveSafeConvDir('../outside', brainDir), 'history-brain blocks ../ path traversal');
+    expectThrows(() => historyBrain.resolveSafeConvDir('..\\outside', brainDir), 'history-brain blocks ..\\ path traversal');
+    expectThrows(() => historyBrain.validateConvId('conv/nested'), 'history-brain blocks nested slash conversation IDs');
+
+    // Brain storage scan & dry-run/safety guards (zero real Recycle Bin invocation)
+    const storage = await historyBrain.scanBrainStorage({ brainDir, activeConvId: 'conv-alpha-1', refresh: true });
+    const itemA = storage.items.find((it) => it.convId === 'conv-alpha-1');
+    const itemP = storage.items.find((it) => it.convId === 'conv-protected-2');
+    check(
+      storage.ok &&
+        itemA &&
+        itemA.isActive === true &&
+        itemA.cleanableBytes >= 4096 &&
+        itemP &&
+        itemP.hasProtectedFiles === true,
+      'history-brain storage scan accurately counts cleanable bytes, active session, and protected .pb files'
+    );
+
+    await expectRejects(
+      () => historyBrain.cleanBrainStorage({ brainDir, mode: 'cache', convIds: ['conv-alpha-1'], confirm: false }),
+      'history-brain cleanBrainStorage requires explicit confirm: true'
+    );
+    const dryGuard = await historyBrain.cleanBrainStorage({
+      brainDir,
+      mode: 'conversation',
+      convIds: ['conv-alpha-1', 'conv-protected-2'],
+      activeConvId: 'conv-alpha-1',
+      confirm: true,
+      recentGuardMs: 0,
+    });
+    check(
+      dryGuard.ok &&
+        dryGuard.recycledTargets === 0 &&
+        dryGuard.cleanedConversations === 0 &&
+        dryGuard.skipped.length === 2 &&
+        fs.existsSync(mediaA) &&
+        fs.existsSync(pbFile),
+      'history-brain cleanBrainStorage refuses to delete active sessions and protected .pb conversations'
+    );
+  }
+
+  // =========================================================================
+  // 4. suite/context-health.cjs — incremental offset, KV cliff, UNC/traversal, .antigravityignore, MCP audit
+  // =========================================================================
+  {
+    const contextHealth = require(path.join(root, 'suite', 'context-health.cjs'));
+    contextHealth.resetCache();
+
+    const chConvId = 'conv-health-ci-1';
+    const chLogDir = path.join(brainDir, chConvId, '.system_generated', 'logs');
+    fs.mkdirSync(chLogDir, { recursive: true });
+    const chLog = path.join(chLogDir, 'transcript.jsonl');
+
+    const step1 = JSON.stringify({
+      step_index: 0,
+      model: 'gemini-3.1-pro',
+      usage: { input_tokens: 800, output_tokens: 400, cache_read_input_tokens: 9200 },
+    });
+    fs.writeFileSync(chLog, step1 + '\n');
+    const m1 = contextHealth.readTranscriptMetrics(chConvId);
+    const m1Again = contextHealth.readTranscriptMetrics(chConvId);
+    check(
+      m1.found &&
+        m1.steps.length === 1 &&
+        m1.bytesReadIncremental === m1.fileSize &&
+        m1Again.bytesReadIncremental === 0,
+      'context-health parses initial transcript step and skips unchanged re-read (0 bytes incremental)'
+    );
+
+    const step2 = JSON.stringify({
+      step_index: 1,
+      model: 'gemini-3.1-pro',
+      usage: { input_tokens: 1200, output_tokens: 500, cache_read_input_tokens: 10800 },
+    });
+    const step3 = JSON.stringify({
+      step_index: 2,
+      model: 'gemini-3.1-pro',
+      usage: { input_tokens: 13200, output_tokens: 600, cache_read_input_tokens: 1800 },
+    });
+    fs.appendFileSync(chLog, step2 + '\n' + step3 + '\n');
+    const m2 = contextHealth.readTranscriptMetrics(chConvId);
+    check(
+      m2.steps.length === 3 &&
+        m2.bytesReadIncremental === m2.fileSize - m1.fileSize &&
+        m2.steps[0].totalPromptTokens === 10000,
+      'context-health incremental byte-offset parsing reads only newly appended bytes without duplicating earlier steps'
+    );
+
+    const cacheHealth = contextHealth.analyzeCacheHealth(m2.steps);
+    check(
+      cacheHealth.status === 'cliff_drop' && cacheHealth.cliffAlert !== null && cacheHealth.latestHitRate < 20,
+      'context-health detects KV Prompt Cache cliff-drop accurately'
+    );
+
+    // Mixed-slash UNC & traversal write blocking
+    expectThrows(
+      () => contextHealth.applyIgnoreRecommendations('/\\\\server\\share', ['node_modules/']),
+      'context-health rejects mixed-slash UNC workspace paths (/\\\\)'
+    );
+    expectThrows(
+      () => contextHealth.applyIgnoreRecommendations('\\\\server\\share\\proj', ['node_modules/']),
+      'context-health rejects UNC network paths (\\\\)'
+    );
+    expectThrows(
+      () => contextHealth.applyIgnoreRecommendations(path.join(tmpRoot, 'does-not-exist', '..', 'missing-ws'), ['dist/']),
+      'context-health rejects non-existent traversal workspace paths'
+    );
+
+    // Idempotent .antigravityignore writing
+    const wsDir = path.join(tmpRoot, 'demo-workspace');
+    fs.mkdirSync(wsDir, { recursive: true });
+    const w1 = contextHealth.applyIgnoreRecommendations(wsDir, ['node_modules/', 'dist/']);
+    const w2 = contextHealth.applyIgnoreRecommendations(wsDir, ['node_modules/', 'dist/', 'coverage/']);
+    const w3 = contextHealth.applyIgnoreRecommendations(wsDir, ['node_modules/', 'dist/', 'coverage/']);
+    const igContent = fs.readFileSync(path.join(wsDir, '.antigravityignore'), 'utf8');
+    check(
+      w1.ok &&
+        w1.written === true &&
+        w1.addedCount === 2 &&
+        w2.addedCount === 1 &&
+        w2.addedPatterns[0] === 'coverage/' &&
+        w3.written === false &&
+        w3.addedCount === 0 &&
+        igContent.split('node_modules/').length === 2,
+      'context-health writes .antigravityignore idempotently without duplicating existing rules'
+    );
+
+    // MCP bloat audit must NEVER leak secret keys or env credentials
+    const mcpFile = path.join(geminiDir, 'antigravity', 'mcp_config.json');
+    const secretVal = ['sk', 'super', 'secret', 'ci', 'token', '999999'].join('-');
+    const ghPatVal = ['ghp', 'a'.repeat(20) + '1234'].join('_');
+    fs.writeFileSync(
+      mcpFile,
+      JSON.stringify({
+        mcpServers: {
+          'demo-mcp': {
+            command: 'node',
+            args: ['server.js'],
+            env: { API_KEY: secretVal, GITHUB_TOKEN: ghPatVal },
+          },
+        },
+      })
+    );
+    const bloat = contextHealth.analyzeBloat({ workspace: wsDir });
+    const bloatJson = JSON.stringify(bloat);
+    check(
+      bloat.mcp.totalCount === 1 && !bloatJson.includes(secretVal) && !bloatJson.includes(ghPatVal),
+      'context-health MCP bloat audit counts servers with zero credential leakage'
+    );
+  }
+
+  // =========================================================================
+  // 5. suite/notifier.cjs + suite/network-doctor.cjs — SSRF, Toast XML, Redaction, 6-dim
+  // =========================================================================
+  {
+    const notifier = require(path.join(root, 'suite', 'notifier.cjs'));
+    const doctor = require(path.join(root, 'suite', 'network-doctor.cjs'));
+    notifier.resetRuntimeStateForTests();
+
+    // Webhook SSRF & non-HTTPS protection
+    const blockedUrls = [
+      'https://169.254.169.254/latest/meta-data/',
+      'http://169.254.169.254/latest/meta-data/',
+      'http://[::ffff:169.254.169.254]/hook',
+      'https://[::ffff:a9fe:a9fe]/hook',
+      'http://[fd00:ec2::254]/hook',
+      'http://0.0.0.0:8080/hook',
+      'https://metadata.google.internal/computeMetadata/v1/',
+      'http://100.100.100.200/latest/meta-data/',
+      'http://[fe80::1]/hook',
+      'http://hooks.example.com/insecure',
+      'file:///C:/Windows/win.ini',
+      'https://admin:hunter2@hooks.example.com/secret',
+    ];
+    for (const u of blockedUrls) {
+      expectThrows(() => notifier.validateWebhookUrl(u), `notifier blocks disallowed webhook URL: ${u}`);
+    }
+    check(
+      notifier.validateWebhookUrl('https://open.feishu.cn/open-apis/bot/v2/hook/abcdef123456').startsWith('https://open.feishu.cn/'),
+      'notifier accepts valid HTTPS webhook URLs'
+    );
+    notifier.saveConfig({
+      webhook: {
+        enabled: true,
+        provider: 'feishu',
+        url: 'https://open.feishu.cn/open-apis/bot/v2/hook/secret-hook-token-9876',
+        secret: 'signing-secret-xyz',
+      },
+    });
+    const pubCfg = notifier.getPublicConfig();
+    check(
+      pubCfg.webhook.urlConfigured === true &&
+        pubCfg.webhook.hasSecret === true &&
+        !JSON.stringify(pubCfg).includes('secret-hook-token-9876') &&
+        !JSON.stringify(pubCfg).includes('signing-secret-xyz'),
+      'notifier getPublicConfig masks webhook URL tokens and never exposes signing secrets'
+    );
+
+    // Windows Toast static script XML & command-injection safety
+    check(
+      notifier.STATIC_WINDOWS_TOAST_PS.includes('CreateTextNode') &&
+        notifier.STATIC_WINDOWS_TOAST_PS.includes('$env:AGY_TOAST_TITLE') &&
+        !notifier.STATIC_WINDOWS_TOAST_PS.includes('Invoke-Expression'),
+      'notifier Windows Toast uses static PowerShell with env vars and XML CreateTextNode (zero injection)'
+    );
+    const fakeToastKey = ['sk', '1234567890abcdef'].join('-');
+    const toastDry = await notifier.sendWindowsToast(
+      {
+        eventType: 'completed',
+        title: 'Done <script>&"$(calc)"',
+        summary: `Path C:\\Users\\Alex Smith\\repo\\app.js user=alice@example.test ${fakeToastKey}`,
+      },
+      { dryRun: true }
+    );
+    check(
+      toastDry.ok &&
+        toastDry.dryRun === true &&
+        toastDry.envKeys.includes('AGY_TOAST_TITLE') &&
+        toastDry.envKeys.includes('AGY_TOAST_BODY') &&
+        !toastDry.payload.body.includes('Alex Smith') &&
+        !toastDry.payload.body.includes('alice@example.test') &&
+        !toastDry.payload.body.includes(fakeToastKey),
+      'notifier Toast dry-run strips spaced Windows usernames, emails and API keys cleanly'
+    );
+
+    // Spaced username + credentials redaction in both notifier and network-doctor
+    const fakeSampleKey = ['sk', 'livekey123456789'].join('-');
+    const dirtySample =
+      `Failed at C:\\Users\\Alex Smith\\AppData\\Local\\log.txt and /Users/Alex Smith/work/a.js for bob@example.test via http://admin:pw123@proxy.local:7890 with ${fakeSampleKey}`;
+    const cleanNotif = notifier.redactSensitiveText(dirtySample, 400);
+    const cleanDoc = doctor.redactSensitiveString(dirtySample);
+    for (const [label, out] of [['notifier', cleanNotif], ['network-doctor', cleanDoc]]) {
+      check(
+        !out.includes('Alex Smith') &&
+          !out.includes('bob@example.test') &&
+          !out.includes('pw123') &&
+          !out.includes(fakeSampleKey) &&
+          out.includes('C:\\Users\\[user]\\') &&
+          out.includes('/Users/[user]/'),
+        `${label} redacts spaced usernames (C:\\Users\\Alex Smith\\...), emails, proxy passwords and API keys`
+      );
+    }
+
+    // 6-dimension network-doctor report structure (100% mocked, 0 live network / 0 real PowerShell)
+    const diagReport = await doctor.runDiagnostics({
+      registryOutput: '    ProxyEnable    REG_DWORD    0x1\n    ProxyServer    REG_SZ    127.0.0.1:7890\n    ProxyOverride    REG_SZ    localhost;127.0.0.1;<local>\n',
+      env: {},
+      reverseProxyEnabled: false,
+      tcpProbe: async () => ({ ok: true, latencyMs: 2 }),
+      tlsProbe: async (_h, _p, ctx) => ({ ok: true, latencyMs: ctx.mode === 'proxy' ? 85 : 140, protocol: 'TLSv1.3' }),
+      localHttpGet: async (port) =>
+        port === 19823
+          ? { ok: true, statusCode: 200, latencyMs: 3, json: { ok: true, service: 'antigravity-account-switcher', pid: 4321, activeRequests: 0 } }
+          : { ok: false, statusCode: 0, errorCode: 'ECONNREFUSED' },
+      execFileRunner: async () => ({
+        stdout: JSON.stringify({
+          processes: [{ pid: 9999, name: 'language_server.exe', memoryMB: 180.5, totalConnections: 4, proxyConnections: 2, directHttpsConnections: 0 }],
+          antigravityProcessCount: 1,
+          antigravityTotalMemoryMB: 410.0,
+        }),
+      }),
+    });
+    const dimIds = diagReport.dimensions.map((d) => d.id);
+    check(
+      diagReport.dimensions.length === 6 &&
+        dimIds.includes('systemProxy') &&
+        dimIds.includes('cloudcodeTls') &&
+        dimIds.includes('geminiTls') &&
+        dimIds.includes('daemon19823') &&
+        dimIds.includes('reverseProxy19824') &&
+        dimIds.includes('languageServer') &&
+        diagReport.score >= 85 &&
+        diagReport.score <= 100 &&
+        typeof diagReport.plainText?.zh === 'string' &&
+        typeof diagReport.plainText?.en === 'string',
+      'network-doctor produces a complete 6-dimension redacted diagnostic report with bilingual plainText'
+    );
+  }
+
+  // =========================================================================
+  // 6. antigravity-gemini-pet/core/pet-widget.js — static contract verification
+  // =========================================================================
+  {
+    const petPath = path.join(root, 'antigravity-gemini-pet', 'core', 'pet-widget.js');
+    const petSrc = fs.readFileSync(petPath, 'utf8');
+    new vm.Script(petSrc, { filename: 'pet-widget.js' });
+    check(true, 'pet-widget.js parses cleanly with vm.Script');
+
+    const actBlock = petSrc.match(/const\s+ACTIONS\s*=\s*\{[\s\S]*?\n\s*\};/);
+    const actionKeys = actBlock ? [...actBlock[0].matchAll(/^\s{4}([a-zA-Z0-9_]+)\s*:\s*\{/gm)].map((m) => m[1]) : [];
+    check(actionKeys.length >= 18, `pet-widget.js defines >= 18 interactive actions (found ${actionKeys.length})`);
+
+    const festBlock = petSrc.match(/const\s+FESTIVALS\s*=\s*\{[\s\S]*?\n\s*\};/);
+    const festKeys = festBlock ? [...festBlock[0].matchAll(/^\s{4}([a-zA-Z0-9_]+)\s*:\s*\{/gm)].map((m) => m[1]) : [];
+    const expectedFestivals = ['none', 'spring', 'christmas', 'midautumn', 'halloween', 'birthday', 'latenight'];
+    check(
+      festKeys.length === 7 && expectedFestivals.every((k) => festKeys.includes(k)),
+      'pet-widget.js defines all 7 solar/lunar festival themes'
+    );
+
+    const zValues = [...petSrc.matchAll(/z-index:\s*(\d+)/g)].map((m) => Number(m[1]));
+    const topLayerZ = zValues.filter((z) => z >= 100);
+    check(
+      topLayerZ.length >= 3 && topLayerZ.every((z) => z >= 9920 && z <= 9940),
+      `pet-widget.js fixed z-index layers stay strictly within 9920-9940 (${topLayerZ.join(', ')})`
+    );
+
+    const externalUrls = [...petSrc.matchAll(/https?:\/\/[^\s"'`<>)]+/g)]
+      .map((m) => m[0])
+      .filter((u) => u !== 'http://www.w3.org/2000/svg');
+    check(externalUrls.length === 0, 'pet-widget.js has zero external network URLs (100% offline SVG)');
+
+    check(
+      petSrc.includes('window.__agyGeminiPet =') &&
+        petSrc.includes('window.__agyGeminiPetCleanup =') &&
+        petSrc.includes('openMenu') &&
+        petSrc.includes('setFestival') &&
+        petSrc.includes('dockToComposer'),
+      'pet-widget.js exposes window.__agyGeminiPet API and __agyGeminiPetCleanup teardown hook'
+    );
+  }
+
+  console.log(`\n${passed} new-module CI regression checks passed.`);
+} finally {
+  for (const [k, v] of Object.entries(origEnv)) {
+    if (v === undefined) delete process.env[k];
+    else process.env[k] = v;
+  }
+  fs.rmSync(tmpRoot, { recursive: true, force: true });
+}

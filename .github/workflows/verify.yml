@@ -16,6 +16,8 @@ jobs:
           node antigravity-claude-skin/tools/build-i18n.js
       - name: Isolated installer and provider regression
         run: node suite/tests/regression.mjs
+      - name: New modular engines and security regression
+        run: node suite/tests/regression-new-modules.mjs
       - name: Model and conversation regression
         env:
           AGY_SKIP_SDK_TESTS: '1'
