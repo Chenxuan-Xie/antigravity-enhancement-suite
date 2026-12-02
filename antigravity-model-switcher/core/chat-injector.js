@@ -15,6 +15,15 @@
 
     const API_BASE = 'http://127.0.0.1:19823/api/models';
     const SKIP_I18N_ATTR = 'data-ag-localization-skip';
+    const CANCEL_BUTTON_SELECTOR = 'button[data-testid="input-cancel-button"], button[data-tooltip-id="input-send-button-cancel-tooltip"]';
+    function cssEscape(val) {
+        const s = String(val ?? '');
+        if (typeof CSS !== 'undefined' && typeof CSS.escape === 'function') return CSS.escape(s);
+        return s.replace(/["\\]/g, '\\$&');
+    }
+    function isSafeImageDataUrl(url) {
+        return typeof url === 'string' && /^data:image\/(png|jpeg|jpg|webp|gif|bmp|avif);base64,[A-Za-z0-9+/=\s]+$/i.test(url.trim());
+    }
     let disposed = false;
     let refreshSequence = 0;
     let selectionSequence = 0;
@@ -108,8 +117,10 @@
         if (pendingDeletes.has(cid)) return pendingDeletes.get(cid);
         const operation = apiFetch('/bridge/delete', { method: 'POST', body: { conversationId: cid } })
             .then(() => {
-                const pending = JSON.parse(localStorage.getItem('agy-ms-pending-deletes') || '[]').filter(id => id !== cid);
-                localStorage.setItem('agy-ms-pending-deletes', JSON.stringify(pending));
+                try {
+                    const pending = JSON.parse(localStorage.getItem('agy-ms-pending-deletes') || '[]').filter(id => id !== cid);
+                    localStorage.setItem('agy-ms-pending-deletes', JSON.stringify(pending));
+                } catch {}
             }).finally(() => pendingDeletes.delete(cid));
         pendingDeletes.set(cid, operation);
         return operation;
@@ -162,10 +173,12 @@
                         holder?.link?.dispose?.();
                         holder?.underlyingProvider?.dispose?.();
                         confirmedDeletes.add(cid);
-                        localStorage.setItem('agy-ms-deleted-conversations', JSON.stringify([...confirmedDeletes]));
-                        const pending = new Set(JSON.parse(localStorage.getItem('agy-ms-pending-deletes') || '[]'));
-                        pending.add(cid);
-                        localStorage.setItem('agy-ms-pending-deletes', JSON.stringify([...pending]));
+                        try {
+                            localStorage.setItem('agy-ms-deleted-conversations', JSON.stringify([...confirmedDeletes]));
+                            const pending = new Set(JSON.parse(localStorage.getItem('agy-ms-pending-deletes') || '[]'));
+                            pending.add(cid);
+                            localStorage.setItem('agy-ms-pending-deletes', JSON.stringify([...pending]));
+                        } catch {}
                         await persistNativeDeletion(cid).catch(error => showError(`中转记录删除同步失败，将自动重试：${error.message}`, cid));
                     } else if (!confirmedDeletes.has(cid)) deletedConversations.delete(cid);
                     return response;
@@ -270,12 +283,12 @@
             // The old editor's unmount effect can save its draft again during navigation.
             created.context.composer?.draftsRef.current?.delete('__home__');
             const deadline = Date.now() + 10000;
-            while (Date.now() < deadline && (!document.querySelector(`[data-testid="conversation-view"][data-cascade-id="${created.cid}"]`) || !nativeContext().states?.peek(created.cid))) {
+            while (Date.now() < deadline && (!document.querySelector(`[data-testid="conversation-view"][data-cascade-id="${cssEscape(created.cid)}"]`) || !nativeContext().states?.peek(created.cid))) {
                 await new Promise(resolve => setTimeout(resolve, 50));
             }
             if (!nativeContext().states?.peek(created.cid)) throw new Error('原生会话尚未就绪，请重试');
             state.activeLocalSessionId = null;
-            sessionStorage.removeItem('agy-ms-local-session');
+            try { sessionStorage.removeItem('agy-ms-local-session'); } catch {}
             document.getElementById('agy-ms-startpage-chat-log')?.remove();
             await refreshState();
             return created.cid;
@@ -675,9 +688,23 @@
         return true;
     }
     const nativeListenerCleanups = [];
+    function pruneDisconnectedNativeListeners() {
+        for (let i = nativeListenerCleanups.length - 1; i >= 0; i--) {
+            const entry = nativeListenerCleanups[i];
+            if (!entry || !entry.element || !entry.element.isConnected) {
+                try { entry?.cleanup?.(); } catch {}
+                nativeListenerCleanups.splice(i, 1);
+            }
+        }
+    }
     function bindNativeEvent(element, type, handler, capture = false) {
+        if (!element) return;
+        pruneDisconnectedNativeListeners();
         element.addEventListener(type, handler, capture);
-        nativeListenerCleanups.push(() => element.removeEventListener(type, handler, capture));
+        nativeListenerCleanups.push({
+            element,
+            cleanup: () => element.removeEventListener(type, handler, capture)
+        });
     }
     function bindNativeClick(element, handler, capture = false) {
         bindNativeEvent(element, 'click', handler, capture);
@@ -692,7 +719,7 @@
             notice.id = 'agy-ms-error-notice';
             notice.setAttribute('role', 'alert');
             notice.setAttribute(SKIP_I18N_ATTR, 'true');
-            notice.style.cssText = 'position:fixed;bottom:100px;left:50%;transform:translateX(-50%);z-index:100000;max-width:80vw;padding:12px 18px;border-radius:10px;background:#7f1d1d;color:white;cursor:pointer;';
+            notice.style.cssText = 'position:fixed;bottom:100px;left:50%;transform:translateX(-50%);z-index:10060;max-width:80vw;padding:12px 18px;border-radius:10px;background:#7f1d1d;color:white;cursor:pointer;';
             notice.addEventListener('click', () => notice.remove());
             document.body.appendChild(notice);
         }
@@ -926,7 +953,7 @@
             .agy-ms-modal-backdrop {
                 position: fixed;
                 inset: 0;
-                z-index: 99999;
+                z-index: 10022;
                 background: rgba(20, 19, 17, 0.45);
                 backdrop-filter: blur(3px);
                 display: flex;
@@ -1477,6 +1504,7 @@
             const parent = linkEl.parentElement;
             if (!parent) return;
 
+            const navLabelText = window.__agySuiteSettings?.i18n === false ? 'Relay API' : '接入中转 API';
             let navBtn = parent.querySelector('button[data-agy-custom-api-nav="1"]');
             if (!navBtn) {
                 navBtn = document.createElement('button');
@@ -1492,7 +1520,7 @@
                             <path d="M280-400q-33 0-56.5-23.5T200-480q0-33 23.5-56.5T280-560q33 0 56.5 23.5T360-480q0 33-23.5 56.5T280-400Zm0 160q-100 0-170-70T40-480q0-100 70-170t170-70q67 0 121.5 33t86.5 87h352l120 120-180 180-80-60-80 60-85-60h-47q-32 54-86.5 87T280-240Zm0-60q56 0 98.5-34t56.5-86h125l58 41 82-61 71 55 75-75-40-40H435q-14-52-56.5-86T280-660q-75 0-127.5 52.5T100-480q0 75 52.5 127.5T280-300Z"></path>
                         </svg>
                     </span>
-                    <span class="truncate text-sm">接入中转 API</span>
+                    <span class="truncate text-sm agy-ms-nav-label"></span>
                 `;
                 navBtn.addEventListener('click', (e) => {
                     e.preventDefault();
@@ -1500,6 +1528,10 @@
                     openModelManagerModal();
                 });
                 linkEl.insertAdjacentElement('afterend', navBtn);
+            }
+            const navLabelEl = navBtn.querySelector('.agy-ms-nav-label') || navBtn.querySelector('span.truncate');
+            if (navLabelEl && navLabelEl.textContent !== navLabelText) {
+                navLabelEl.textContent = navLabelText;
             }
 
             // 在【接入中转 API】下方渲染纯 API 独立会话列表（解决新建纯 API 会话在切换对话后无法找回的问题）
@@ -1692,8 +1724,17 @@
                 const menu = panel.parentElement?.querySelector('.agy-ms-effort-submenu');
                 if (menu && row.getAttribute('data-agy-model-id') !== menu.getAttribute('data-agy-model-id')) closeReasoningMenu(panel);
             };
+            const onOfficialItemClick = async event => {
+                const row = event.target instanceof Element ? event.target.closest('div[role="menuitem"]:not([data-agy-custom-item="true"])') : null;
+                if (!row || !panel.contains(row)) return;
+                closeReasoningMenu(panel);
+                if (state.activeMode !== 'official') {
+                    await selectModel('official');
+                }
+            };
             bindNativeEvent(panel, 'pointerover', onRowEntered);
             bindNativeEvent(panel, 'focusin', onRowEntered);
+            bindNativeClick(panel, onOfficialItemClick, true);
             modelPanelBindings.add(panel);
         }
 
@@ -1707,19 +1748,6 @@
 
         const isCustomActive = state.activeMode === 'custom' && Boolean(getActiveModelObj());
         panel.classList.toggle('agy-ms-panel-custom-active', isCustomActive);
-
-        // 给模型列表中的原生官方模型项绑定点击事件：点击任何官方模型时自动切回 official 模式
-        const nativeItems = listContainer.querySelectorAll('div[role="menuitem"]:not([data-agy-custom-item="true"])');
-        nativeItems.forEach((item) => {
-            if (item.getAttribute('data-agy-bound-official') === '1') return;
-            item.setAttribute('data-agy-bound-official', '1');
-            bindNativeClick(item, async () => {
-                closeReasoningMenu(panel);
-                if (state.activeMode !== 'official') {
-                    await selectModel('official');
-                }
-            }, true);
-        });
 
         const sig = JSON.stringify({
             mode: state.activeMode,
@@ -2814,12 +2842,33 @@
      * 点击聊天气泡中的截图缩略图时弹出全屏高清预览
      */
     function openImagePreviewModal(dataUrl) {
-        if (!dataUrl) return;
+        if (!isSafeImageDataUrl(dataUrl)) return;
+        const safeUrl = dataUrl.trim();
+        document.querySelectorAll('.agy-ms-image-preview-overlay').forEach(el => el.remove());
         const overlay = document.createElement('div');
+        overlay.className = 'agy-ms-image-preview-overlay';
         overlay.setAttribute(SKIP_I18N_ATTR, 'true');
-        overlay.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:rgba(0,0,0,0.78);display:flex;align-items:center;justify-content:center;padding:24px;cursor:zoom-out;';
-        overlay.innerHTML = `<img src="${dataUrl}" style="max-width:92vw;max-height:90vh;border-radius:10px;box-shadow:0 20px 60px rgba(0,0,0,0.5);object-fit:contain;" />`;
-        overlay.addEventListener('click', () => overlay.remove());
+        overlay.style.cssText = 'position:fixed;inset:0;z-index:10070;background:rgba(0,0,0,0.78);display:flex;align-items:center;justify-content:center;padding:24px;cursor:zoom-out;';
+        const img = document.createElement('img');
+        img.src = safeUrl;
+        img.alt = 'Attached image preview';
+        img.style.cssText = 'max-width:92vw;max-height:90vh;border-radius:10px;box-shadow:0 20px 60px rgba(0,0,0,0.5);object-fit:contain;';
+        overlay.appendChild(img);
+        const closeOverlay = () => {
+            document.removeEventListener('keydown', onEsc, true);
+            overlay.remove();
+        };
+        const onEsc = e => {
+            if (e.key === 'Escape' && overlay.isConnected) {
+                e.preventDefault();
+                e.stopPropagation();
+                e.stopImmediatePropagation();
+                closeOverlay();
+            }
+        };
+        overlay._agyClose = closeOverlay;
+        overlay.addEventListener('click', closeOverlay);
+        document.addEventListener('keydown', onEsc, true);
         document.body.appendChild(overlay);
     }
 
@@ -2829,7 +2878,7 @@
     function upsertToolStepCard(toolStepsEl, step, isRunning = false) {
         if (!toolStepsEl || !step || !step.id) return;
         toolStepsEl.style.display = 'flex';
-        let card = toolStepsEl.querySelector(`[data-step-id="${step.id}"]`);
+        let card = toolStepsEl.querySelector(`[data-step-id="${cssEscape(step.id)}"]`);
         if (!card) {
             card = document.createElement('div');
             card.className = 'agy-ms-tool-card';
@@ -2896,13 +2945,14 @@
             imgContainer.style.display = 'flex';
             images.forEach((imgObj) => {
                 const url = typeof imgObj === 'string' ? imgObj : (imgObj?.dataUrl || '');
-                if (!url) return;
+                if (!isSafeImageDataUrl(url)) return;
+                const safeUrl = url.trim();
                 const thumb = document.createElement('img');
-                thumb.src = url;
+                thumb.src = safeUrl;
                 thumb.alt = 'Attached screenshot';
                 thumb.title = '点击查看原图';
                 thumb.style.cssText = 'height:64px;max-width:140px;object-fit:cover;border-radius:8px;border:1px solid var(--border, rgba(128,128,128,0.25));cursor:zoom-in;';
-                thumb.addEventListener('click', () => openImagePreviewModal(url));
+                thumb.addEventListener('click', () => openImagePreviewModal(safeUrl));
                 imgContainer.appendChild(thumb);
             });
         }
@@ -2988,7 +3038,7 @@
 
         for (const ex of state.bridge.exchanges) {
             if (!ex || !ex.id || (!ex.assistantReply && !ex.reasoning)) continue;
-            let existingEl = container.querySelector(`[data-agy-exchange-id="${ex.id}"]`);
+            let existingEl = container.querySelector(`[data-agy-exchange-id="${cssEscape(ex.id)}"]`);
             if (!existingEl) {
                 const candidates = Array.from(container.querySelectorAll('.agy-ms-custom-turn-group:not([data-agy-exchange-id])'));
                 const promptClean = stripBridgeMarkers(ex.userPrompt || '');
@@ -3320,7 +3370,7 @@
                     if (typeof data.reasoning === 'string') {
                         accumulatedThinking = data.reasoning;
                     }
-                    window.dispatchEvent(new CustomEvent('agy-token-stream', { detail: { phase: 'done', conversationId: cid, modelName: activeModel.name, usage: data.usage || data.exchange?.usage || null, totalText: accumulatedReply, totalThinking: accumulatedThinking } }));
+                    window.dispatchEvent(new CustomEvent('agy-token-stream', { detail: { phase: 'done', exchangeId: data.exchangeId || data.exchange?.id || uiTurn?.nativeExchange?.id || '', conversationId: cid, modelName: activeModel.name, usage: data.usage || data.exchange?.usage || null, totalText: accumulatedReply, totalThinking: accumulatedThinking } }));
                     const context = nativeContext();
                     const summary = context.summaries?.getState()?.summaries?.[cid];
                     if (summary) {
@@ -3835,14 +3885,12 @@
 
     // 启动监听
     function onNativeCancel(event) {
-        if (!activeChatController || !event.target.closest('button[data-tooltip-id="input-send-button-cancel-tooltip"]')) return;
+        if (!activeChatController || !(event.target instanceof Element) || !event.target.closest(CANCEL_BUTTON_SELECTOR)) return;
         event.preventDefault(); event.stopImmediatePropagation();
         activeChatController.abort(new Error('已停止生成'));
     }
     window.addEventListener('click', onNativeCancel, true);
     window.addEventListener('keydown', onGlobalKeyDown, true);
-    window.addEventListener('pointerdown', onGlobalSendButtonEvent, true);
-    window.addEventListener('mousedown', onGlobalSendButtonEvent, true);
     window.addEventListener('click', onGlobalSendButtonEvent, true);
     window.addEventListener('paste', onGlobalPaste, true);
     window.addEventListener('drop', onGlobalDrop, true);
@@ -3856,6 +3904,7 @@
             if (disposed) return;
             syncTimerScheduled = false;
             try {
+                pruneDisconnectedNativeListeners();
                 injectSidebarNavEntry();
                 syncUsageDisplay();
                 if (document.querySelector('div[data-testid="model-selector-panel"]')) {
@@ -3875,16 +3924,35 @@
     });
     observer.observe(document.body, { childList: true, subtree: true });
 
-    const pollTimer = setInterval(refreshState, 4000);
-    const onSuiteSettings=()=>syncUsageDisplay();
+    let pollInFlight = false;
+    async function pollRefreshState() {
+        if (disposed || document.hidden || pollInFlight || selectionPending) return;
+        pollInFlight = true;
+        try {
+            await refreshState();
+        } finally {
+            pollInFlight = false;
+        }
+    }
+    const pollTimer = setInterval(pollRefreshState, 4000);
+    const onVisibilityChange = () => {
+        if (!disposed && !document.hidden) {
+            pollRefreshState();
+        }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    const onSuiteSettings = () => {
+        injectSidebarNavEntry();
+        syncUsageDisplay();
+    };
     window.addEventListener('agy-suite-settings-updated',onSuiteSettings);
     installNativeDeletionTracking();
     syncAllUI();
     refreshState();
 
     // 暴露全局调试与快捷调用接口
-    window.__AGY_MODEL_SWITCHER = {
-        revision: '2026-10-11.13',
+    const switcherApi = {
+        revision: '2026-10-11.14',
         openModal: openModelManagerModal,
         refreshState,
         syncAllUI,
@@ -3905,11 +3973,14 @@
         stopGeneration: () => activeChatController?.abort(new Error('已停止生成')),
         getState: () => state
     };
+    window.__AGY_MODEL_SWITCHER = switcherApi;
 
     window.__AGY_MODEL_SWITCHER_CLEANUP = () => {
         document.getElementById('agy-ms-usage')?.remove();
         window.removeEventListener('agy-suite-settings-updated',onSuiteSettings);
+        document.removeEventListener('visibilitychange', onVisibilityChange);
         disposed = true;
+        pendingPastedImages = [];
         activeRunStatus?.element.remove();
         activeRunStatus = null;
         restoreNativeFetch();
@@ -3925,11 +3996,10 @@
         nativeRenderIds.clear();
         nativeHistoryByConversation.clear();
         activeChatController?.abort(new Error('切换器已重新加载'));
-        nativeListenerCleanups.forEach(cleanup => cleanup());
+        nativeListenerCleanups.forEach(entry => { try { entry?.cleanup?.(); } catch {} });
+        nativeListenerCleanups.length = 0;
         window.removeEventListener('click', onNativeCancel, true);
         window.removeEventListener('keydown', onGlobalKeyDown, true);
-        window.removeEventListener('pointerdown', onGlobalSendButtonEvent, true);
-        window.removeEventListener('mousedown', onGlobalSendButtonEvent, true);
         window.removeEventListener('click', onGlobalSendButtonEvent, true);
         window.removeEventListener('paste', onGlobalPaste, true);
         window.removeEventListener('drop', onGlobalDrop, true);
@@ -3940,7 +4010,8 @@
         clearInterval(pollTimer);
         document.getElementById('agy-model-manager-backdrop')?.remove();
         document.getElementById('agy-ms-error-notice')?.remove();
-        document.querySelectorAll('.agy-ms-effort-submenu').forEach(el => el.remove());
+        document.querySelectorAll('.agy-ms-image-preview-overlay').forEach(el => { el._agyClose ? el._agyClose() : el.remove(); });
+        document.querySelectorAll('.agy-ms-effort-submenu, .agy-ms-custom-turn-group, #agy-ms-startpage-chat-log').forEach(el => el.remove());
         removeLegacyElements();
         const styleEl = document.getElementById('agy-model-switcher-styles');
         if (styleEl) styleEl.remove();
@@ -3949,5 +4020,8 @@
         document.querySelectorAll('[data-agy-bound-newchat]').forEach(el => el.removeAttribute('data-agy-bound-newchat'));
         document.querySelectorAll('[data-agy-bound-official]').forEach(el => el.removeAttribute('data-agy-bound-official'));
         document.querySelectorAll('[data-agy-custom-sig]').forEach(el => el.removeAttribute('data-agy-custom-sig'));
+        if (window.__AGY_MODEL_SWITCHER === switcherApi) {
+            delete window.__AGY_MODEL_SWITCHER;
+        }
     };
 })();

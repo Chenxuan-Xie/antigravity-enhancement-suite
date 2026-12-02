@@ -7,10 +7,11 @@
   const API_BASE = "http://127.0.0.1:19823";
   const WIDGET_ID = "agy-settings-account-switcher";
   const STYLE_ID = "agy-settings-account-switcher-style";
+  const t = (cn, en) => (window.__agySuiteSettings?.i18n === false ? en : cn);
 
-  if (window.__agyAccountSwitcherCleanup) {
+  if (window.__agySettingsInjectorCleanup) {
     try {
-      window.__agyAccountSwitcherCleanup();
+      window.__agySettingsInjectorCleanup();
     } catch (_) {}
   }
 
@@ -242,6 +243,46 @@
       color: #D97757;
       opacity: 1;
     }
+    .agy-as-inline-edit {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .agy-as-inline-input {
+      width: 132px;
+      padding: 2px 7px;
+      border-radius: 6px;
+      border: 1px solid #D97757;
+      background: rgba(255, 255, 255, 0.92);
+      color: #141413;
+      font-size: 11.5px;
+      outline: none;
+    }
+    .dark .agy-as-inline-input, [data-theme="dark"] .agy-as-inline-input, .theme-dark .agy-as-inline-input {
+      background: #1B1A18;
+      color: #ECE9E2;
+    }
+    .agy-as-inline-btn {
+      padding: 1px 6px;
+      border-radius: 5px;
+      font-size: 11px;
+      line-height: 1.4;
+      cursor: pointer;
+      border: 1px solid rgba(20, 20, 19, 0.18);
+      background: transparent;
+      color: inherit;
+    }
+    .agy-as-inline-btn.save {
+      background: #D97757;
+      border-color: #D97757;
+      color: #FFFFFF;
+    }
+    .agy-as-btn-danger-confirm {
+      border-color: #C94A4A !important;
+      color: #C94A4A !important;
+      background: rgba(201, 74, 74, 0.10) !important;
+      font-weight: 600;
+    }
     .agy-as-email {
       font-size: 12px;
       opacity: 0.72;
@@ -362,6 +403,7 @@
     if (!el) {
       el = document.createElement("style");
       el.id = STYLE_ID;
+      el.setAttribute("data-ag-localization-skip", "true");
       (document.head || document.documentElement).appendChild(el);
     }
     if (el.textContent !== css) el.textContent = css;
@@ -376,13 +418,23 @@
   }
 
   let oauthPollTimer = null;
+  let initialFetchTimer = null;
+  let statusHideTimer = null;
+  let mountScheduleTimer = null;
+  let disposed = false;
+  let latestAccounts = null;
+  let activeRefreshCopy = null;
 
   function findAccountSettingsAnchor() {
-    // Look for the Sign out / 退出登录 button on the Settings -> Account tab
-    const buttons = Array.from(document.querySelectorAll("button"));
+    // Only scan when the Settings container or /settings route is active to avoid full-DOM button scans
+    const settingsRoot = document.querySelector('[data-testid="settings-content"]');
+    const onSettingsRoute = /\/settings(?:\/|$)/i.test(window.location.pathname || "");
+    if (!settingsRoot && !onSettingsRoute) return null;
+    const scope = settingsRoot || document;
+    const buttons = Array.from(scope.querySelectorAll("button"));
     const signOutBtn = buttons.find((b) => {
-      const t = (b.textContent || "").trim();
-      return t === "退出登录" || t === "Sign out" || t === "Sign Out" || t === "Log out";
+      const text = (b.textContent || "").trim();
+      return text === "退出登录" || text === "Sign out" || text === "Sign Out" || text === "Log out";
     });
     if (!signOutBtn) return null;
 
@@ -404,39 +456,39 @@
   function buildWidgetElement() {
     const root = document.createElement("div");
     root.id = WIDGET_ID;
-    root.setAttribute("data-ag-i18n-skip", "true");
+    root.setAttribute("data-ag-localization-skip", "true");
     root.innerHTML = `
       <div class="agy-as-header">
         <div class="agy-as-title-wrap">
           <div class="agy-as-title">
             <span class="agy-as-dot"></span>
-            <span>多账号快速切换</span>
+            <span data-as-i18n="title"></span>
           </div>
-          <p class="agy-as-sub">点击下方任意非当前账号即可无感切换（免退回登录页，约 2 秒自动生效）</p>
+          <p class="agy-as-sub" data-as-i18n="sub"></p>
         </div>
         <div class="agy-as-actions">
-          <button type="button" class="agy-as-btn" data-as-action="refresh">刷新额度</button>
-          <button type="button" class="agy-as-btn agy-as-btn-primary" data-as-action="toggle-add">+ 添加一个新的账号</button>
+          <button type="button" class="agy-as-btn" data-as-action="refresh"></button>
+          <button type="button" class="agy-as-btn agy-as-btn-primary" data-as-action="toggle-add"></button>
         </div>
       </div>
 
       <div class="agy-as-status" data-as-role="status"></div>
 
       <div class="agy-as-drawer" data-as-role="drawer">
-        <div style="font-size:12.5px;font-weight:600;">添加新 Google 账号（无需退出当前账号）</div>
+        <div style="font-size:12.5px;font-weight:600;" data-as-i18n="drawer-title"></div>
         <div class="agy-as-input-row">
-          <input type="text" class="agy-as-input" data-as-role="label-input" placeholder="账号备注（可选，如：备用账号 / 工作号）" />
-          <button type="button" class="agy-as-btn agy-as-btn-primary" data-as-action="oauth-open">在浏览器中选择账号授权</button>
-          <button type="button" class="agy-as-btn" data-as-action="oauth-copy" title="可粘贴到无痕窗口或其他浏览器分身登录新账号">复制授权链接</button>
+          <input type="text" class="agy-as-input" data-as-role="label-input" />
+          <button type="button" class="agy-as-btn agy-as-btn-primary" data-as-action="oauth-open"></button>
+          <button type="button" class="agy-as-btn" data-as-action="oauth-copy"></button>
         </div>
         <div class="agy-as-input-row" data-as-role="manual-row" style="display:none;">
-          <input type="text" class="agy-as-input" data-as-role="manual-input" placeholder="正在等待浏览器授权完成… 若浏览器未自动回调，可在此粘贴回调 URL" />
-          <button type="button" class="agy-as-btn" data-as-action="oauth-manual">手动提交</button>
+          <input type="text" class="agy-as-input" data-as-role="manual-input" />
+          <button type="button" class="agy-as-btn" data-as-action="oauth-manual"></button>
         </div>
       </div>
 
       <div class="agy-as-list" data-as-role="list">
-        <div style="font-size:12px;opacity:0.7;">正在加载已保存的账户列表…</div>
+        <div style="font-size:12px;opacity:0.7;" data-as-i18n="loading"></div>
       </div>
     `;
 
@@ -446,6 +498,47 @@
     const labelInput = root.querySelector('[data-as-role="label-input"]');
     const manualRow = root.querySelector('[data-as-role="manual-row"]');
     const manualInput = root.querySelector('[data-as-role="manual-input"]');
+
+    function applyStaticCopy() {
+      const setTxt = (sel, val) => {
+        const el = root.querySelector(sel);
+        if (el) el.textContent = val;
+      };
+      setTxt('[data-as-i18n="title"]', t("多账号快速切换", "Multi-Account Quick Switcher"));
+      setTxt(
+        '[data-as-i18n="sub"]',
+        t(
+          "点击下方任意非当前账号即可无感切换（免退回登录页，约 2 秒自动生效）",
+          "Click any saved account below to hot-switch seamlessly without signing out (~2s)"
+        )
+      );
+      setTxt('[data-as-action="refresh"]', t("刷新额度", "Refresh quotas"));
+      setTxt('[data-as-action="toggle-add"]', t("+ 添加一个新的账号", "+ Add account"));
+      setTxt(
+        '[data-as-i18n="drawer-title"]',
+        t("添加新 Google 账号（无需退出当前账号）", "Add a Google account (no sign-out required)")
+      );
+      labelInput.placeholder = t(
+        "账号备注（可选，如：备用账号 / 工作号）",
+        "Account label (optional, e.g. Backup / Work)"
+      );
+      setTxt('[data-as-action="oauth-open"]', t("在浏览器中选择账号授权", "Authorize in browser"));
+      const copyBtn = root.querySelector('[data-as-action="oauth-copy"]');
+      if (copyBtn) {
+        copyBtn.textContent = t("复制授权链接", "Copy auth link");
+        copyBtn.title = t(
+          "可粘贴到无痕窗口或其他浏览器分身登录新账号",
+          "Paste into an incognito window or another browser profile"
+        );
+      }
+      manualInput.placeholder = t(
+        "正在等待浏览器授权完成… 若浏览器未自动回调，可在此粘贴回调 URL",
+        "Waiting for browser OAuth… Paste callback URL here if redirect fails"
+      );
+      setTxt('[data-as-action="oauth-manual"]', t("手动提交", "Submit"));
+      setTxt('[data-as-i18n="loading"]', t("正在加载已保存的账户列表…", "Loading saved accounts…"));
+    }
+    applyStaticCopy();
 
     async function apiRequest(endpoint, bodyObj = null, maxRetries = 3) {
       if (bodyObj !== null) maxRetries = 0;
@@ -477,10 +570,14 @@
           }
         }
       }
-      throw lastErr || new Error("连接本地服务失败");
+      throw lastErr || new Error(t("连接本地服务失败", "Failed to reach local account service"));
     }
 
     function setStatus(msg, autoHide = 0) {
+      if (statusHideTimer) {
+        clearTimeout(statusHideTimer);
+        statusHideTimer = null;
+      }
       if (!msg) {
         statusEl.classList.remove("show");
         return;
@@ -488,7 +585,10 @@
       statusEl.textContent = msg;
       statusEl.classList.add("show");
       if (autoHide > 0) {
-        setTimeout(() => statusEl.classList.remove("show"), autoHide);
+        statusHideTimer = setTimeout(() => {
+          statusHideTimer = null;
+          statusEl.classList.remove("show");
+        }, autoHide);
       }
     }
 
@@ -536,8 +636,8 @@
             b.window === "5h"
               ? "5h"
               : b.window === "daily"
-              ? "日"
-              : "周";
+              ? t("日", "day")
+              : t("周", "wk");
           const resetHint = formatShortReset(b.resetTime);
           const pct = b.remainingPercent;
           const cls = pct >= 50 ? "high" : pct <= 15 ? "low" : "";
@@ -560,9 +660,90 @@
       return cells.length ? `<div class="agy-as-quotas">${cells.join("")}</div>` : "";
     }
 
+    function openInlineLabelEditor(tag, email, initialLabel) {
+      if (!tag || !tag.parentElement) return;
+      const parent = tag.parentElement;
+      const wrap = document.createElement("span");
+      wrap.className = "agy-as-inline-edit";
+      wrap.addEventListener("click", (ev) => ev.stopPropagation());
+
+      const input = document.createElement("input");
+      input.type = "text";
+      input.className = "agy-as-inline-input";
+      input.value = initialLabel === t("备注", "Label") ? "" : initialLabel;
+      input.placeholder = t("输入账号备注", "Account label");
+      input.setAttribute("aria-label", t(`修改账号 ${email} 的备注名称`, `Edit label for ${email}`));
+
+      const saveBtn = document.createElement("button");
+      saveBtn.type = "button";
+      saveBtn.className = "agy-as-inline-btn save";
+      saveBtn.textContent = "✓";
+      saveBtn.title = t("保存 (Enter)", "Save (Enter)");
+
+      const cancelBtn = document.createElement("button");
+      cancelBtn.type = "button";
+      cancelBtn.className = "agy-as-inline-btn";
+      cancelBtn.textContent = "✕";
+      cancelBtn.title = t("取消 (Esc)", "Cancel (Esc)");
+
+      let closed = false;
+      const cancel = () => {
+        if (closed) return;
+        closed = true;
+        if (wrap.parentElement) wrap.replaceWith(tag);
+      };
+      const commit = async () => {
+        if (closed) return;
+        closed = true;
+        const next = input.value.trim();
+        saveBtn.disabled = true;
+        input.disabled = true;
+        try {
+          const d = await apiRequest("/api/accounts/meta", { email, label: next });
+          if (d.ok) {
+            renderList(d.accounts);
+            return;
+          }
+        } catch (err) {
+          setStatus(t(`修改备注失败: ${err.message}`, `Failed to update label: ${err.message}`), 4000);
+        }
+        if (wrap.parentElement) wrap.replaceWith(tag);
+      };
+
+      saveBtn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        commit();
+      });
+      cancelBtn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        cancel();
+      });
+      input.addEventListener("keydown", (ev) => {
+        ev.stopPropagation();
+        if (ev.key === "Enter") {
+          ev.preventDefault();
+          commit();
+        } else if (ev.key === "Escape") {
+          ev.preventDefault();
+          cancel();
+        }
+      });
+
+      wrap.append(input, saveBtn, cancelBtn);
+      parent.replaceChild(wrap, tag);
+      input.focus();
+      input.select();
+    }
+
     function renderList(accounts) {
+      latestAccounts = Array.isArray(accounts) ? accounts : [];
       if (!Array.isArray(accounts) || accounts.length === 0) {
-        listEl.innerHTML = `<div style="font-size:12px;opacity:0.75;">暂无已保存账号，请点击右上角「+ 添加一个新的账号」。</div>`;
+        listEl.innerHTML = `<div style="font-size:12px;opacity:0.75;">${escapeHtml(
+          t(
+            "暂无已保存账号，请点击右上角「+ 添加一个新的账号」。",
+            'No saved accounts yet. Click "+ Add account" above to get started.'
+          )
+        )}</div>`;
         return;
       }
 
@@ -583,16 +764,16 @@
 
           const formattedTier = String(acc.planTier || "")
             .replace(/^Google\s+AI\s+/i, "AI ")
-            .replace(/^Antigravity\s+Starter\s+Quota$/i, "免费套餐")
+            .replace(/^Antigravity\s+Starter\s+Quota$/i, t("免费套餐", "Starter Quota"))
             .trim();
           const tierBadge = formattedTier && !/^antigravity$/i.test(formattedTier)
             ? `<span class="agy-as-tier">${escapeHtml(formattedTier)}</span>`
             : "";
 
           const right = isCurrent
-            ? `<span class="agy-as-badge-active">● 当前使用中</span>`
-            : `<button type="button" class="agy-as-btn agy-as-btn-primary" data-switch="${escapeHtml(acc.email)}">点击切换</button>
-               <button type="button" class="agy-as-btn" data-remove="${escapeHtml(acc.email)}" title="从列表移除">✕</button>`;
+            ? `<span class="agy-as-badge-active">${escapeHtml(t("● 当前使用中", "● Active"))}</span>`
+            : `<button type="button" class="agy-as-btn agy-as-btn-primary" data-switch="${escapeHtml(acc.email)}">${escapeHtml(t("点击切换", "Switch"))}</button>
+               <button type="button" class="agy-as-btn" data-remove="${escapeHtml(acc.email)}" title="${escapeHtml(t("从列表移除", "Remove from list"))}">✕</button>`;
 
           return `
             <div class="agy-as-card ${isCurrent ? "current" : "switchable"}" data-card-email="${escapeHtml(acc.email)}" data-current="${isCurrent}">
@@ -603,7 +784,7 @@
                     <div class="agy-as-name-line">
                       <span class="agy-as-name">${escapeHtml(acc.name || acc.email)}</span>
                       ${tierBadge}
-                      <span class="agy-as-tag" data-edit-tag="${escapeHtml(acc.email)}" title="点击修改备注">${escapeHtml(acc.label || "备注")} ✎</span>
+                      <span class="agy-as-tag" data-edit-tag="${escapeHtml(acc.email)}" title="${escapeHtml(t("点击修改备注", "Click to edit label"))}">${escapeHtml(acc.label || t("备注", "Label"))} ✎</span>
                     </div>
                     <div class="agy-as-email">${escapeHtml(acc.email)}</div>
                   </div>
@@ -619,31 +800,38 @@
         .join("");
 
       listEl.querySelectorAll("[data-edit-tag]").forEach((tag) => {
-        tag.addEventListener("click", async (e) => {
+        tag.addEventListener("click", (e) => {
           e.stopPropagation();
           const email = tag.getAttribute("data-edit-tag");
           const cur = tag.textContent.replace(/\s*✎$/, "").trim();
-          const next = window.prompt(`修改账号 ${email} 的备注名称：`, cur);
-          if (next === null) return;
-          try {
-            const d = await apiRequest("/api/accounts/meta", { email, label: next });
-            if (d.ok) renderList(d.accounts);
-          } catch (err) {
-            setStatus(`修改备注失败: ${err.message}`, 4000);
-          }
+          openInlineLabelEditor(tag, email, cur);
         });
       });
 
       listEl.querySelectorAll("[data-remove]").forEach((btn) => {
+        let resetTimer = null;
         btn.addEventListener("click", async (e) => {
           e.stopPropagation();
           const email = btn.getAttribute("data-remove");
-          if (!window.confirm(`确定要从快速切换列表中移除 ${email} 吗？`)) return;
+          if (btn.dataset.confirmPending !== "1") {
+            btn.dataset.confirmPending = "1";
+            btn.classList.add("agy-as-btn-danger-confirm");
+            btn.textContent = t("确认移除?", "Confirm?");
+            resetTimer = setTimeout(() => {
+              if (!btn.isConnected) return;
+              delete btn.dataset.confirmPending;
+              btn.classList.remove("agy-as-btn-danger-confirm");
+              btn.textContent = "✕";
+            }, 4000);
+            return;
+          }
+          if (resetTimer) clearTimeout(resetTimer);
+          btn.disabled = true;
           try {
             const d = await apiRequest("/api/accounts/delete", { email });
             if (d.ok) renderList(d.accounts);
           } catch (err) {
-            setStatus(`移除失败: ${err.message}`, 4000);
+            setStatus(t(`移除失败: ${err.message}`, `Failed to remove: ${err.message}`), 4000);
           }
         });
       });
@@ -652,19 +840,31 @@
         card.addEventListener("click", async () => {
           const email = card.getAttribute("data-card-email");
           if (!email) return;
-          setStatus(`⚡ 正在为您无缝切换至 ${email}（自动续期凭证并热重载服务，约 2 秒后自动刷新窗口）…`);
+          setStatus(
+            t(
+              `⚡ 正在为您无缝切换至 ${email}（自动续期凭证并热重载服务，约 2 秒后自动刷新窗口）…`,
+              `⚡ Switching seamlessly to ${email} (refreshing token & hot-reloading, ~2s)…`
+            )
+          );
           try {
             const d = await apiRequest("/api/switch", { email });
-            if (!d.ok) throw new Error(d.error || "切换失败");
-            setStatus(d.message || `正在切换至 ${email}…`);
+            if (!d.ok) throw new Error(d.error || t("切换失败", "Switch failed"));
+            setStatus(d.message || t(`正在切换至 ${email}…`, `Switching to ${email}…`));
           } catch (err) {
-            setStatus(`切换失败: ${err.message}`, 5000);
+            setStatus(t(`切换失败: ${err.message}`, `Switch failed: ${err.message}`), 5000);
           }
         });
       });
     }
 
+    activeRefreshCopy = () => {
+      if (!root.isConnected) return;
+      applyStaticCopy();
+      if (latestAccounts) renderList(latestAccounts);
+    };
+
     async function fetchAccounts() {
+      if (disposed) return;
       try {
         const cached = JSON.parse(localStorage.getItem("__agy_saved_accounts__") || "null");
         if (Array.isArray(cached) && cached.length > 0) {
@@ -673,6 +873,7 @@
       } catch (_) {}
       try {
         const d = await apiRequest("/api/accounts", null, 5);
+        if (disposed) return;
         if (d.ok && Array.isArray(d.accounts)) {
           renderList(d.accounts);
           const missingGemini = d.accounts.some((a) => {
@@ -686,17 +887,18 @@
             autoQuotaSyncAt = Date.now();
             apiRequest("/api/accounts/quota", {})
               .then((q) => {
-                if (q && q.ok && Array.isArray(q.accounts)) renderList(q.accounts);
+                if (!disposed && q && q.ok && Array.isArray(q.accounts)) renderList(q.accounts);
               })
               .catch(() => {});
           }
         }
       } catch (_) {
+        if (disposed) return;
         const hasCached = Boolean(listEl.querySelector(".agy-as-card"));
         if (!hasCached) {
           listEl.innerHTML = `<div style="font-size:12px;color:#C94A4A;display:flex;align-items:center;gap:8px;">
-            <span>本地切换服务未响应</span>
-            <button type="button" class="agy-as-btn" id="agy-as-retry-wake">点击一键唤醒</button>
+            <span>${escapeHtml(t("本地切换服务未响应", "Local account service is not responding"))}</span>
+            <button type="button" class="agy-as-btn" id="agy-as-retry-wake">${escapeHtml(t("点击一键唤醒", "Wake service"))}</button>
           </div>`;
           const retryBtn = listEl.querySelector("#agy-as-retry-wake");
           if (retryBtn) {
@@ -714,6 +916,11 @@
     function startPollingOAuth() {
       if (oauthPollTimer) clearInterval(oauthPollTimer);
       oauthPollTimer = setInterval(async () => {
+        if (disposed) {
+          clearInterval(oauthPollTimer);
+          oauthPollTimer = null;
+          return;
+        }
         try {
           const d = await apiRequest("/api/oauth/status", null, 1);
           if (d.status === "completed" && d.account) {
@@ -721,13 +928,19 @@
             oauthPollTimer = null;
             manualRow.style.display = "none";
             drawerEl.classList.remove("show");
-            setStatus(`🎉 已成功添加账号 ${d.account.email}！直接点击该账号即可一键切换。`, 6000);
+            setStatus(
+              t(
+                `🎉 已成功添加账号 ${d.account.email}！直接点击该账号即可一键切换。`,
+                `🎉 Added ${d.account.email}! Click the card to switch anytime.`
+              ),
+              6000
+            );
             await fetchAccounts();
             setTimeout(fetchAccounts, 2000);
           } else if (d.status === "error") {
             clearInterval(oauthPollTimer);
             oauthPollTimer = null;
-            setStatus(`授权未完成: ${d.error}`, 5000);
+            setStatus(t(`授权未完成: ${d.error}`, `Authorization failed: ${d.error}`), 5000);
           }
         } catch (_) {}
       }, 1200);
@@ -738,15 +951,15 @@
     });
 
     root.querySelector('[data-as-action="refresh"]').addEventListener("click", async () => {
-      setStatus("正在刷新所有账号的最新模型配额…");
+      setStatus(t("正在刷新所有账号的最新模型配额…", "Refreshing model quotas for all accounts…"));
       try {
         const d = await apiRequest("/api/accounts/quota", {});
         if (d.ok) {
           renderList(d.accounts);
-          setStatus("模型配额已更新", 2500);
+          setStatus(t("模型配额已更新", "Model quotas updated"), 2500);
         }
       } catch (err) {
-        setStatus(`刷新失败: ${err.message}`, 4000);
+        setStatus(t(`刷新失败: ${err.message}`, `Refresh failed: ${err.message}`), 4000);
       }
     });
 
@@ -754,12 +967,17 @@
       try {
         const label = labelInput.value.trim();
         const d = await apiRequest("/api/oauth/start", { openBrowser: true, label });
-        if (!d.ok) throw new Error(d.error || "启动失败");
+        if (!d.ok) throw new Error(d.error || t("启动失败", "Failed to start"));
         manualRow.style.display = "flex";
-        setStatus("已在浏览器中打开 Google 账号授权页，请选择您要添加的新账号并完成授权…");
+        setStatus(
+          t(
+            "已在浏览器中打开 Google 账号授权页，请选择您要添加的新账号并完成授权…",
+            "Opened Google sign-in in your browser. Choose the account to authorize…"
+          )
+        );
         startPollingOAuth();
       } catch (err) {
-        setStatus(`启动授权失败: ${err.message}`, 4000);
+        setStatus(t(`启动授权失败: ${err.message}`, `Failed to start OAuth: ${err.message}`), 4000);
       }
     });
 
@@ -767,13 +985,20 @@
       try {
         const label = labelInput.value.trim();
         const d = await apiRequest("/api/oauth/start", { openBrowser: false, label });
-        if (!d.ok) throw new Error(d.error || "生成失败");
+        if (!d.ok) throw new Error(d.error || t("生成失败", "Failed to generate link"));
+        if (!navigator.clipboard?.writeText) throw new Error(t("剪贴板不可用", "Clipboard unavailable"));
         await navigator.clipboard.writeText(d.authUrl);
         manualRow.style.display = "flex";
-        setStatus("已复制授权链接！请粘贴到任意浏览器或无痕窗口登录您要添加的新 Google 账号。", 6000);
+        setStatus(
+          t(
+            "已复制授权链接！请粘贴到任意浏览器或无痕窗口登录您要添加的新 Google 账号。",
+            "Auth link copied! Paste it into any browser or incognito window to sign in."
+          ),
+          6000
+        );
         startPollingOAuth();
       } catch (err) {
-        setStatus(`复制链接失败: ${err.message}`, 4000);
+        setStatus(t(`复制链接失败: ${err.message}`, `Failed to copy link: ${err.message}`), 4000);
       }
     });
 
@@ -783,27 +1008,38 @@
       try {
         const label = labelInput.value.trim();
         const d = await apiRequest("/api/oauth/manual", { codeOrUrl, label });
-        if (!d.ok) throw new Error(d.error || "提交失败");
-        if (oauthPollTimer) clearInterval(oauthPollTimer);
+        if (!d.ok) throw new Error(d.error || t("提交失败", "Submit failed"));
+        if (oauthPollTimer) {
+          clearInterval(oauthPollTimer);
+          oauthPollTimer = null;
+        }
         manualRow.style.display = "none";
         drawerEl.classList.remove("show");
         manualInput.value = "";
         renderList(d.accounts);
-        setStatus(`🎉 成功添加账号 ${d.account.email}！`, 5000);
+        setStatus(
+          t(`🎉 成功添加账号 ${d.account.email}！`, `🎉 Added account ${d.account.email}!`),
+          5000
+        );
       } catch (err) {
-        setStatus(`手动提交失败: ${err.message}`, 4000);
+        setStatus(t(`手动提交失败: ${err.message}`, `Manual submit failed: ${err.message}`), 4000);
       }
     });
 
     fetchAccounts();
-    setTimeout(fetchAccounts, 2200);
+    if (initialFetchTimer) clearTimeout(initialFetchTimer);
+    initialFetchTimer = setTimeout(() => {
+      initialFetchTimer = null;
+      fetchAccounts();
+    }, 2200);
     return root;
   }
 
   function checkAndMount() {
-    ensureStyle();
+    if (disposed) return;
     const anchor = findAccountSettingsAnchor();
     if (!anchor || !anchor.parentElement) return;
+    ensureStyle();
 
     const existing = document.getElementById(WIDGET_ID);
     if (existing && document.body.contains(existing)) return;
@@ -816,19 +1052,57 @@
     }
   }
 
+  function scheduleCheckAndMount() {
+    if (disposed || mountScheduleTimer) return;
+    mountScheduleTimer = setTimeout(() => {
+      mountScheduleTimer = null;
+      checkAndMount();
+    }, 120);
+  }
+
+  const onSettingsUpdated = () => {
+    activeRefreshCopy?.();
+  };
+  window.addEventListener("agy-suite-settings-updated", onSettingsUpdated);
+
   checkAndMount();
 
   const obs = new MutationObserver(() => {
-    checkAndMount();
+    scheduleCheckAndMount();
   });
   obs.observe(document.documentElement, { childList: true, subtree: true });
 
-  window.__agyAccountSwitcherCleanup = () => {
+  window.__agySettingsInjectorCleanup = () => {
+    disposed = true;
     try {
       obs.disconnect();
     } catch (_) {}
-    if (oauthPollTimer) clearInterval(oauthPollTimer);
+    if (mountScheduleTimer) {
+      clearTimeout(mountScheduleTimer);
+      mountScheduleTimer = null;
+    }
+    if (oauthPollTimer) {
+      clearInterval(oauthPollTimer);
+      oauthPollTimer = null;
+    }
+    if (initialFetchTimer) {
+      clearTimeout(initialFetchTimer);
+      initialFetchTimer = null;
+    }
+    if (statusHideTimer) {
+      clearTimeout(statusHideTimer);
+      statusHideTimer = null;
+    }
+    window.removeEventListener("agy-suite-settings-updated", onSettingsUpdated);
+    activeRefreshCopy = null;
     const el = document.getElementById(WIDGET_ID);
     if (el) el.remove();
+    const styleEl = document.getElementById(STYLE_ID);
+    if (styleEl) styleEl.remove();
+  };
+
+  window.__agyAccountSwitcherCleanup = () => {
+    window.__agySettingsInjectorCleanup?.();
+    window.__agyQuotaBadgeCleanup?.();
   };
 })();

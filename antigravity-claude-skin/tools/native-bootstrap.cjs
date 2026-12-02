@@ -384,9 +384,9 @@ const suiteTimer = setInterval(() => {
 },2000);suiteTimer.unref?.();
 electron.app.on("will-quit", () => {
   try {
-    if (!fs.existsSync(__filename) && fs.existsSync(INSTALL_CORE_PATH)) {
+    if (!fs.existsSync(path.join(HOOK_DIR, "index.js")) && fs.existsSync(INSTALL_CORE_PATH)) {
       const { installNativeAppHook } = require(INSTALL_CORE_PATH);
-      installNativeAppHook();
+      installNativeAppHook({ resourcesDir });
     }
   } catch (_) {}
 });

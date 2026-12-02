@@ -1,6 +1,6 @@
 # WorkBuddy 同会话 API 切换机制对照
 
-本文记录对 WorkBuddy 5.9.3 桌面端（`D:\应用数据\WorkBuddy\resources\app.asar`）同会话模型切换机制的静态分析结论，以及本套件据此采用的改进。
+本文记录对 WorkBuddy 5.9.3 桌面端（`C:\example\WorkBuddy\resources\app.asar`）同会话模型切换机制的静态分析结论，以及本套件据此采用的改进。
 
 ## 观察到的 WorkBuddy 做法
 

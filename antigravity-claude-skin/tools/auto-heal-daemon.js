@@ -7,7 +7,7 @@ const root = path.resolve(__dirname, '..');
 let resourcesDir = resolveResourcesDir();
 const logFile = path.join(root, 'backup', 'auto-heal.log');
 const healthFile = path.join(root, 'backup', 'guardian-health.json');
-let busy = false, stableArchive, failure = '', stopped = false, lastCdpMissAt = 0, lastPortFileMtime = 0;
+let busy = false, stableArchive, failure = '', stopped = false, lastCdpMissAt = 0, lastPortFileMtime = 0, lastHealthDigest = '', lastHealthWriteAt = 0;
 const appDataDir = process.env?.APPDATA ? path.join(process.env.APPDATA, 'Antigravity') : '';
 const devToolsPortFile = appDataDir ? path.join(appDataDir, 'DevToolsActivePort') : '';
 const watchers = new Map();
@@ -104,8 +104,15 @@ async function tick() {
         status.lastError = error.message;
         if (failure !== error.message) { log('Health check failed: ' + error.message); failure = error.message; }
     } finally {
-        status.lastHeartbeat = new Date().toISOString();
-        writeIfChanged(healthFile, JSON.stringify(status, null, 2));
+        const now = Date.now();
+        const { lastHeartbeat: _prevHb, ...stateWithoutHeartbeat } = status;
+        const digest = JSON.stringify(stateWithoutHeartbeat);
+        if (digest !== lastHealthDigest || now - lastHealthWriteAt >= 300000) {
+            status.lastHeartbeat = new Date(now).toISOString();
+            writeIfChanged(healthFile, JSON.stringify(status, null, 2));
+            lastHealthDigest = digest;
+            lastHealthWriteAt = now;
+        }
         busy = false;
     }
 }

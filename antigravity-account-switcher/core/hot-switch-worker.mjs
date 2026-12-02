@@ -212,10 +212,8 @@ function writeCredentialAndStorage(email, payloadBase64, scope = "") {
             target,
             "-UserName",
             "antigravity",
-            "-PayloadBase64",
-            payloadBase64,
           ],
-          { windowsHide: true, encoding: "utf8", timeout: 8000 }
+          { windowsHide: true, encoding: "utf8", timeout: 8000, input: `${payloadBase64}\n` }
         );
         log(`CredWrite ok: ${target} (attempt ${attempt + 1})`);
       } catch (err) {
@@ -316,20 +314,48 @@ async function waitForLanguageServerRespawn(oldPids, timeoutMs = 12000) {
   return { respawned: false, newPids: [] };
 }
 
+function consumeOneTimePayloadFile(filePath) {
+  if (!filePath) return "";
+  const resolved = path.resolve(filePath);
+  try {
+    return fs.readFileSync(resolved, "utf8").trim();
+  } finally {
+    try {
+      if (fs.existsSync(resolved)) {
+        fs.writeFileSync(resolved, "", "utf8");
+        fs.unlinkSync(resolved);
+      }
+    } catch {}
+  }
+}
+
 async function main() {
   const startedAt = Date.now();
   const args = process.argv.slice(2);
   let email = "";
   let payloadBase64 = "";
+  let payloadFile = "";
   let scope = "";
   for (let i = 0; i < args.length; i++) {
     if (args[i] === "--email" && args[i + 1]) email = args[++i];
+    else if (args[i] === "--payload-file" && args[i + 1]) payloadFile = args[++i];
     else if (args[i] === "--payload-b64" && args[i + 1]) payloadBase64 = args[++i];
     else if (args[i] === "--scope" && args[i + 1]) scope = args[++i];
   }
 
+  if (!payloadBase64 && payloadFile) {
+    try {
+      payloadBase64 = consumeOneTimePayloadFile(payloadFile);
+    } catch (err) {
+      log(`Failed to read one-time payload file: ${err.message}`);
+    }
+  }
+  if (!payloadBase64 && process.env.AGY_SWITCH_PAYLOAD_B64) {
+    payloadBase64 = String(process.env.AGY_SWITCH_PAYLOAD_B64).trim();
+  }
+
   if (!email || !payloadBase64) {
-    log("Missing --email or --payload-b64");
+    log("Missing --email or credential payload");
     process.exit(1);
   }
 

@@ -20,9 +20,15 @@ function launch(options = {}) {
   // Read the current Windows proxy on every launch, never a recorded exit IP.
   const servers = [];
   for (const [protocol, key] of [['http', 'HTTP_PROXY'], ['https', 'HTTPS_PROXY']]) {
-    if (!env[key]) continue;
-    const server = new URL(env[key]);
-    if (!server.username && !server.password) servers.push(protocol + '=' + server.protocol.replace('socks5h:', 'socks5:') + '//' + server.host);
+    const rawProxy = String(env[key] || '').trim();
+    if (!rawProxy) continue;
+    try {
+      const normalizedProxy = /^[a-z][a-z0-9+.-]*:\/\//i.test(rawProxy) ? rawProxy : `http://${rawProxy}`;
+      const server = new URL(normalizedProxy);
+      if (!server.username && !server.password && server.host) {
+        servers.push(protocol + '=' + server.protocol.replace('socks5h:', 'socks5:') + '//' + server.host);
+      }
+    } catch {}
   }
   const args = ['--proxy-bypass-list=' + proxy.loopbackBypass()];
   // Supply the current proxy, loopback bypass, and local CDP switch directly on launch

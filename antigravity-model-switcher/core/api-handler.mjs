@@ -40,8 +40,79 @@ import {
 } from './agent-tools.mjs';
 import { expandComposerContext } from './context-expander.mjs';
 import { createAgentTurnPolicy, compactAgentMessages, TOOL_RESULT_INSTRUCTION } from './agent-turn-policy.mjs';
+import { createRequire } from 'node:module';
 import { createUsageAccumulator } from './usage.mjs';
 import suiteSettings from '../../suite/settings.cjs';
+
+const requireCjs = createRequire(import.meta.url);
+let cachedTokenStats = undefined;
+function getTokenStatsStore() {
+    if (cachedTokenStats !== undefined) return cachedTokenStats;
+    try {
+        cachedTokenStats = requireCjs('../../suite/token-stats.cjs');
+    } catch {
+        cachedTokenStats = null;
+    }
+    return cachedTokenStats;
+}
+
+function estimateTextTokens(text) {
+    const s = String(text || '');
+    if (!s) return 0;
+    let cjk = 0;
+    for (let i = 0; i < s.length; i++) {
+        const code = s.charCodeAt(i);
+        if (code >= 0x4e00 && code <= 0x9fff) cjk++;
+    }
+    return Math.max(1, Math.round(cjk * 0.65 + (s.length - cjk) * 0.28));
+}
+
+function recordRelayTokenStats({ savedExchange, targetModel, cid, protocol, usageVal, finalReply, finalReasoning, totalLatencyMs }) {
+    try {
+        if ((process.env.AGY_SUITE_TEST || process.env.AGY_MODEL_DATA_DIR) && !process.env.AGY_TOKEN_STATS_FILE) return;
+        if (suiteSettings.readSettings().tokenStats === false) return;
+        const tokenStats = getTokenStatsStore();
+        if (!tokenStats || typeof tokenStats.recordTurn !== 'function') return;
+        const hasReported = Boolean(usageVal && usageVal.reportedRounds > 0);
+        if (hasReported) {
+            tokenStats.recordTurn({
+                turnId: savedExchange?.id,
+                source: 'relay',
+                modelId: targetModel?.modelId || '',
+                modelName: targetModel?.name || targetModel?.modelId || '',
+                conversationId: cid,
+                protocol: protocol || targetModel?.protocol || 'openai',
+                usage: usageVal,
+                calibrated: true,
+                wallMs: totalLatencyMs,
+            });
+        } else {
+            const estOut = estimateTextTokens(finalReply) + estimateTextTokens(finalReasoning);
+            if (estOut <= 0) return;
+            tokenStats.recordTurn({
+                turnId: savedExchange?.id,
+                source: 'relay',
+                modelId: targetModel?.modelId || '',
+                modelName: targetModel?.name || targetModel?.modelId || '',
+                conversationId: cid,
+                protocol: protocol || targetModel?.protocol || 'openai',
+                inputTokens: 0,
+                outputTokens: estOut,
+                calibrated: false,
+                wallMs: totalLatencyMs,
+            });
+        }
+    } catch {}
+}
+
+const DEFAULT_MAX_TOOL_ROUNDS = Math.max(1, Number(process.env.AGY_MAX_TOOL_ROUNDS) || 120);
+
+function resolveMaxToolRounds(enableTools, requestedRounds) {
+    if (!enableTools) return 1;
+    const n = Number(requestedRounds);
+    if (Number.isInteger(n) && n > 0) return Math.min(n, DEFAULT_MAX_TOOL_ROUNDS);
+    return DEFAULT_MAX_TOOL_ROUNDS;
+}
 
 function createExchangeCheckpoint(cid, fields) {
     let exchange = appendCustomBridgeExchange(cid, { ...fields, completionStatus: 'incomplete' });
@@ -410,7 +481,7 @@ export async function handleModelApiRequest(req, res, pathname, searchParams = n
                 enableTools
             );
 
-            const maxToolRounds = enableTools ? Infinity : 1;
+            const maxToolRounds = resolveMaxToolRounds(enableTools, body.maxToolRounds);
             const turnPolicy = createAgentTurnPolicy(enableTools);
             let totalLatencyMs = 0;
             const usageStats = createUsageAccumulator();
@@ -418,6 +489,7 @@ export async function handleModelApiRequest(req, res, pathname, searchParams = n
             const finalReasoningParts = [];
             const executedToolSteps = [];
             let lastChatRes = null;
+            let stoppedNaturally = false;
             const checkpoint = requestCheckpoint = createExchangeCheckpoint(cid, {
                 userPrompt: prompt, images: rawImages, modelId: targetModel.modelId, modelName: targetModel.name, protocol: targetModel.protocol
             });
@@ -430,7 +502,7 @@ export async function handleModelApiRequest(req, res, pathname, searchParams = n
                     maxTokens: body.maxTokens || targetModel.maxTokens || 4096,
                     temperature: body.temperature,
                     reasoningEffort: body.reasoningEffort,
-                    includeUsage: suiteSettings.readSettings().showUsage,
+                    includeUsage: body.includeUsage !== false,
                     timeoutMs: body.timeoutMs || 120000,
                     signal: controller.signal
                 });
@@ -452,7 +524,7 @@ export async function handleModelApiRequest(req, res, pathname, searchParams = n
                 }
                 checkpoint.update({ assistantReply: finalContentParts.join('\n\n'), reasoning: finalReasoningParts.join('\n\n'), toolSteps: executedToolSteps }, true);
 
-                if (turn.stop) break;
+                if (turn.stop) { stoppedNaturally = true; break; }
                 if (toolCalls.length === 0) {
                     messages.push({ role: 'assistant', content: chatRes.content || '[本轮仅返回思考，没有答复或工具]' });
                     messages.push({ role: 'user', content: turn.reason });
@@ -521,7 +593,12 @@ export async function handleModelApiRequest(req, res, pathname, searchParams = n
                 return true;
             }
 
+            let completionStatus = turnPolicy.completionStatus;
             if (turnPolicy.notice) finalContentParts.push(turnPolicy.notice);
+            if (enableTools && !stoppedNaturally) {
+                completionStatus = 'incomplete';
+                finalContentParts.push(`任务尚未完成：已达到单次最大工具执行轮次安全上限（${maxToolRounds} 轮），系统已自动停止以防止无限循环消耗额度。`);
+            }
             const finalReply = finalContentParts.join('\n\n').trim();
             const finalReasoning = finalReasoningParts.join('\n\n').trim();
 
@@ -532,23 +609,35 @@ export async function handleModelApiRequest(req, res, pathname, searchParams = n
                 replyPreview: finalReply.slice(0, 60)
             });
 
+            const usageValue = usageStats.value();
             const savedExchange = checkpoint.finish({
                 userPrompt: prompt,
                 assistantReply: finalReply,
                 reasoning: finalReasoning,
                 toolSteps: executedToolSteps,
-                completionStatus: turnPolicy.completionStatus,
+                completionStatus,
                 latencyMs: totalLatencyMs,
                 modelId: targetModel.modelId,
                 modelName: targetModel.name,
                 protocol: lastChatRes.protocol,
                 images: rawImages,
-                usage: usageStats.value()
+                usage: usageValue
+            });
+
+            recordRelayTokenStats({
+                savedExchange,
+                targetModel,
+                cid,
+                protocol: lastChatRes.protocol,
+                usageVal: usageValue,
+                finalReply,
+                finalReasoning,
+                totalLatencyMs,
             });
 
             sendJson(res, 200, {
                 ok: true,
-                completionStatus: turnPolicy.completionStatus,
+                completionStatus,
                 conversationId: cid,
                 reply: finalReply,
                 reasoning: finalReasoning,
@@ -556,7 +645,7 @@ export async function handleModelApiRequest(req, res, pathname, searchParams = n
                 latencyMs: totalLatencyMs,
                 protocol: lastChatRes.protocol,
                 endpointUrl: lastChatRes.endpointUrl,
-                usage: usageStats.value(),
+                usage: usageValue,
                 exchangeId: savedExchange.id,
                 exchange: savedExchange,
                 contextStats: historyMeta,
@@ -664,7 +753,7 @@ export async function handleModelApiRequest(req, res, pathname, searchParams = n
                 enableTools
             );
 
-            const maxToolRounds = enableTools ? Infinity : 1;
+            const maxToolRounds = resolveMaxToolRounds(enableTools, body.maxToolRounds);
             const turnPolicy = createAgentTurnPolicy(enableTools);
             let totalLatencyMs = 0;
             const usageStats = createUsageAccumulator();
@@ -672,6 +761,7 @@ export async function handleModelApiRequest(req, res, pathname, searchParams = n
             const finalReasoningParts = [];
             const executedToolSteps = [];
             let lastChatRes = null;
+            let stoppedNaturally = false;
             const checkpoint = requestCheckpoint = createExchangeCheckpoint(cid, {
                 userPrompt: prompt, images: rawImages, modelId: targetModel.modelId, modelName: targetModel.name, protocol: targetModel.protocol
             });
@@ -697,7 +787,7 @@ export async function handleModelApiRequest(req, res, pathname, searchParams = n
                         maxTokens: body.maxTokens || targetModel.maxTokens || 4096,
                         temperature: body.temperature,
                         reasoningEffort: body.reasoningEffort,
-                        includeUsage: suiteSettings.readSettings().showUsage,
+                        includeUsage: body.includeUsage !== false,
                         timeoutMs: body.timeoutMs || 120000,
                     signal: controller.signal
                     },
@@ -788,7 +878,7 @@ export async function handleModelApiRequest(req, res, pathname, searchParams = n
                 }
                 checkpoint.update({ assistantReply: finalContentParts.join('\n\n'), reasoning: finalReasoningParts.join('\n\n'), toolSteps: executedToolSteps }, true);
 
-                if (turn.stop) break;
+                if (turn.stop) { stoppedNaturally = true; break; }
                 if (toolCalls.length === 0) {
                     messages.push({ role: 'assistant', content: fullRoundContent || '[本轮仅返回思考，没有答复或工具]' });
                     messages.push({ role: 'user', content: turn.reason });
@@ -879,9 +969,16 @@ export async function handleModelApiRequest(req, res, pathname, searchParams = n
                 return true;
             }
 
+            let completionStatus = turnPolicy.completionStatus;
             if (turnPolicy.notice) {
                 finalContentParts.push(turnPolicy.notice);
                 sendSse('text_delta', { delta: `\n\n${turnPolicy.notice}` });
+            }
+            if (enableTools && !stoppedNaturally) {
+                completionStatus = 'incomplete';
+                const capNotice = `任务尚未完成：已达到单次最大工具执行轮次安全上限（${maxToolRounds} 轮），系统已自动停止以防止无限循环消耗额度。`;
+                finalContentParts.push(capNotice);
+                sendSse('text_delta', { delta: `\n\n${capNotice}` });
             }
             const finalReply = finalContentParts.join('\n\n').trim();
             const finalReasoning = finalReasoningParts.join('\n\n').trim();
@@ -893,23 +990,35 @@ export async function handleModelApiRequest(req, res, pathname, searchParams = n
                 replyPreview: finalReply.slice(0, 60)
             });
 
+            const usageValue = usageStats.value();
             const savedExchange = checkpoint.finish({
                 userPrompt: prompt,
                 assistantReply: finalReply,
                 reasoning: finalReasoning,
                 toolSteps: executedToolSteps,
-                completionStatus: turnPolicy.completionStatus,
+                completionStatus,
                 latencyMs: totalLatencyMs,
                 modelId: targetModel.modelId,
                 modelName: targetModel.name,
                 protocol: lastChatRes.protocol,
                 images: rawImages,
-                usage: usageStats.value()
+                usage: usageValue
+            });
+
+            recordRelayTokenStats({
+                savedExchange,
+                targetModel,
+                cid,
+                protocol: lastChatRes.protocol,
+                usageVal: usageValue,
+                finalReply,
+                finalReasoning,
+                totalLatencyMs,
             });
 
             sendSse('done', {
                 ok: true,
-                completionStatus: turnPolicy.completionStatus,
+                completionStatus,
                 conversationId: cid,
                 reply: finalReply,
                 reasoning: finalReasoning,
@@ -919,7 +1028,7 @@ export async function handleModelApiRequest(req, res, pathname, searchParams = n
                 endpointUrl: lastChatRes.endpointUrl,
                 exchangeId: savedExchange.id,
                 exchange: savedExchange,
-                usage: usageStats.value(),
+                usage: usageValue,
                 contextStats: historyMeta,
                 model: {
                     id: targetModel.id,

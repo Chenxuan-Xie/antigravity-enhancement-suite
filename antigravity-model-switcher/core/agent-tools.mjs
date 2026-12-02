@@ -16,8 +16,17 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { exec } from 'node:child_process';
+import { exec, execFile } from 'node:child_process';
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+
+const requireCjs = createRequire(import.meta.url);
+let isSensitiveFilePath = () => false;
+try {
+    ({ isSensitiveFilePath } = requireCjs('../../suite/file-preview.cjs'));
+} catch {}
+
+const MAX_TOOL_FILE_BYTES = 2 * 1024 * 1024;
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const MODEL_SWITCHER_ROOT = path.resolve(__dirname, '..').replace(/\\/g, '/');
@@ -301,6 +310,13 @@ export async function executeAgentTool(callOrName, maybeArgs, options = {}) {
                 return buildToolReturn({ ok: false, summary: '缺少文件路径', output: 'Missing required parameter: path' });
             }
             const targetPath = resolveWorkspacePath(rawPath);
+            if (isSensitiveFilePath(targetPath)) {
+                return buildToolReturn({
+                    ok: false,
+                    summary: '敏感凭据文件已拦截',
+                    output: `Blocked by security policy: sensitive credential or key file cannot be read by relay model (${path.basename(targetPath)})`
+                });
+            }
             if (!fs.existsSync(targetPath)) {
                 return buildToolReturn({ ok: false, summary: '文件不存在', output: `File not found: ${targetPath}` });
             }
@@ -310,6 +326,13 @@ export async function executeAgentTool(callOrName, maybeArgs, options = {}) {
                     ok: false,
                     summary: '目标是目录而非文件',
                     output: `Path is a directory, use list_dir instead: ${targetPath}`
+                });
+            }
+            if (stat.size > MAX_TOOL_FILE_BYTES) {
+                return buildToolReturn({
+                    ok: false,
+                    summary: '文件过大已拦截',
+                    output: `File too large (${(stat.size / 1048576).toFixed(2)} MB > 2 MB limit): ${targetPath}`
                 });
             }
             const raw = fs.readFileSync(targetPath, 'utf-8');
@@ -335,6 +358,13 @@ export async function executeAgentTool(callOrName, maybeArgs, options = {}) {
                 return buildToolReturn({ ok: false, summary: '缺少文件路径', output: 'Missing required parameter: path' });
             }
             const targetPath = resolveWorkspacePath(rawPath);
+            if (isSensitiveFilePath(targetPath)) {
+                return buildToolReturn({
+                    ok: false,
+                    summary: '敏感凭据文件已拦截',
+                    output: `Blocked by security policy: sensitive credential or key file cannot be modified by relay model (${path.basename(targetPath)})`
+                });
+            }
             const dir = path.dirname(targetPath);
             if (!fs.existsSync(dir)) {
                 fs.mkdirSync(dir, { recursive: true });
@@ -357,8 +387,23 @@ export async function executeAgentTool(callOrName, maybeArgs, options = {}) {
                 return buildToolReturn({ ok: false, summary: '缺少文件路径', output: 'Missing required parameter: path' });
             }
             const targetPath = resolveWorkspacePath(rawPath);
+            if (isSensitiveFilePath(targetPath)) {
+                return buildToolReturn({
+                    ok: false,
+                    summary: '敏感凭据文件已拦截',
+                    output: `Blocked by security policy: sensitive credential or key file cannot be modified by relay model (${path.basename(targetPath)})`
+                });
+            }
             if (!fs.existsSync(targetPath)) {
                 return buildToolReturn({ ok: false, summary: '文件不存在', output: `File not found: ${targetPath}` });
+            }
+            const stat = fs.statSync(targetPath);
+            if (stat.size > MAX_TOOL_FILE_BYTES) {
+                return buildToolReturn({
+                    ok: false,
+                    summary: '文件过大已拦截',
+                    output: `File too large (${(stat.size / 1048576).toFixed(2)} MB > 2 MB limit): ${targetPath}`
+                });
             }
             const raw = fs.readFileSync(targetPath, 'utf-8');
             const target = String(args.targetContent ?? args.old_str ?? args.oldText ?? args.search ?? '');
@@ -444,10 +489,13 @@ export async function executeAgentTool(callOrName, maybeArgs, options = {}) {
                     if (results.length >= 60) break;
                     if (ent.name === 'node_modules' || ent.name === '.git' || ent.name === 'dist' || ent.name === 'backup') continue;
                     const full = path.join(dir, ent.name);
+                    if (isSensitiveFilePath(full)) continue;
                     if (ent.isDirectory()) {
                         walk(full, depth + 1);
                     } else if (/\.(js|mjs|cjs|ts|tsx|json|css|html|md|ps1|txt)$/i.test(ent.name)) {
                         try {
+                            const st = fs.statSync(full);
+                            if (st.size > MAX_TOOL_FILE_BYTES) continue;
                             const txt = fs.readFileSync(full, 'utf-8');
                             if (txt.includes(query)) {
                                 const lines = txt.split(/\r?\n/);
@@ -480,7 +528,26 @@ export async function executeAgentTool(callOrName, maybeArgs, options = {}) {
                 return buildToolReturn({ ok: false, summary: '空命令', output: 'command cannot be empty' });
             }
             return await new Promise((resolve) => {
-                exec(
+                let child = null;
+                const killProcessTree = () => {
+                    if (!child?.pid) return;
+                    if (process.platform === 'win32') {
+                        try {
+                            execFile('taskkill.exe', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true }, () => {});
+                        } catch {}
+                    } else {
+                        try { child.kill('SIGKILL'); } catch {}
+                    }
+                };
+                const onAbort = () => killProcessTree();
+                if (options.signal) {
+                    if (options.signal.aborted) {
+                        resolve(buildToolReturn({ ok: false, summary: '已取消', output: 'Command aborted before start' }));
+                        return;
+                    }
+                    options.signal.addEventListener('abort', onAbort, { once: true });
+                }
+                child = exec(
                     cmd,
                     {
                         cwd,
@@ -491,6 +558,12 @@ export async function executeAgentTool(callOrName, maybeArgs, options = {}) {
                         signal: options.signal
                     },
                     (err, stdout, stderr) => {
+                        if (options.signal) {
+                            options.signal.removeEventListener('abort', onAbort);
+                        }
+                        if (err && err.killed && process.platform === 'win32') {
+                            killProcessTree();
+                        }
                         const out = `${stdout || ''}${stderr ? `\n[STDERR]\n${stderr}` : ''}`.trim();
                         if (err) {
                             const exitCode = err.code ?? 1;

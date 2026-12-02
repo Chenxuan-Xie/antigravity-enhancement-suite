@@ -13,14 +13,65 @@ const MAX_INFLATE_BYTES = 20 * 1024 * 1024;
 const SENSITIVE_BASENAMES = [
   /^accounts\.json$/i,
   /^models\.json$/i,
+  /^reverse-proxy\.json$/i,
+  /^config\.json$/i,
+  /^credentials\.json$/i,
+  /^oauth_creds\.json$/i,
+  /^jetski-standalone-oauth-token$/i,
+  /^antigravity-oauth-token$/i,
   /^win-cred\.ps1$/i,
   /^credential-user-scope$/i,
   /^app_storage\.json$/i,
   /^\.env(\..+)?$/i,
+  /^\.git-credentials$/i,
   /^id_(rsa|dsa|ecdsa|ed25519)(\.pub)?$/i,
   /\.(pem|key|pfx|p12|kdbx)$/i,
   /^\.(npmrc|pypirc|netrc)$/i,
+  /^(cookies|login data|local state)$/i,
 ];
+
+const BLOCKED_EXTERNAL_EXTS = new Set([
+  '.exe', '.bat', '.cmd', '.com', '.msi', '.msp', '.msu',
+  '.ps1', '.psm1', '.psd1', '.vbs', '.vbe', '.js', '.jse',
+  '.wsf', '.wsh', '.hta', '.lnk', '.url', '.scr', '.pif',
+  '.reg', '.cpl', '.dll', '.sys', '.drv', '.jar', '.inf',
+  '.scf', '.gadget', '.appref-ms', '.sh', '.bash', '.zsh',
+  '.py', '.pyw', '.rb', '.pl',
+]);
+
+const ALLOWED_EXTERNAL_EXTS = new Set([
+  '.txt', '.md', '.markdown', '.log', '.json', '.jsonl', '.ndjson',
+  '.yaml', '.yml', '.toml', '.ini', '.xml', '.csv', '.tsv', '.ipynb',
+  '.pdf', '.docx', '.doc', '.xlsx', '.xls', '.pptx', '.ppt', '.rtf',
+  '.odt', '.ods', '.odp',
+  '.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.ico', '.svg',
+  '.mp3', '.wav', '.ogg', '.m4a', '.mp4', '.webm', '.mov',
+  '.zip', '.css', '.scss', '.less', '.html', '.htm',
+  '.ts', '.tsx', '.jsx', '.java', '.kt', '.go', '.rs',
+  '.c', '.h', '.cpp', '.hpp', '.cs', '.swift', '.sql',
+  '.graphql', '.proto', '.vue', '.svelte', '.diff', '.patch',
+]);
+
+const LOOPBACK_ORIGIN_RE = /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?(?:\/|$)/i;
+
+function isUncOrDevicePath(p) {
+  const s = String(p || '');
+  return /^(\\\\|\/\/)/.test(s) || /^\\\\[?.]\\/.test(s);
+}
+
+function hasWindowsAdsOrTrailingJunk(p) {
+  const s = String(p || '');
+  // On Windows, only a single drive-letter colon at index 1 (e.g. C:\...) is allowed.
+  const withoutDrive = /^[A-Za-z]:/.test(s) ? s.slice(2) : s;
+  if (withoutDrive.includes(':')) return true;
+  if (s.includes('\0')) return true;
+  // Trailing dots/spaces on Windows filenames can bypass basename regexes (e.g. "accounts.json.").
+  const segments = s.split(/[\\/]+/).filter(Boolean);
+  for (const seg of segments) {
+    if (seg !== '.' && seg !== '..' && /[. ]+$/.test(seg)) return true;
+  }
+  return false;
+}
 
 const RAW_MIME_MAP = {
   '.pdf': 'application/pdf',
@@ -89,17 +140,58 @@ function resolveLocalFilePath(uriOrPath) {
   if (!localPath || !path.isAbsolute(localPath)) {
     throw new Error('仅支持预览本地绝对路径文件');
   }
+  if (isUncOrDevicePath(cleaned) || isUncOrDevicePath(localPath)) {
+    throw new Error('出于安全保护，禁止访问网络共享 (UNC) 或设备路径');
+  }
+  if (hasWindowsAdsOrTrailingJunk(localPath)) {
+    throw new Error('出于安全保护，禁止访问包含备用数据流或非法尾随字符的路径');
+  }
   return { filePath: localPath, lineRange };
 }
 
-function isSensitiveFilePath(filePath) {
-  const base = path.basename(String(filePath || ''));
+function checkSensitiveSinglePath(filePath) {
+  const raw = String(filePath || '');
+  if (!raw) return false;
+  if (isUncOrDevicePath(raw) || hasWindowsAdsOrTrailingJunk(raw)) return true;
+  const base = path.basename(raw).replace(/[. ]+$/g, '');
   if (SENSITIVE_BASENAMES.some((re) => re.test(base))) return true;
-  const norm = String(filePath || '').replace(/\\/g, '/').toLowerCase();
-  if (norm.includes('/.ssh/') || norm.includes('/.gnupg/') || norm.includes('/.aws/credentials')) {
+  const norm = raw.replace(/\\/g, '/').toLowerCase();
+  if (
+    norm.includes('/.ssh/') ||
+    norm.includes('/.gnupg/') ||
+    norm.includes('/.aws/credentials') ||
+    norm.includes('/.aws/config')
+  ) {
     return true;
   }
   return false;
+}
+
+function isSensitiveFilePath(filePath) {
+  if (checkSensitiveSinglePath(filePath)) return true;
+  try {
+    if (filePath && fs.existsSync(filePath)) {
+      const real = fs.realpathSync(filePath);
+      if (real !== filePath && checkSensitiveSinglePath(real)) return true;
+    }
+  } catch {
+    // If realpath cannot be resolved, fail closed for potentially unsafe symlinks
+    return true;
+  }
+  return false;
+}
+
+function resolveRealSafePath(filePath) {
+  let realPath = filePath;
+  try {
+    realPath = fs.realpathSync(filePath);
+  } catch {
+    throw new Error('无法解析目标文件真实路径');
+  }
+  if (isUncOrDevicePath(realPath) || checkSensitiveSinglePath(realPath)) {
+    throw new Error('出于安全保护，敏感凭据或受限路径禁止访问');
+  }
+  return realPath;
 }
 
 function decodeXmlEntities(str) {
@@ -635,17 +727,18 @@ function inspectFilePreview(uriOrPath, options = {}) {
   if (!fs.existsSync(filePath)) {
     throw new Error(`未找到文件: ${path.basename(filePath)}`);
   }
-  const stat = fs.statSync(filePath);
+  const safePath = resolveRealSafePath(filePath);
+  const stat = fs.statSync(safePath);
   if (stat.isDirectory()) {
-    const items = fs.readdirSync(filePath, { withFileTypes: true }).slice(0, 300).map((d) => ({
+    const items = fs.readdirSync(safePath, { withFileTypes: true }).slice(0, 300).map((d) => ({
       name: d.name,
       isDirectory: d.isDirectory(),
     }));
     return {
       ok: true,
       kind: 'directory',
-      fileName: path.basename(filePath) || filePath,
-      filePath,
+      fileName: path.basename(safePath) || safePath,
+      filePath: safePath,
       ext: '',
       size: 0,
       mtime: stat.mtime.toISOString(),
@@ -653,11 +746,11 @@ function inspectFilePreview(uriOrPath, options = {}) {
     };
   }
 
-  const ext = path.extname(filePath).toLowerCase();
+  const ext = path.extname(safePath).toLowerCase();
   const baseMeta = {
     ok: true,
-    fileName: path.basename(filePath),
-    filePath,
+    fileName: path.basename(safePath),
+    filePath: safePath,
     ext,
     size: stat.size,
     mtime: stat.mtime.toISOString(),
@@ -668,17 +761,21 @@ function inspectFilePreview(uriOrPath, options = {}) {
   if (ext === '.pdf') {
     let pageCount = null;
     if (stat.size > 0 && stat.size <= MAX_RAW_STREAM_BYTES) {
+      let fd = null;
       try {
         const sampleSize = Math.min(stat.size, 4 * 1024 * 1024);
-        const fd = fs.openSync(filePath, 'r');
+        fd = fs.openSync(safePath, 'r');
         const buf = Buffer.alloc(sampleSize);
         fs.readSync(fd, buf, 0, sampleSize, 0);
-        fs.closeSync(fd);
         const matches = buf.toString('latin1').match(/\/Type\s*\/Page\b(?!s)/g);
         if (matches && matches.length > 0 && sampleSize === stat.size) {
           pageCount = matches.length;
         }
-      } catch {}
+      } catch {} finally {
+        if (fd !== null) {
+          try { fs.closeSync(fd); } catch {}
+        }
+      }
     }
     return {
       ...baseMeta,
@@ -709,7 +806,7 @@ function inspectFilePreview(uriOrPath, options = {}) {
     if (stat.size > MAX_STRUCTURED_BYTES) {
       throw new Error(`容器文件体积较大 (${(stat.size / 1048576).toFixed(1)} MB)，请点击右上角使用系统默认应用打开`);
     }
-    const buf = fs.readFileSync(filePath);
+    const buf = fs.readFileSync(safePath);
     if (ext === '.docx') {
       const { blocks } = parseDocxBuffer(buf);
       return { ...baseMeta, kind: 'docx', blocks };
@@ -753,10 +850,13 @@ function inspectFilePreview(uriOrPath, options = {}) {
 
   // 3. SQLite databases
   if (['.sqlite', '.sqlite3', '.db'].includes(ext) && stat.size >= 100) {
-    const fd = fs.openSync(filePath, 'r');
     const sample = Buffer.alloc(Math.min(stat.size, 512 * 1024));
-    fs.readSync(fd, sample, 0, sample.length, 0);
-    fs.closeSync(fd);
+    const fd = fs.openSync(safePath, 'r');
+    try {
+      fs.readSync(fd, sample, 0, sample.length, 0);
+    } finally {
+      try { fs.closeSync(fd); } catch {}
+    }
     if (sample.subarray(0, 16).toString('ascii') === 'SQLite format 3\0') {
       return {
         ...baseMeta,
@@ -767,7 +867,7 @@ function inspectFilePreview(uriOrPath, options = {}) {
   }
 
   // 4. Structured text & general text / UTF-16 / GB18030 / Large logs
-  const sample = readLargeFileSample(filePath, stat.size);
+  const sample = readLargeFileSample(safePath, stat.size);
   const decodedHead = decodeTextBuffer(sample.head);
   if (!decodedHead) {
     return {
@@ -856,7 +956,51 @@ function inspectFilePreview(uriOrPath, options = {}) {
   };
 }
 
+function isCrossSiteRawRequest(req) {
+  const reqOrigin = String(req?.headers?.origin || '').trim();
+  if (reqOrigin && !LOOPBACK_ORIGIN_RE.test(reqOrigin)) {
+    return true;
+  }
+  const referer = String(req?.headers?.referer || '').trim();
+  if (referer && !LOOPBACK_ORIGIN_RE.test(referer)) {
+    return true;
+  }
+  const secFetchSite = String(req?.headers?.['sec-fetch-site'] || '').trim().toLowerCase();
+  if (secFetchSite && secFetchSite !== 'same-origin' && secFetchSite !== 'same-site' && secFetchSite !== 'none') {
+    // Allow schemeful loopback transitions (e.g. https://127.0.0.1:<app> -> http://127.0.0.1:19823)
+    // ONLY when an explicit loopback Origin or Referer proves the request came from local Antigravity.
+    const hasLoopbackSource = (reqOrigin && LOOPBACK_ORIGIN_RE.test(reqOrigin)) || (referer && LOOPBACK_ORIGIN_RE.test(referer));
+    if (!hasLoopbackSource) return true;
+  }
+  return false;
+}
+
+function pipeReadStreamSafely(filePath, streamOpts, res) {
+  const stream = fs.createReadStream(filePath, streamOpts);
+  const cleanup = () => {
+    if (!stream.destroyed) {
+      try { stream.destroy(); } catch {}
+    }
+  };
+  res.once('close', cleanup);
+  stream.on('error', () => {
+    cleanup();
+    if (!res.headersSent) {
+      res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('File stream error');
+    } else if (!res.writableEnded) {
+      try { res.end(); } catch {}
+    }
+  });
+  stream.pipe(res);
+}
+
 function streamRawFile(uriOrPath, req, res, origin = '') {
+  if (isCrossSiteRawRequest(req)) {
+    res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Forbidden cross-site local file access');
+    return;
+  }
   const { filePath } = resolveLocalFilePath(uriOrPath);
   if (isSensitiveFilePath(filePath)) {
     res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
@@ -868,51 +1012,98 @@ function streamRawFile(uriOrPath, req, res, origin = '') {
     res.end('File not found');
     return;
   }
-  const stat = fs.statSync(filePath);
+  let safePath;
+  try {
+    safePath = resolveRealSafePath(filePath);
+  } catch {
+    res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Forbidden sensitive file');
+    return;
+  }
+  const stat = fs.statSync(safePath);
   if (!stat.isFile() || stat.size > MAX_RAW_STREAM_BYTES) {
     res.writeHead(413, { 'Content-Type': 'text/plain; charset=utf-8' });
     res.end('File too large for inline stream');
     return;
   }
-  const ext = path.extname(filePath).toLowerCase();
+  const ext = path.extname(safePath).toLowerCase();
   const mime = RAW_MIME_MAP[ext] || 'application/octet-stream';
+  const safeCorsOrigin = origin && LOOPBACK_ORIGIN_RE.test(origin) ? origin : '';
   const headers = {
     'Content-Type': mime,
-    'Content-Disposition': `inline; filename*=UTF-8''${encodeURIComponent(path.basename(filePath))}`,
+    'Content-Disposition': `inline; filename*=UTF-8''${encodeURIComponent(path.basename(safePath))}`,
     'X-Content-Type-Options': 'nosniff',
     'Cache-Control': 'no-store',
     'Accept-Ranges': 'bytes',
-    'Access-Control-Allow-Origin': origin || '*',
+    ...(safeCorsOrigin ? { 'Access-Control-Allow-Origin': safeCorsOrigin, Vary: 'Origin' } : {}),
     'Access-Control-Allow-Private-Network': 'true',
   };
 
   const rangeHeader = req.headers?.range;
   if (rangeHeader && /^bytes=\d*-\d*$/.test(rangeHeader)) {
+    if (stat.size === 0) {
+      res.writeHead(416, {
+        ...headers,
+        'Content-Range': 'bytes */0',
+        'Content-Length': '0',
+      });
+      res.end();
+      return;
+    }
     const [startStr, endStr] = rangeHeader.replace(/^bytes=/, '').split('-');
     let start = startStr ? parseInt(startStr, 10) : 0;
     let end = endStr ? parseInt(endStr, 10) : stat.size - 1;
     if (!startStr && endStr) {
-      start = Math.max(0, stat.size - parseInt(endStr, 10));
+      const suffixLen = parseInt(endStr, 10);
+      if (!Number.isFinite(suffixLen) || suffixLen <= 0) {
+        res.writeHead(416, { ...headers, 'Content-Range': `bytes */${stat.size}`, 'Content-Length': '0' });
+        res.end();
+        return;
+      }
+      start = Math.max(0, stat.size - suffixLen);
       end = stat.size - 1;
     }
-    start = Math.max(0, Math.min(start, stat.size - 1));
-    end = Math.max(start, Math.min(end, stat.size - 1));
+    if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || start >= stat.size || end < start) {
+      res.writeHead(416, { ...headers, 'Content-Range': `bytes */${stat.size}`, 'Content-Length': '0' });
+      res.end();
+      return;
+    }
+    end = Math.min(end, stat.size - 1);
     headers['Content-Range'] = `bytes ${start}-${end}/${stat.size}`;
     headers['Content-Length'] = String(end - start + 1);
     res.writeHead(206, headers);
-    fs.createReadStream(filePath, { start, end }).pipe(res);
+    pipeReadStreamSafely(safePath, { start, end }, res);
     return;
   }
 
   headers['Content-Length'] = String(stat.size);
   res.writeHead(200, headers);
-  fs.createReadStream(filePath).pipe(res);
+  if (stat.size === 0) {
+    res.end();
+    return;
+  }
+  pipeReadStreamSafely(safePath, undefined, res);
+}
+
+function assertSafeOpenExternalTarget(targetPath, stat) {
+  if (isUncOrDevicePath(targetPath) || checkSensitiveSinglePath(targetPath)) {
+    throw new Error('出于安全保护，敏感凭据或网络共享路径禁止外部打开');
+  }
+  if (stat && stat.isDirectory()) return;
+  const ext = path.extname(targetPath).toLowerCase();
+  if (!ext || BLOCKED_EXTERNAL_EXTS.has(ext) || !ALLOWED_EXTERNAL_EXTS.has(ext)) {
+    throw new Error(`出于安全保护，禁止通过外部程序执行或打开该类型文件 (${ext || '无扩展名'})`);
+  }
 }
 
 function openSystemFileAction(uriOrPath, action) {
   if (process.env.AGY_SUITE_TEST) {
     const { filePath } = resolveLocalFilePath(uriOrPath);
     if (isSensitiveFilePath(filePath)) throw new Error('Forbidden sensitive file');
+    if (action === 'openExternal') {
+      const stat = fs.existsSync(filePath) ? fs.statSync(filePath) : null;
+      assertSafeOpenExternalTarget(filePath, stat);
+    }
     return { ok: true, simulated: true, filePath, action };
   }
   const { filePath } = resolveLocalFilePath(uriOrPath);
@@ -922,19 +1113,21 @@ function openSystemFileAction(uriOrPath, action) {
   if (!fs.existsSync(filePath)) {
     throw new Error('目标文件不存在');
   }
+  const safePath = resolveRealSafePath(filePath);
+  const stat = fs.statSync(safePath);
   if (action === 'reveal') {
-    execFile('explorer.exe', [`/select,${filePath}`], { windowsHide: true }, () => {});
-    return { ok: true, filePath };
+    execFile('explorer.exe', [`/select,${safePath}`], { windowsHide: true }, () => {});
+    return { ok: true, filePath: safePath };
   }
   if (action === 'openExternal') {
-    const escaped = filePath.replace(/'/g, "''");
+    assertSafeOpenExternalTarget(safePath, stat);
     execFile(
       'powershell.exe',
-      ['-NoProfile', '-NonInteractive', '-Command', `Start-Process -FilePath '${escaped}'`],
-      { windowsHide: true },
+      ['-NoProfile', '-NonInteractive', '-Command', 'Start-Process -FilePath $env:AGY_OPEN_PATH'],
+      { windowsHide: true, env: { ...process.env, AGY_OPEN_PATH: safePath } },
       () => {}
     );
-    return { ok: true, filePath };
+    return { ok: true, filePath: safePath };
   }
   throw new Error('未知的文件系统操作');
 }

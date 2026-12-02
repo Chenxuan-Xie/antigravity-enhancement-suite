@@ -167,6 +167,49 @@ const QUOTA_SUMMARY_ENDPOINTS = CLOUDCODE_BASES.map(
 
 // Active OAuth Flow State
 let activeOAuthFlow = null;
+const OAUTH_FLOW_TIMEOUT_MS = 10 * 60_000;
+const quotaRefreshInFlight = new Map();
+
+function escapeHtml(str) {
+  return String(str ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function timingSafeStringEqual(a, b) {
+  const bufA = Buffer.from(String(a || ""), "utf8");
+  const bufB = Buffer.from(String(b || ""), "utf8");
+  if (bufA.length === 0 || bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+function closeActiveOAuthFlow(flow = activeOAuthFlow) {
+  if (!flow) return;
+  if (flow.timeoutTimer) {
+    clearTimeout(flow.timeoutTimer);
+    flow.timeoutTimer = null;
+  }
+  if (flow.server) {
+    try {
+      flow.server.close();
+    } catch {}
+  }
+}
+
+function patchAccountInStore(emailOrId, mutator) {
+  const store = loadAccountsStore();
+  const key = String(emailOrId || "").toLowerCase();
+  const target = store.accounts.find(
+    (a) => a.id === emailOrId || (a.email && a.email.toLowerCase() === key)
+  );
+  if (!target) return null;
+  mutator(target, store);
+  saveAccountsStore(store);
+  return target;
+}
 
 function ensureDataDir() {
   fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -331,6 +374,7 @@ export function httpsRequestJson(urlStr, options = {}) {
         socket,
         servername: targetUrl.hostname,
       });
+      tlsSocket.on("error", reject);
 
       const req = https.request(
         {
@@ -1055,112 +1099,148 @@ export async function checkAccountLicense(account) {
 }
 
 /**
- * Fetch quota summary (including live 1P Gemini weekly + 5h and 3P Claude/GPT weekly + 5h quotas)
+ * Fetch quota summary (including live 1P Gemini weekly + 5h and 3P Claude/GPT weekly + 5h quotas).
+ * Serialized per account to prevent concurrent refresh read-modify-write races on accounts.json.
  */
 export async function refreshAccountQuota(emailOrId) {
-  const store = loadAccountsStore();
-  const target = store.accounts.find(
-    (a) =>
-      a.id === emailOrId ||
-      (a.email && a.email.toLowerCase() === String(emailOrId).toLowerCase())
-  );
-  if (!target) throw new Error("未找到指定账号");
-
-  let expiryMs = 0;
-  try {
-    if (target.expiry) expiryMs = new Date(target.expiry).getTime();
-  } catch {}
-
-  if (!target.access_token || expiryMs < Date.now() + 5 * 60_000) {
-    const refreshed = await refreshGoogleToken(target.refresh_token, target);
-    target.access_token = refreshed.access_token;
-    target.expiry = refreshed.expiry;
-    if (refreshed.id_token) target.id_token = refreshed.id_token;
-    saveAccountsStore(store);
+  const dedupKey = String(emailOrId || "").trim().toLowerCase();
+  if (dedupKey && quotaRefreshInFlight.has(dedupKey)) {
+    return await quotaRefreshInFlight.get(dedupKey);
   }
+  const task = (async () => {
+    const store = loadAccountsStore();
+    const target = store.accounts.find(
+      (a) =>
+        a.id === emailOrId ||
+        (a.email && a.email.toLowerCase() === String(emailOrId).toLowerCase())
+    );
+    if (!target) throw new Error("未找到指定账号");
+    const targetKey = target.email || target.id;
 
-  // Enrich Google display name & avatar if missing or default
-  if (!target.picture || !target.name || target.name === target.email.split("@")[0]) {
+    let expiryMs = 0;
     try {
-      const info = await fetchGoogleUserInfo(target.access_token);
-      if (info.name) target.name = info.name;
-      if (info.picture) target.picture = info.picture;
-      saveAccountsStore(store);
+      if (target.expiry) expiryMs = new Date(target.expiry).getTime();
     } catch {}
-  }
 
-  const ctx = await resolveCloudCodeContext(target);
-  if (ctx.project) target.cloudCodeProject = ctx.project;
-  if (ctx.planTier) target.planTier = ctx.planTier;
-  const payload = JSON.stringify(ctx.project ? { project: ctx.project } : {});
-  const reqHeaders = {
-    Authorization: `Bearer ${target.access_token}`,
-    "Content-Type": "application/json",
-    "User-Agent": getAntigravityClientUserAgent(),
-  };
-
-  let summaryGroups = null;
-  let geminiGroup = null;
-
-  for (const base of CLOUDCODE_BASES) {
-    try {
-      const summaryRes = await httpsRequestJson(`${base}/v1internal:retrieveUserQuotaSummary`, {
-        method: "POST",
-        headers: reqHeaders,
-        body: payload,
-        timeoutMs: 8000,
+    if (!target.access_token || expiryMs < Date.now() + 5 * 60_000) {
+      const refreshed = await refreshGoogleToken(target.refresh_token, target);
+      target.access_token = refreshed.access_token;
+      target.expiry = refreshed.expiry;
+      if (refreshed.id_token) target.id_token = refreshed.id_token;
+      patchAccountInStore(targetKey, (rec) => {
+        rec.access_token = refreshed.access_token;
+        rec.expiry = refreshed.expiry;
+        if (refreshed.id_token) rec.id_token = refreshed.id_token;
       });
-      if (summaryRes.status === 200 && Array.isArray(summaryRes.json?.groups)) {
-        summaryGroups = summaryRes.json.groups;
-        const summaryHasGemini = summaryGroups.some(
-          (g) => /gemini/i.test(g.displayName) && Array.isArray(g.buckets) && g.buckets.length > 0
-        );
-        if (summaryHasGemini) break;
-      }
-    } catch {}
+    }
 
-    // Fallback to per-model quota endpoints only if summary omitted Gemini
-    if (geminiGroup === null) {
+    // Enrich Google display name & avatar if missing or default
+    if (!target.picture || !target.name || target.name === target.email.split("@")[0]) {
       try {
-        const uqRes = await httpsRequestJson(`${base}/v1internal:retrieveUserQuota`, {
-          method: "POST",
-          headers: reqHeaders,
-          body: payload,
-          timeoutMs: 8000,
-        });
-        if (uqRes.status === 200 && Array.isArray(uqRes.json?.buckets)) {
-          geminiGroup = buildGeminiQuotaGroup(uqRes.json.buckets, null);
+        const info = await fetchGoogleUserInfo(target.access_token);
+        if (info.name) target.name = info.name;
+        if (info.picture) target.picture = info.picture;
+        if (info.name || info.picture) {
+          patchAccountInStore(targetKey, (rec) => {
+            if (info.name) rec.name = info.name;
+            if (info.picture) rec.picture = info.picture;
+          });
         }
       } catch {}
     }
 
-    if (geminiGroup === null) {
-      try {
-        const modelsRes = await httpsRequestJson(`${base}/v1internal:fetchAvailableModels`, {
-          method: "POST",
-          headers: reqHeaders,
-          body: payload,
-          timeoutMs: 8000,
-        });
-        if (modelsRes.status === 200 && modelsRes.json?.models) {
-          geminiGroup = buildGeminiQuotaGroup([], modelsRes.json.models);
-        }
-      } catch {}
-    }
-
-    if (summaryGroups !== null && geminiGroup !== null) break;
-  }
-
-  if (summaryGroups !== null || geminiGroup !== null) {
-    const groups = mergeQuotaGroups(summaryGroups || [], geminiGroup);
-    target.quotaSummary = {
-      groups,
-      updatedAt: new Date().toISOString(),
+    const ctx = await resolveCloudCodeContext(target);
+    if (ctx.project) target.cloudCodeProject = ctx.project;
+    if (ctx.planTier) target.planTier = ctx.planTier;
+    const payload = JSON.stringify(ctx.project ? { project: ctx.project } : {});
+    const reqHeaders = {
+      Authorization: `Bearer ${target.access_token}`,
+      "Content-Type": "application/json",
+      "User-Agent": getAntigravityClientUserAgent(),
     };
-    saveAccountsStore(store);
-    return target.quotaSummary;
+
+    let summaryGroups = null;
+    let geminiGroup = null;
+
+    for (const base of CLOUDCODE_BASES) {
+      try {
+        const summaryRes = await httpsRequestJson(`${base}/v1internal:retrieveUserQuotaSummary`, {
+          method: "POST",
+          headers: reqHeaders,
+          body: payload,
+          timeoutMs: 8000,
+        });
+        if (summaryRes.status === 200 && Array.isArray(summaryRes.json?.groups)) {
+          summaryGroups = summaryRes.json.groups;
+          const summaryHasGemini = summaryGroups.some(
+            (g) => /gemini/i.test(g.displayName) && Array.isArray(g.buckets) && g.buckets.length > 0
+          );
+          if (summaryHasGemini) break;
+        }
+      } catch {}
+
+      // Fallback to per-model quota endpoints only if summary omitted Gemini
+      if (geminiGroup === null) {
+        try {
+          const uqRes = await httpsRequestJson(`${base}/v1internal:retrieveUserQuota`, {
+            method: "POST",
+            headers: reqHeaders,
+            body: payload,
+            timeoutMs: 8000,
+          });
+          if (uqRes.status === 200 && Array.isArray(uqRes.json?.buckets)) {
+            geminiGroup = buildGeminiQuotaGroup(uqRes.json.buckets, null);
+          }
+        } catch {}
+      }
+
+      if (geminiGroup === null) {
+        try {
+          const modelsRes = await httpsRequestJson(`${base}/v1internal:fetchAvailableModels`, {
+            method: "POST",
+            headers: reqHeaders,
+            body: payload,
+            timeoutMs: 8000,
+          });
+          if (modelsRes.status === 200 && modelsRes.json?.models) {
+            geminiGroup = buildGeminiQuotaGroup([], modelsRes.json.models);
+          }
+        } catch {}
+      }
+
+      if (summaryGroups !== null && geminiGroup !== null) break;
+    }
+
+    if (summaryGroups !== null || geminiGroup !== null) {
+      const groups = mergeQuotaGroups(summaryGroups || [], geminiGroup);
+      const quotaSummary = {
+        groups,
+        updatedAt: new Date().toISOString(),
+      };
+      patchAccountInStore(targetKey, (rec) => {
+        if (ctx.project) rec.cloudCodeProject = ctx.project;
+        if (ctx.planTier) rec.planTier = ctx.planTier;
+        rec.quotaSummary = quotaSummary;
+      });
+      return quotaSummary;
+    }
+    if (ctx.project || ctx.planTier) {
+      patchAccountInStore(targetKey, (rec) => {
+        if (ctx.project) rec.cloudCodeProject = ctx.project;
+        if (ctx.planTier) rec.planTier = ctx.planTier;
+      });
+    }
+    return null;
+  })();
+
+  if (dedupKey) quotaRefreshInFlight.set(dedupKey, task);
+  try {
+    return await task;
+  } finally {
+    if (dedupKey && quotaRefreshInFlight.get(dedupKey) === task) {
+      quotaRefreshInFlight.delete(dedupKey);
+    }
   }
-  return null;
 }
 
 /**
@@ -1170,16 +1250,15 @@ export async function startOAuthAddAccountFlow(options = {}) {
   const { openBrowser = true, customLabel = "" } = options;
 
   // Close any previous pending flow
-  if (activeOAuthFlow && activeOAuthFlow.server) {
-    try {
-      activeOAuthFlow.server.close();
-    } catch {}
+  if (activeOAuthFlow) {
+    closeActiveOAuthFlow(activeOAuthFlow);
     activeOAuthFlow = null;
   }
 
   return new Promise((resolve, reject) => {
     const state = crypto.randomBytes(16).toString("hex");
     const server = http.createServer(async (req, res) => {
+      const flow = activeOAuthFlow;
       try {
         const reqUrl = new URL(req.url || "/", `http://${req.headers.host || "127.0.0.1"}`);
         if (reqUrl.pathname !== "/oauth-callback") {
@@ -1188,25 +1267,48 @@ export async function startOAuthAddAccountFlow(options = {}) {
           return;
         }
 
-        const code = reqUrl.searchParams.get("code");
-        const errParam = reqUrl.searchParams.get("error");
-        if (errParam || !code) {
-          activeOAuthFlow.status = "error";
-          activeOAuthFlow.error = errParam || "未获取到授权码 (code)";
+        const returnedState = reqUrl.searchParams.get("state") || "";
+        if (!timingSafeStringEqual(returnedState, state)) {
+          const errMsg = "OAuth state 校验失败（请重新发起登录授权）";
+          if (flow) {
+            flow.status = "error";
+            flow.error = errMsg;
+          }
           res.writeHead(400, { "Content-Type": "text/html; charset=utf-8" });
-          res.end(`<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><title>授权失败</title></head>
+          res.end(`<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><title>授权校验失败</title></head>
           <body style="font-family:system-ui,-apple-system,sans-serif;background:#FAF9F5;color:#141413;text-align:center;padding:60px 20px;">
             <div style="max-width:440px;margin:0 auto;background:#fff;border:1px solid #E6E4DD;border-radius:14px;padding:32px;">
-              <h2 style="color:#C94A4A;margin-top:0;">❌ 账号授权未完成</h2>
-              <p style="color:#66645E;">原因：${activeOAuthFlow.error}</p>
+              <h2 style="color:#C94A4A;margin-top:0;">❌ 账号授权校验失败</h2>
+              <p style="color:#66645E;">原因：${escapeHtml(errMsg)}</p>
               <p style="font-size:13px;color:#8C8980;">您可以关闭此页面并返回 Antigravity 重试。</p>
             </div>
           </body></html>`);
           return;
         }
 
-        activeOAuthFlow.status = "exchanging";
-        const tokens = await exchangeCodeForTokens(code, activeOAuthFlow.redirectUri);
+        const code = reqUrl.searchParams.get("code");
+        const errParam = reqUrl.searchParams.get("error");
+        if (errParam || !code) {
+          const errMsg = errParam || "未获取到授权码 (code)";
+          if (flow) {
+            flow.status = "error";
+            flow.error = errMsg;
+          }
+          res.writeHead(400, { "Content-Type": "text/html; charset=utf-8" });
+          res.end(`<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><title>授权失败</title></head>
+          <body style="font-family:system-ui,-apple-system,sans-serif;background:#FAF9F5;color:#141413;text-align:center;padding:60px 20px;">
+            <div style="max-width:440px;margin:0 auto;background:#fff;border:1px solid #E6E4DD;border-radius:14px;padding:32px;">
+              <h2 style="color:#C94A4A;margin-top:0;">❌ 账号授权未完成</h2>
+              <p style="color:#66645E;">原因：${escapeHtml(errMsg)}</p>
+              <p style="font-size:13px;color:#8C8980;">您可以关闭此页面并返回 Antigravity 重试。</p>
+            </div>
+          </body></html>`);
+          setTimeout(() => closeActiveOAuthFlow(flow), 1500);
+          return;
+        }
+
+        if (flow) flow.status = "exchanging";
+        const tokens = await exchangeCodeForTokens(code, flow.redirectUri);
         const claims = decodeJwtPayload(tokens.id_token);
         let email = (claims && claims.email) || "";
         let name = (claims && claims.name) || "";
@@ -1230,13 +1332,15 @@ export async function startOAuthAddAccountFlow(options = {}) {
           id_token: tokens.id_token,
         });
 
-        activeOAuthFlow.status = "completed";
-        activeOAuthFlow.account = {
-          id: saved.id,
-          email: saved.email,
-          name: saved.name,
-          label: saved.label,
-        };
+        if (flow) {
+          flow.status = "completed";
+          flow.account = {
+            id: saved.id,
+            email: saved.email,
+            name: saved.name,
+            label: saved.label,
+          };
+        }
 
         res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
         res.end(`<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><title>添加成功 - Antigravity</title></head>
@@ -1244,28 +1348,28 @@ export async function startOAuthAddAccountFlow(options = {}) {
           <div style="max-width:460px;margin:0 auto;background:#fff;border:1px solid #E6E4DD;border-radius:16px;padding:36px;box-shadow:0 8px 28px rgba(20,20,19,0.06);">
             <div style="width:48px;height:48px;line-height:48px;border-radius:50%;background:#EBF5EE;color:#2E7D47;font-size:24px;margin:0 auto 16px;">✓</div>
             <h2 style="margin:0 0 8px;font-size:20px;">账号添加成功！</h2>
-            <p style="margin:0 0 16px;color:#D97757;font-weight:600;font-size:15px;">${saved.email}</p>
+            <p style="margin:0 0 16px;color:#D97757;font-weight:600;font-size:15px;">${escapeHtml(saved.email)}</p>
             <p style="margin:0;color:#66645E;font-size:13px;line-height:1.6;">该账号已安全保存至 Antigravity 多账号切换器。<br>您可以关闭此浏览器标签页，返回 Antigravity 点击账号名称随时一键切换。</p>
           </div>
           <script>setTimeout(() => { try { window.close(); } catch(e) {} }, 2500);</script>
         </body></html>`);
 
-        setTimeout(() => {
-          try {
-            server.close();
-          } catch {}
-        }, 1500);
+        setTimeout(() => closeActiveOAuthFlow(flow), 1500);
       } catch (err) {
-        activeOAuthFlow.status = "error";
-        activeOAuthFlow.error = err.message || String(err);
+        const errMsg = err.message || String(err);
+        if (flow) {
+          flow.status = "error";
+          flow.error = errMsg;
+        }
         res.writeHead(500, { "Content-Type": "text/html; charset=utf-8" });
         res.end(`<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><title>授权失败</title></head>
         <body style="font-family:system-ui,-apple-system,sans-serif;background:#FAF9F5;color:#141413;text-align:center;padding:60px 20px;">
           <div style="max-width:460px;margin:0 auto;background:#fff;border:1px solid #E6E4DD;border-radius:14px;padding:32px;">
             <h2 style="color:#C94A4A;margin-top:0;">❌ 换取凭证失败</h2>
-            <p style="color:#66645E;word-break:break-all;">${activeOAuthFlow.error}</p>
+            <p style="color:#66645E;word-break:break-all;">${escapeHtml(errMsg)}</p>
           </div>
         </body></html>`);
+        setTimeout(() => closeActiveOAuthFlow(flow), 1500);
       }
     });
 
@@ -1288,7 +1392,7 @@ export async function startOAuthAddAccountFlow(options = {}) {
 
       const authUrl = `${OAUTH_AUTH_URL}?${authParams.toString()}`;
 
-      activeOAuthFlow = {
+      const flowObj = {
         state,
         port,
         redirectUri,
@@ -1298,8 +1402,18 @@ export async function startOAuthAddAccountFlow(options = {}) {
         error: null,
         account: null,
         server,
+        timeoutTimer: null,
         startedAt: Date.now(),
       };
+      flowObj.timeoutTimer = setTimeout(() => {
+        if (flowObj.status === "waiting") {
+          flowObj.status = "error";
+          flowObj.error = "OAuth 授权已超时（10 分钟未完成），已自动关闭本地回调端口";
+        }
+        closeActiveOAuthFlow(flowObj);
+      }, OAUTH_FLOW_TIMEOUT_MS);
+      flowObj.timeoutTimer.unref?.();
+      activeOAuthFlow = flowObj;
 
       if (openBrowser) {
         try {
@@ -1353,6 +1467,10 @@ export async function completeOAuthManually(codeOrUrl, customLabel = "") {
   let code = String(codeOrUrl || "").trim();
   if (code.startsWith("http://") || code.startsWith("https://")) {
     const u = new URL(code);
+    const urlState = u.searchParams.get("state");
+    if (urlState && activeOAuthFlow.state && !timingSafeStringEqual(urlState, activeOAuthFlow.state)) {
+      throw new Error("OAuth 回调链接中的 state 参数不匹配，请重新发起授权");
+    }
     code = u.searchParams.get("code") || "";
   }
   if (!code) {
@@ -1390,9 +1508,7 @@ export async function completeOAuthManually(codeOrUrl, customLabel = "") {
     name: saved.name,
     label: saved.label,
   };
-  try {
-    activeOAuthFlow.server.close();
-  } catch {}
+  closeActiveOAuthFlow(activeOAuthFlow);
 
   return saved;
 }
@@ -1532,9 +1648,24 @@ export async function switchToAccount(emailOrId) {
 
     writeSwitchStatus({ inProgress: true, targetEmail: target.email, stage: "launching", verified: false, respawned: false });
 
+    // Deliver OAuth tokens via a private one-time temp file (consumed & shredded immediately by worker)
+    // instead of exposing access_token / refresh_token on the Windows process CommandLine.
+    ensureDataDir();
+    const payloadFile = path.join(DATA_DIR, `.switch-payload-${crypto.randomBytes(12).toString("hex")}.tmp`);
+    fs.writeFileSync(payloadFile, payloadBase64, { encoding: "utf8", mode: 0o600 });
+    const cleanupPayloadTimer = setTimeout(() => {
+      try {
+        if (fs.existsSync(payloadFile)) {
+          fs.writeFileSync(payloadFile, "", "utf8");
+          fs.unlinkSync(payloadFile);
+        }
+      } catch {}
+    }, 60_000);
+    cleanupPayloadTimer.unref?.();
+
     // Spawn hot-switch-worker via WMI Win32_Process.Create so it is 100% outside language_server's Job Object!
     const scopeArg = targetScope ? ` --scope "${targetScope}"` : "";
-    const cmdLine = `"${process.execPath}" "${HOT_SWITCH_WORKER}" --email "${target.email}" --payload-b64 "${payloadBase64}"${scopeArg}`;
+    const cmdLine = `"${process.execPath}" "${HOT_SWITCH_WORKER}" --email "${target.email}" --payload-file "${payloadFile}"${scopeArg}`;
     let launchedViaWmi = false;
     try {
       const psCmd = `Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = '${cmdLine.replace(/'/g, "''")}' } | Out-Null`;
@@ -1553,8 +1684,8 @@ export async function switchToAccount(emailOrId) {
           HOT_SWITCH_WORKER,
           "--email",
           target.email,
-          "--payload-b64",
-          payloadBase64,
+          "--payload-file",
+          payloadFile,
           ...(targetScope ? ["--scope", targetScope] : []),
         ],
         {

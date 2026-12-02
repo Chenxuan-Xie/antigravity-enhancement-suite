@@ -100,9 +100,19 @@ if ($Action -eq "read") {
         Write-Output ("OK:" + $res)
     }
 } elseif ($Action -eq "write") {
-    if ([string]::IsNullOrEmpty($PayloadBase64)) {
-        throw "PayloadBase64 is required for write action"
+    $b64 = $PayloadBase64
+    if ([string]::IsNullOrEmpty($b64) -and -not [string]::IsNullOrEmpty($env:AGY_CRED_PAYLOAD_B64)) {
+        $b64 = $env:AGY_CRED_PAYLOAD_B64
     }
-    [AgyWinCred]::WriteBase64($Target, $UserName, $PayloadBase64)
+    if ([string]::IsNullOrEmpty($b64)) {
+        $stdinVal = [Console]::In.ReadToEnd()
+        if ($null -ne $stdinVal) {
+            $b64 = $stdinVal.Trim()
+        }
+    }
+    if ([string]::IsNullOrEmpty($b64)) {
+        throw "PayloadBase64 is required via stdin, AGY_CRED_PAYLOAD_B64, or -PayloadBase64"
+    }
+    [AgyWinCred]::WriteBase64($Target, $UserName, $b64)
     Write-Output "OK"
 }

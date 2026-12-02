@@ -342,10 +342,42 @@ function recordMetric(email, ok) {
   accountMetrics.set(key, cur);
 }
 
+const STICKY_TTL_MS = 30 * 60_000;
+const STICKY_MAX_ENTRIES = 2000;
+
+function pruneStickyMap(now = Date.now()) {
+  for (const [k, v] of stickyMap.entries()) {
+    if (!v || now - v.touchedAt >= STICKY_TTL_MS) {
+      stickyMap.delete(k);
+    }
+  }
+  while (stickyMap.size >= STICKY_MAX_ENTRIES) {
+    const oldestKey = stickyMap.keys().next().value;
+    if (oldestKey === undefined) break;
+    stickyMap.delete(oldestKey);
+  }
+}
+
+function setStickySession(sessionKey, email) {
+  if (!sessionKey) return;
+  const now = Date.now();
+  stickyMap.delete(sessionKey);
+  if (stickyMap.size >= STICKY_MAX_ENTRIES) {
+    pruneStickyMap(now);
+  }
+  stickyMap.set(sessionKey, { email: String(email || "").toLowerCase(), touchedAt: now });
+}
+
 /**
- * Low-level streaming HTTPS POST with Windows HTTP CONNECT system proxy support
+ * Low-level streaming HTTPS POST with Windows HTTP CONNECT system proxy support & AbortSignal cancellation
  */
-function openProxiedHttpsStream(urlStr, headers, bodyStr, timeoutMs = 180000) {
+function openProxiedHttpsStream(urlStr, headers, bodyStr, timeoutMs = 180000, signal = null) {
+  if (signal?.aborted) {
+    const abortErr = new Error("Client disconnected");
+    abortErr.name = "AbortError";
+    abortErr.statusCode = 499;
+    return Promise.reject(abortErr);
+  }
   const targetUrl = new URL(urlStr);
   const bodyBuf = Buffer.from(bodyStr, "utf8");
   const reqHeaders = {
@@ -354,8 +386,26 @@ function openProxiedHttpsStream(urlStr, headers, bodyStr, timeoutMs = 180000) {
   };
   const proxyUrlStr = getSystemProxyUrl();
 
+  const attachAbort = (onAbort) => {
+    if (!signal) return () => {};
+    if (signal.aborted) {
+      onAbort();
+      return () => {};
+    }
+    signal.addEventListener("abort", onAbort, { once: true });
+    return () => signal.removeEventListener("abort", onAbort);
+  };
+
   const doDirect = () =>
     new Promise((resolve, reject) => {
+      let settled = false;
+      let detachAbort = () => {};
+      const finishReject = (err) => {
+        if (settled) return;
+        settled = true;
+        detachAbort();
+        reject(err);
+      };
       const req = https.request(
         {
           hostname: targetUrl.hostname,
@@ -365,10 +415,35 @@ function openProxiedHttpsStream(urlStr, headers, bodyStr, timeoutMs = 180000) {
           headers: reqHeaders,
           timeout: timeoutMs,
         },
-        (res) => resolve({ status: res.statusCode || 0, headers: res.headers, stream: res })
+        (res) => {
+          if (settled) {
+            res.destroy();
+            return;
+          }
+          settled = true;
+          res.once("close", detachAbort);
+          res.once("end", detachAbort);
+          resolve({
+            status: res.statusCode || 0,
+            headers: res.headers,
+            stream: res,
+            abort: () => {
+              detachAbort();
+              try { req.destroy(); } catch {}
+              try { res.destroy(); } catch {}
+            },
+          });
+        }
       );
+      detachAbort = attachAbort(() => {
+        const abortErr = new Error("Client disconnected");
+        abortErr.name = "AbortError";
+        abortErr.statusCode = 499;
+        req.destroy(abortErr);
+        finishReject(abortErr);
+      });
       req.on("timeout", () => req.destroy(new Error("Upstream request timeout")));
-      req.on("error", reject);
+      req.on("error", finishReject);
       req.write(bodyBuf);
       req.end();
     });
@@ -383,6 +458,26 @@ function openProxiedHttpsStream(urlStr, headers, bodyStr, timeoutMs = 180000) {
       doDirect().then(resolve, reject);
       return;
     }
+    let settled = false;
+    let activeSocket = null;
+    let activeTlsSocket = null;
+    let activeReq = null;
+    let activeRes = null;
+    let detachAbort = () => {};
+    const finishReject = (err) => {
+      if (settled) return;
+      settled = true;
+      detachAbort();
+      reject(err);
+    };
+    const abortAll = (err) => {
+      try { connectReq.destroy(); } catch {}
+      try { activeReq?.destroy(err); } catch {}
+      try { activeRes?.destroy(); } catch {}
+      try { activeTlsSocket?.destroy(); } catch {}
+      try { activeSocket?.destroy(); } catch {}
+    };
+
     const targetPort = Number(targetUrl.port || 443);
     const connectReq = http.request({
       host: proxyUrl.hostname,
@@ -391,13 +486,32 @@ function openProxiedHttpsStream(urlStr, headers, bodyStr, timeoutMs = 180000) {
       path: `${targetUrl.hostname}:${targetPort}`,
       timeout: 15000,
     });
+    detachAbort = attachAbort(() => {
+      const abortErr = new Error("Client disconnected");
+      abortErr.name = "AbortError";
+      abortErr.statusCode = 499;
+      abortAll(abortErr);
+      finishReject(abortErr);
+    });
     connectReq.on("connect", (res, socket) => {
+      activeSocket = socket;
+      socket.on("error", finishReject);
+      if (signal?.aborted) {
+        socket.destroy();
+        return;
+      }
       if (res.statusCode !== 200) {
         socket.destroy();
-        doDirect().then(resolve, reject);
+        detachAbort();
+        doDirect().then(
+          (val) => { if (!settled) { settled = true; resolve(val); } },
+          finishReject
+        );
         return;
       }
       const tlsSocket = tls.connect({ socket, servername: targetUrl.hostname });
+      activeTlsSocket = tlsSocket;
+      tlsSocket.on("error", finishReject);
       const req = https.request(
         {
           hostname: targetUrl.hostname,
@@ -408,15 +522,41 @@ function openProxiedHttpsStream(urlStr, headers, bodyStr, timeoutMs = 180000) {
           createConnection: () => tlsSocket,
           timeout: timeoutMs,
         },
-        (httpsRes) => resolve({ status: httpsRes.statusCode || 0, headers: httpsRes.headers, stream: httpsRes })
+        (httpsRes) => {
+          activeRes = httpsRes;
+          if (settled || signal?.aborted) {
+            httpsRes.destroy();
+            return;
+          }
+          settled = true;
+          httpsRes.once("close", detachAbort);
+          httpsRes.once("end", detachAbort);
+          resolve({
+            status: httpsRes.statusCode || 0,
+            headers: httpsRes.headers,
+            stream: httpsRes,
+            abort: () => {
+              detachAbort();
+              abortAll();
+            },
+          });
+        }
       );
+      activeReq = req;
       req.on("timeout", () => req.destroy(new Error("Proxied upstream timeout")));
-      req.on("error", reject);
+      req.on("error", finishReject);
       req.write(bodyBuf);
       req.end();
     });
     connectReq.on("timeout", () => connectReq.destroy(new Error("Proxy CONNECT timeout")));
-    connectReq.on("error", () => doDirect().then(resolve, reject));
+    connectReq.on("error", () => {
+      if (signal?.aborted) return;
+      detachAbort();
+      doDirect().then(
+        (val) => { if (!settled) { settled = true; resolve(val); } },
+        finishReject
+      );
+    });
     connectReq.end();
   });
 }
@@ -442,7 +582,7 @@ function buildV1InternalEnvelope({ project, model, innerRequest }) {
  * Dispatch a v1internal call across user-selected pool accounts with automatic token refresh,
  * CloudCode project resolution, multi-endpoint fallback, and 429/503 cross-account failover.
  */
-async function dispatchToCloudCode({ model, innerRequest, stream, sessionKey = "" }) {
+async function dispatchToCloudCode({ model, innerRequest, stream, sessionKey = "", signal = null }) {
   const config = readReverseProxyConfig();
   const store = loadAccountsStore();
   const candidates = selectPoolCandidates(store.accounts || [], config, sessionKey);
@@ -459,6 +599,12 @@ async function dispatchToCloudCode({ model, innerRequest, stream, sessionKey = "
 
   let lastFailure = null;
   for (let i = 0; i < candidates.length; i++) {
+    if (signal?.aborted) {
+      const abortErr = new Error("Client disconnected");
+      abortErr.name = "AbortError";
+      abortErr.statusCode = 499;
+      throw abortErr;
+    }
     const candidate = candidates[i];
     if (i > 0) gatewayStats.failoverCount += 1;
 
@@ -489,6 +635,12 @@ async function dispatchToCloudCode({ model, innerRequest, stream, sessionKey = "
     const bodyStr = JSON.stringify(envelope);
 
     for (const base of CLOUDCODE_BASES) {
+      if (signal?.aborted) {
+        const abortErr = new Error("Client disconnected");
+        abortErr.name = "AbortError";
+        abortErr.statusCode = 499;
+        throw abortErr;
+      }
       const url = `${base}/v1internal:${method}${query}`;
       const headers = {
         Authorization: `Bearer ${account.access_token}`,
@@ -499,13 +651,13 @@ async function dispatchToCloudCode({ model, innerRequest, stream, sessionKey = "
 
       try {
         const resp = customUpstreamTransport
-          ? await customUpstreamTransport({ url, method, model: mappedModel, account, envelope, stream, headers })
-          : await openProxiedHttpsStream(url, headers, bodyStr);
+          ? await customUpstreamTransport({ url, method, model: mappedModel, account, envelope, stream, headers, signal })
+          : await openProxiedHttpsStream(url, headers, bodyStr, 180000, signal);
 
         if (resp.status === 200) {
           recordMetric(account.email, true);
           if (sessionKey) {
-            stickyMap.set(sessionKey, { email: account.email.toLowerCase(), touchedAt: Date.now() });
+            setStickySession(sessionKey, account.email);
           }
           return {
             accountEmail: account.email,
@@ -513,6 +665,7 @@ async function dispatchToCloudCode({ model, innerRequest, stream, sessionKey = "
             stream: resp.stream,
             json: resp.json,
             headers: resp.headers || {},
+            abort: resp.abort || (() => { try { resp.stream?.destroy?.(); } catch {} }),
           };
         }
 
@@ -536,6 +689,9 @@ async function dispatchToCloudCode({ model, innerRequest, stream, sessionKey = "
         clientErr.statusCode = resp.status;
         throw clientErr;
       } catch (err) {
+        if (err?.name === "AbortError" || signal?.aborted) {
+          throw err;
+        }
         if (err.statusCode && err.statusCode >= 400 && err.statusCode < 500 && err.statusCode !== 401 && err.statusCode !== 403 && err.statusCode !== 429) {
           throw err;
         }
@@ -572,6 +728,16 @@ function cleanJsonSchema(schema) {
   return out;
 }
 
+function pushMergedContent(contents, role, parts) {
+  if (!Array.isArray(parts) || parts.length === 0) return;
+  const last = contents.length > 0 ? contents[contents.length - 1] : null;
+  if (last && last.role === role) {
+    last.parts.push(...parts);
+  } else {
+    contents.push({ role, parts: [...parts] });
+  }
+}
+
 export function openaiToGeminiRequest(body = {}) {
   const systemParts = [];
   const contents = [];
@@ -601,18 +767,16 @@ export function openaiToGeminiRequest(body = {}) {
       if (!resultObj || typeof resultObj !== "object" || Array.isArray(resultObj)) {
         resultObj = { result: resultObj };
       }
-      contents.push({
-        role: "user",
-        parts: [
-          {
-            functionResponse: {
-              id: msg.tool_call_id || undefined,
-              name,
-              response: resultObj,
-            },
+      // Merge parallel tool responses into a single user turn to avoid Gemini 400 on consecutive user roles.
+      pushMergedContent(contents, "user", [
+        {
+          functionResponse: {
+            id: msg.tool_call_id || undefined,
+            name,
+            response: resultObj,
           },
-        ],
-      });
+        },
+      ]);
       continue;
     }
 
@@ -653,10 +817,7 @@ export function openaiToGeminiRequest(body = {}) {
     }
 
     if (parts.length > 0) {
-      contents.push({
-        role: role === "assistant" ? "model" : "user",
-        parts,
-      });
+      pushMergedContent(contents, role === "assistant" ? "model" : "user", parts);
     }
   }
 
@@ -754,7 +915,7 @@ export function anthropicToGeminiRequest(body = {}) {
         }
       }
     }
-    if (parts.length > 0) contents.push({ role, parts });
+    if (parts.length > 0) pushMergedContent(contents, role, parts);
   }
 
   const req = { contents };
@@ -945,16 +1106,74 @@ export function geminiResponseToAnthropic(rawPayload, model) {
 // HTTP Gateway Handlers
 // ============================================================================
 
+const CORS_HEADERS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+  "Access-Control-Allow-Headers": "Content-Type, Authorization, x-api-key, x-goog-api-key, x-session-id, anthropic-version, anthropic-beta",
+  "Access-Control-Expose-Headers": "X-Agy-Proxy-Account",
+};
+
 function sendJson(res, status, payload, extraHeaders = {}) {
   res.writeHead(status, {
     "Content-Type": "application/json; charset=utf-8",
     "Cache-Control": "no-store",
-    "Access-Control-Allow-Origin": "*",
-    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type, Authorization, x-api-key, anthropic-version",
+    ...CORS_HEADERS,
     ...extraHeaders,
   });
   res.end(JSON.stringify(payload));
+}
+
+function createClientDisconnectController(res) {
+  const controller = new AbortController();
+  const onClose = () => {
+    if (!res.writableEnded && !controller.signal.aborted) {
+      controller.abort(new Error("Client disconnected"));
+    }
+  };
+  res.once("close", onClose);
+  return {
+    signal: controller.signal,
+    dispose: () => res.off("close", onClose),
+  };
+}
+
+let cachedProxyTokenStats = undefined;
+let cachedProxySuiteSettings = undefined;
+async function recordProxyTokenStats({ turnId, modelId, modelName, protocol, usageMetadata, usage, wallMs }) {
+  try {
+    if ((process.env.AGY_SUITE_TEST || process.env.AGY_REVERSE_PROXY_CONFIG_FILE) && !process.env.AGY_TOKEN_STATS_FILE) return;
+    if (cachedProxySuiteSettings === undefined) {
+      try {
+        const { createRequire } = await import("node:module");
+        const reqCjs = createRequire(import.meta.url);
+        cachedProxySuiteSettings = reqCjs("../../suite/settings.cjs");
+      } catch {
+        cachedProxySuiteSettings = null;
+      }
+    }
+    if (cachedProxySuiteSettings && cachedProxySuiteSettings.readSettings().tokenStats === false) return;
+    if (cachedProxyTokenStats === undefined) {
+      try {
+        const { createRequire } = await import("node:module");
+        const reqCjs = createRequire(import.meta.url);
+        cachedProxyTokenStats = reqCjs("../../suite/token-stats.cjs");
+      } catch {
+        cachedProxyTokenStats = null;
+      }
+    }
+    if (!cachedProxyTokenStats || typeof cachedProxyTokenStats.recordTurn !== "function") return;
+    if (!usageMetadata && !usage) return;
+    cachedProxyTokenStats.recordTurn({
+      turnId,
+      source: "proxy",
+      modelId: modelId || modelName || "",
+      modelName: modelName || modelId || "",
+      protocol: protocol || "openai",
+      usageMetadata: usageMetadata || undefined,
+      usage: usage || undefined,
+      wallMs: Number.isFinite(wallMs) ? Math.max(0, Math.round(wallMs)) : undefined,
+    });
+  } catch {}
 }
 
 async function readJsonBody(req, maxBytes = 10 * 1024 * 1024) {
@@ -986,8 +1205,11 @@ function verifyProxyAuth(req, urlObj, expectedKey) {
   const apiKeyHeader = String(req.headers["x-api-key"] || req.headers["x-goog-api-key"] || "").trim();
   const queryKey = String(urlObj.searchParams.get("key") || "").trim();
   const provided = bearer || apiKeyHeader || queryKey;
-  if (!provided || provided.length !== expectedKey.length) return false;
-  return crypto.timingSafeEqual(Buffer.from(provided), Buffer.from(expectedKey));
+  if (!provided || !expectedKey) return false;
+  const providedBuf = Buffer.from(provided, "utf8");
+  const expectedBuf = Buffer.from(String(expectedKey), "utf8");
+  if (providedBuf.length !== expectedBuf.length) return false;
+  return crypto.timingSafeEqual(providedBuf, expectedBuf);
 }
 
 async function fetchAvailableModelsList() {
@@ -1025,277 +1247,399 @@ async function fetchAvailableModelsList() {
 }
 
 async function handleOpenAIChatCompletions(req, res) {
+  const startedAt = Date.now();
   const body = await readJsonBody(req);
   const model = String(body.model || "gemini-2.5-pro");
   const isStream = Boolean(body.stream);
   const innerRequest = openaiToGeminiRequest(body);
   const sessionKey = String(req.headers["x-session-id"] || body.user || "").trim();
+  const disconnect = createClientDisconnectController(res);
 
-  const upstream = await dispatchToCloudCode({
-    model,
-    innerRequest,
-    stream: isStream,
-    sessionKey,
-  });
+  try {
+    const upstream = await dispatchToCloudCode({
+      model,
+      innerRequest,
+      stream: isStream,
+      sessionKey,
+      signal: disconnect.signal,
+    });
 
-  if (!isStream) {
-    const rawJson = upstream.json || JSON.parse(await readStreamToString(upstream.stream));
-    gatewayStats.successCount += 1;
-    sendJson(res, 200, geminiResponseToOpenAI(rawJson, model), {
+    if (!isStream) {
+      const rawJson = upstream.json || JSON.parse(await readStreamToString(upstream.stream));
+      if (disconnect.signal.aborted) return;
+      gatewayStats.successCount += 1;
+      const oaiPayload = geminiResponseToOpenAI(rawJson, model);
+      const rawResp = extractResponseObject(rawJson);
+      recordProxyTokenStats({
+        turnId: oaiPayload.id,
+        modelId: upstream.model,
+        modelName: model,
+        protocol: "openai",
+        usageMetadata: rawResp.usageMetadata || null,
+        usage: rawResp.usageMetadata ? null : oaiPayload.usage,
+        wallMs: Date.now() - startedAt,
+      });
+      sendJson(res, 200, oaiPayload, {
+        "X-Agy-Proxy-Account": upstream.accountEmail,
+      });
+      return;
+    }
+
+    res.writeHead(200, {
+      "Content-Type": "text/event-stream; charset=utf-8",
+      "Cache-Control": "no-cache",
+      Connection: "keep-alive",
+      ...CORS_HEADERS,
       "X-Agy-Proxy-Account": upstream.accountEmail,
     });
-    return;
-  }
 
-  res.writeHead(200, {
-    "Content-Type": "text/event-stream; charset=utf-8",
-    "Cache-Control": "no-cache",
-    Connection: "keep-alive",
-    "Access-Control-Allow-Origin": "*",
-    "X-Agy-Proxy-Account": upstream.accountEmail,
-  });
+    const completionId = `chatcmpl-${crypto.randomBytes(8).toString("hex")}`;
+    const created = Math.floor(Date.now() / 1000);
+    let sentRole = false;
+    let toolIndex = 0;
+    let sawToolCall = false;
+    let finalReason = "STOP";
+    let lastUsage = null;
+    let lastRawUsageMeta = null;
 
-  const completionId = `chatcmpl-${crypto.randomBytes(8).toString("hex")}`;
-  const created = Math.floor(Date.now() / 1000);
-  let sentRole = false;
-  let toolIndex = 0;
-  let sawToolCall = false;
-  let finalReason = "STOP";
-  let lastUsage = null;
-
-  for await (const rawEvt of iterateSseJsonEvents(upstream.stream)) {
-    const resp = extractResponseObject(rawEvt);
-    if (resp.usageMetadata) lastUsage = extractUsage(resp);
-    const cand = resp.candidates?.[0];
-    if (!cand) continue;
-    if (cand.finishReason) finalReason = cand.finishReason;
-    for (const part of cand.content?.parts || []) {
-      const delta = {};
-      if (!sentRole) {
-        delta.role = "assistant";
-        sentRole = true;
+    const onStreamAbort = () => upstream.abort?.();
+    disconnect.signal.addEventListener("abort", onStreamAbort, { once: true });
+    try {
+      for await (const rawEvt of iterateSseJsonEvents(upstream.stream)) {
+        if (disconnect.signal.aborted || res.writableEnded) break;
+        const resp = extractResponseObject(rawEvt);
+        if (resp.usageMetadata) {
+          lastRawUsageMeta = resp.usageMetadata;
+          lastUsage = extractUsage(resp);
+        }
+        const cand = resp.candidates?.[0];
+        if (!cand) continue;
+        if (cand.finishReason) finalReason = cand.finishReason;
+        for (const part of cand.content?.parts || []) {
+          const delta = {};
+          if (!sentRole) {
+            delta.role = "assistant";
+            sentRole = true;
+          }
+          if (part.thought && typeof part.text === "string") {
+            delta.reasoning_content = part.text;
+          } else if (typeof part.text === "string") {
+            delta.content = part.text;
+          } else if (part.functionCall) {
+            sawToolCall = true;
+            delta.tool_calls = [
+              {
+                index: toolIndex++,
+                id: part.functionCall.id || `call_${crypto.randomBytes(6).toString("hex")}`,
+                type: "function",
+                function: {
+                  name: part.functionCall.name || "tool",
+                  arguments: JSON.stringify(part.functionCall.args || {}),
+                },
+              },
+            ];
+          } else {
+            continue;
+          }
+          res.write(
+            `data: ${JSON.stringify({
+              id: completionId,
+              object: "chat.completion.chunk",
+              created,
+              model,
+              choices: [{ index: 0, delta, finish_reason: null }],
+            })}\n\n`
+          );
+        }
       }
-      if (part.thought && typeof part.text === "string") {
-        delta.reasoning_content = part.text;
-      } else if (typeof part.text === "string") {
-        delta.content = part.text;
-      } else if (part.functionCall) {
-        sawToolCall = true;
-        delta.tool_calls = [
-          {
-            index: toolIndex++,
-            id: part.functionCall.id || `call_${crypto.randomBytes(6).toString("hex")}`,
-            type: "function",
-            function: {
-              name: part.functionCall.name || "tool",
-              arguments: JSON.stringify(part.functionCall.args || {}),
-            },
-          },
-        ];
-      } else {
-        continue;
-      }
-      res.write(
-        `data: ${JSON.stringify({
-          id: completionId,
-          object: "chat.completion.chunk",
-          created,
-          model,
-          choices: [{ index: 0, delta, finish_reason: null }],
-        })}\n\n`
-      );
+    } finally {
+      disconnect.signal.removeEventListener("abort", onStreamAbort);
     }
-  }
 
-  const finalChunk = {
-    id: completionId,
-    object: "chat.completion.chunk",
-    created,
-    model,
-    choices: [{ index: 0, delta: {}, finish_reason: mapFinishReasonToOpenAI(finalReason, sawToolCall) }],
-  };
-  if (lastUsage) {
-    finalChunk.usage = {
-      prompt_tokens: lastUsage.prompt_tokens,
-      completion_tokens: lastUsage.completion_tokens,
-      total_tokens: lastUsage.total_tokens,
+    if (disconnect.signal.aborted || res.writableEnded) return;
+
+    const finalChunk = {
+      id: completionId,
+      object: "chat.completion.chunk",
+      created,
+      model,
+      choices: [{ index: 0, delta: {}, finish_reason: mapFinishReasonToOpenAI(finalReason, sawToolCall) }],
     };
+    if (lastUsage) {
+      finalChunk.usage = {
+        prompt_tokens: lastUsage.prompt_tokens,
+        completion_tokens: lastUsage.completion_tokens,
+        total_tokens: lastUsage.total_tokens,
+      };
+    }
+    res.write(`data: ${JSON.stringify(finalChunk)}\n\n`);
+    res.write("data: [DONE]\n\n");
+    res.end();
+    gatewayStats.successCount += 1;
+    recordProxyTokenStats({
+      turnId: completionId,
+      modelId: upstream.model,
+      modelName: model,
+      protocol: "openai",
+      usageMetadata: lastRawUsageMeta,
+      usage: lastRawUsageMeta ? null : lastUsage,
+      wallMs: Date.now() - startedAt,
+    });
+  } finally {
+    disconnect.dispose();
   }
-  res.write(`data: ${JSON.stringify(finalChunk)}\n\n`);
-  res.write("data: [DONE]\n\n");
-  res.end();
-  gatewayStats.successCount += 1;
 }
 
 async function handleAnthropicMessages(req, res) {
+  const startedAt = Date.now();
   const body = await readJsonBody(req);
   const model = String(body.model || "claude-sonnet-4-6");
   const isStream = Boolean(body.stream);
   const innerRequest = anthropicToGeminiRequest(body);
   const sessionKey = String(req.headers["x-session-id"] || body.metadata?.user_id || "").trim();
+  const disconnect = createClientDisconnectController(res);
 
-  const upstream = await dispatchToCloudCode({
-    model,
-    innerRequest,
-    stream: isStream,
-    sessionKey,
-  });
+  try {
+    const upstream = await dispatchToCloudCode({
+      model,
+      innerRequest,
+      stream: isStream,
+      sessionKey,
+      signal: disconnect.signal,
+    });
 
-  if (!isStream) {
-    const rawJson = upstream.json || JSON.parse(await readStreamToString(upstream.stream));
-    gatewayStats.successCount += 1;
-    sendJson(res, 200, geminiResponseToAnthropic(rawJson, model), {
+    if (!isStream) {
+      const rawJson = upstream.json || JSON.parse(await readStreamToString(upstream.stream));
+      if (disconnect.signal.aborted) return;
+      gatewayStats.successCount += 1;
+      const antPayload = geminiResponseToAnthropic(rawJson, model);
+      const rawResp = extractResponseObject(rawJson);
+      recordProxyTokenStats({
+        turnId: antPayload.id,
+        modelId: upstream.model,
+        modelName: model,
+        protocol: "anthropic",
+        usageMetadata: rawResp.usageMetadata || null,
+        usage: rawResp.usageMetadata ? null : antPayload.usage,
+        wallMs: Date.now() - startedAt,
+      });
+      sendJson(res, 200, antPayload, {
+        "X-Agy-Proxy-Account": upstream.accountEmail,
+      });
+      return;
+    }
+
+    res.writeHead(200, {
+      "Content-Type": "text/event-stream; charset=utf-8",
+      "Cache-Control": "no-cache",
+      Connection: "keep-alive",
+      ...CORS_HEADERS,
       "X-Agy-Proxy-Account": upstream.accountEmail,
     });
-    return;
-  }
 
-  res.writeHead(200, {
-    "Content-Type": "text/event-stream; charset=utf-8",
-    "Cache-Control": "no-cache",
-    Connection: "keep-alive",
-    "Access-Control-Allow-Origin": "*",
-    "X-Agy-Proxy-Account": upstream.accountEmail,
-  });
-
-  const emit = (eventName, data) => {
-    res.write(`event: ${eventName}\ndata: ${JSON.stringify(data)}\n\n`);
-  };
-
-  const msgId = `msg_${crypto.randomBytes(8).toString("hex")}`;
-  emit("message_start", {
-    type: "message_start",
-    message: {
-      id: msgId,
-      type: "message",
-      role: "assistant",
-      model,
-      content: [],
-      stop_reason: null,
-      stop_sequence: null,
-      usage: { input_tokens: 0, output_tokens: 0 },
-    },
-  });
-
-  let blockIndex = -1;
-  let openBlockType = "";
-  let sawToolUse = false;
-  let finalReason = "STOP";
-  let lastUsage = { input_tokens: 0, output_tokens: 0 };
-
-  const closeOpenBlock = () => {
-    if (openBlockType) {
-      emit("content_block_stop", { type: "content_block_stop", index: blockIndex });
-      openBlockType = "";
-    }
-  };
-
-  for await (const rawEvt of iterateSseJsonEvents(upstream.stream)) {
-    const resp = extractResponseObject(rawEvt);
-    if (resp.usageMetadata) lastUsage = extractUsage(resp);
-    const cand = resp.candidates?.[0];
-    if (!cand) continue;
-    if (cand.finishReason) finalReason = cand.finishReason;
-
-    for (const part of cand.content?.parts || []) {
-      if (part.thought && typeof part.text === "string") {
-        if (openBlockType !== "thinking") {
-          closeOpenBlock();
-          blockIndex += 1;
-          openBlockType = "thinking";
-          emit("content_block_start", {
-            type: "content_block_start",
-            index: blockIndex,
-            content_block: { type: "thinking", thinking: "" },
-          });
-        }
-        emit("content_block_delta", {
-          type: "content_block_delta",
-          index: blockIndex,
-          delta: { type: "thinking_delta", thinking: part.text },
-        });
-      } else if (typeof part.text === "string") {
-        if (openBlockType !== "text") {
-          closeOpenBlock();
-          blockIndex += 1;
-          openBlockType = "text";
-          emit("content_block_start", {
-            type: "content_block_start",
-            index: blockIndex,
-            content_block: { type: "text", text: "" },
-          });
-        }
-        emit("content_block_delta", {
-          type: "content_block_delta",
-          index: blockIndex,
-          delta: { type: "text_delta", text: part.text },
-        });
-      } else if (part.functionCall) {
-        sawToolUse = true;
-        closeOpenBlock();
-        blockIndex += 1;
-        emit("content_block_start", {
-          type: "content_block_start",
-          index: blockIndex,
-          content_block: {
-            type: "tool_use",
-            id: part.functionCall.id || `toolu_${crypto.randomBytes(6).toString("hex")}`,
-            name: part.functionCall.name || "tool",
-            input: {},
-          },
-        });
-        emit("content_block_delta", {
-          type: "content_block_delta",
-          index: blockIndex,
-          delta: { type: "input_json_delta", partial_json: JSON.stringify(part.functionCall.args || {}) },
-        });
-        emit("content_block_stop", { type: "content_block_stop", index: blockIndex });
+    const emit = (eventName, data) => {
+      if (!res.writableEnded) {
+        res.write(`event: ${eventName}\ndata: ${JSON.stringify(data)}\n\n`);
       }
-    }
-  }
+    };
 
-  closeOpenBlock();
-  emit("message_delta", {
-    type: "message_delta",
-    delta: { stop_reason: mapFinishReasonToAnthropic(finalReason, sawToolUse), stop_sequence: null },
-    usage: { output_tokens: lastUsage.output_tokens },
-  });
-  emit("message_stop", { type: "message_stop" });
-  res.end();
-  gatewayStats.successCount += 1;
+    const msgId = `msg_${crypto.randomBytes(8).toString("hex")}`;
+    emit("message_start", {
+      type: "message_start",
+      message: {
+        id: msgId,
+        type: "message",
+        role: "assistant",
+        model,
+        content: [],
+        stop_reason: null,
+        stop_sequence: null,
+        usage: { input_tokens: 0, output_tokens: 0 },
+      },
+    });
+
+    let blockIndex = -1;
+    let openBlockType = "";
+    let sawToolUse = false;
+    let finalReason = "STOP";
+    let lastUsage = { input_tokens: 0, output_tokens: 0 };
+    let lastRawUsageMeta = null;
+
+    const closeOpenBlock = () => {
+      if (openBlockType) {
+        emit("content_block_stop", { type: "content_block_stop", index: blockIndex });
+        openBlockType = "";
+      }
+    };
+
+    const onStreamAbort = () => upstream.abort?.();
+    disconnect.signal.addEventListener("abort", onStreamAbort, { once: true });
+    try {
+      for await (const rawEvt of iterateSseJsonEvents(upstream.stream)) {
+        if (disconnect.signal.aborted || res.writableEnded) break;
+        const resp = extractResponseObject(rawEvt);
+        if (resp.usageMetadata) {
+          lastRawUsageMeta = resp.usageMetadata;
+          lastUsage = extractUsage(resp);
+        }
+        const cand = resp.candidates?.[0];
+        if (!cand) continue;
+        if (cand.finishReason) finalReason = cand.finishReason;
+
+        for (const part of cand.content?.parts || []) {
+          if (part.thought && typeof part.text === "string") {
+            if (openBlockType !== "thinking") {
+              closeOpenBlock();
+              blockIndex += 1;
+              openBlockType = "thinking";
+              emit("content_block_start", {
+                type: "content_block_start",
+                index: blockIndex,
+                content_block: { type: "thinking", thinking: "" },
+              });
+            }
+            emit("content_block_delta", {
+              type: "content_block_delta",
+              index: blockIndex,
+              delta: { type: "thinking_delta", thinking: part.text },
+            });
+          } else if (typeof part.text === "string") {
+            if (openBlockType !== "text") {
+              closeOpenBlock();
+              blockIndex += 1;
+              openBlockType = "text";
+              emit("content_block_start", {
+                type: "content_block_start",
+                index: blockIndex,
+                content_block: { type: "text", text: "" },
+              });
+            }
+            emit("content_block_delta", {
+              type: "content_block_delta",
+              index: blockIndex,
+              delta: { type: "text_delta", text: part.text },
+            });
+          } else if (part.functionCall) {
+            sawToolUse = true;
+            closeOpenBlock();
+            blockIndex += 1;
+            emit("content_block_start", {
+              type: "content_block_start",
+              index: blockIndex,
+              content_block: {
+                type: "tool_use",
+                id: part.functionCall.id || `toolu_${crypto.randomBytes(6).toString("hex")}`,
+                name: part.functionCall.name || "tool",
+                input: {},
+              },
+            });
+            emit("content_block_delta", {
+              type: "content_block_delta",
+              index: blockIndex,
+              delta: { type: "input_json_delta", partial_json: JSON.stringify(part.functionCall.args || {}) },
+            });
+            emit("content_block_stop", { type: "content_block_stop", index: blockIndex });
+          }
+        }
+      }
+    } finally {
+      disconnect.signal.removeEventListener("abort", onStreamAbort);
+    }
+
+    if (disconnect.signal.aborted || res.writableEnded) return;
+
+    closeOpenBlock();
+    emit("message_delta", {
+      type: "message_delta",
+      delta: { stop_reason: mapFinishReasonToAnthropic(finalReason, sawToolUse), stop_sequence: null },
+      usage: { output_tokens: lastUsage.output_tokens },
+    });
+    emit("message_stop", { type: "message_stop" });
+    res.end();
+    gatewayStats.successCount += 1;
+    recordProxyTokenStats({
+      turnId: msgId,
+      modelId: upstream.model,
+      modelName: model,
+      protocol: "anthropic",
+      usageMetadata: lastRawUsageMeta,
+      usage: lastRawUsageMeta ? null : lastUsage,
+      wallMs: Date.now() - startedAt,
+    });
+  } finally {
+    disconnect.dispose();
+  }
 }
 
 async function handleGeminiNative(req, res, model, isStream) {
+  const startedAt = Date.now();
   const body = await readJsonBody(req);
   const innerRequest = body.request && typeof body.request === "object" ? body.request : body;
-  const upstream = await dispatchToCloudCode({
-    model,
-    innerRequest,
-    stream: isStream,
-    sessionKey: String(req.headers["x-session-id"] || ""),
-  });
+  const disconnect = createClientDisconnectController(res);
 
-  if (!isStream) {
-    const rawJson = upstream.json || JSON.parse(await readStreamToString(upstream.stream));
-    gatewayStats.successCount += 1;
-    sendJson(res, 200, extractResponseObject(rawJson), {
+  try {
+    const upstream = await dispatchToCloudCode({
+      model,
+      innerRequest,
+      stream: isStream,
+      sessionKey: String(req.headers["x-session-id"] || ""),
+      signal: disconnect.signal,
+    });
+
+    if (!isStream) {
+      const rawJson = upstream.json || JSON.parse(await readStreamToString(upstream.stream));
+      if (disconnect.signal.aborted) return;
+      gatewayStats.successCount += 1;
+      const respObj = extractResponseObject(rawJson);
+      recordProxyTokenStats({
+        turnId: `gem-${crypto.randomBytes(8).toString("hex")}`,
+        modelId: upstream.model,
+        modelName: model,
+        protocol: "gemini",
+        usageMetadata: respObj.usageMetadata || null,
+        wallMs: Date.now() - startedAt,
+      });
+      sendJson(res, 200, respObj, {
+        "X-Agy-Proxy-Account": upstream.accountEmail,
+      });
+      return;
+    }
+
+    res.writeHead(200, {
+      "Content-Type": "text/event-stream; charset=utf-8",
+      "Cache-Control": "no-cache",
+      Connection: "keep-alive",
+      ...CORS_HEADERS,
       "X-Agy-Proxy-Account": upstream.accountEmail,
     });
-    return;
+    const onStreamAbort = () => upstream.abort?.();
+    disconnect.signal.addEventListener("abort", onStreamAbort, { once: true });
+    let lastRawUsageMeta = null;
+    try {
+      for await (const rawEvt of iterateSseJsonEvents(upstream.stream)) {
+        if (disconnect.signal.aborted || res.writableEnded) break;
+        const respObj = extractResponseObject(rawEvt);
+        if (respObj.usageMetadata) lastRawUsageMeta = respObj.usageMetadata;
+        res.write(`data: ${JSON.stringify(respObj)}\n\n`);
+      }
+    } finally {
+      disconnect.signal.removeEventListener("abort", onStreamAbort);
+    }
+    if (!disconnect.signal.aborted && !res.writableEnded) {
+      res.end();
+      gatewayStats.successCount += 1;
+      recordProxyTokenStats({
+        turnId: `gem-${crypto.randomBytes(8).toString("hex")}`,
+        modelId: upstream.model,
+        modelName: model,
+        protocol: "gemini",
+        usageMetadata: lastRawUsageMeta,
+        wallMs: Date.now() - startedAt,
+      });
+    }
+  } finally {
+    disconnect.dispose();
   }
-
-  res.writeHead(200, {
-    "Content-Type": "text/event-stream; charset=utf-8",
-    "Cache-Control": "no-cache",
-    Connection: "keep-alive",
-    "Access-Control-Allow-Origin": "*",
-    "X-Agy-Proxy-Account": upstream.accountEmail,
-  });
-  for await (const rawEvt of iterateSseJsonEvents(upstream.stream)) {
-    res.write(`data: ${JSON.stringify(extractResponseObject(rawEvt))}\n\n`);
-  }
-  res.end();
-  gatewayStats.successCount += 1;
 }
 
 async function handleGatewayRequest(req, res) {
@@ -1347,13 +1691,28 @@ async function handleGatewayRequest(req, res) {
     }
     const geminiMatch = /^\/v1beta\/models\/([^/:]+):(generateContent|streamGenerateContent)$/.exec(pathname);
     if (geminiMatch && req.method === "POST") {
-      await handleGeminiNative(req, res, decodeURIComponent(geminiMatch[1]), geminiMatch[2] === "streamGenerateContent");
+      let decodedModel;
+      try {
+        decodedModel = decodeURIComponent(geminiMatch[1]);
+      } catch {
+        sendJson(res, 400, {
+          error: { message: "Invalid URL-encoded model identifier", type: "invalid_request_error" },
+        });
+        return;
+      }
+      await handleGeminiNative(req, res, decodedModel, geminiMatch[2] === "streamGenerateContent");
       return;
     }
     sendJson(res, 404, {
       error: { message: `Unsupported route: ${req.method} ${pathname}`, type: "not_found_error" },
     });
   } catch (err) {
+    if (err?.name === "AbortError" || err?.statusCode === 499) {
+      if (!res.writableEnded) {
+        try { res.end(); } catch {}
+      }
+      return;
+    }
     gatewayStats.errorCount += 1;
     const status = Number.isInteger(err.statusCode) ? err.statusCode : 500;
     if (!res.headersSent) {

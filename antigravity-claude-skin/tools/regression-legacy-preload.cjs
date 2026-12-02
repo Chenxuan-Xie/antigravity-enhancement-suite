@@ -14,8 +14,8 @@ check(context.bridge.native()===42,'retired preload preserves native bridge func
 check(retireLegacyPreload(retired.code).code===retired.code,'legacy retirement is idempotent');
 const native='globalThis.nativeBridge={working:true};';check(retireLegacyPreload(native).code===native&&!retireLegacyPreload(native).legacy,'official preloads remain byte-identical');
 const options=`const backgroundColor = isLight ? '#FAF9F5' : '#141413';\nconst foregroundColor = isLight ? '#141413' : '#FAF9F5';\nnew BrowserWindow({webPreferences:{preload: path_1.default.join(__dirname, 'preload.js')}});`;
-const redirected=legacyPreloadPath(options,'D:\\应用数据\\runtime\\legacy-preload.cjs');new vm.Script(redirected.code);
-check(redirected.compatible&&redirected.code.includes(JSON.stringify('D:\\应用数据\\runtime\\legacy-preload.cjs')),'legacy window loads the external compatibility preload');
+const redirected=legacyPreloadPath(options,'C:\\example\\runtime\\legacy-preload.cjs');new vm.Script(redirected.code);
+check(redirected.compatible&&redirected.code.includes(JSON.stringify('C:\\example\\runtime\\legacy-preload.cjs')),'legacy window loads the external compatibility preload');
 check(redirected.code.includes("'#FAFAFA' : '#131313'")&&redirected.code.includes("'#383A42' : '#FAFAFA'"),'legacy native window colors restore the documented original palette');
 check(!legacyPreloadPath('const other = true;','unused').compatible,'unrecognized window source is not silently transformed');
 console.log(checks+' legacy preload checks passed.');

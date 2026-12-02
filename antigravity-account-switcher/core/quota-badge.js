@@ -3,20 +3,20 @@
   const API='http://127.0.0.1:19823';let accounts=[],disposed=false,busy=false,requesting=false,lastQuotaFetch=0,refreshAgain=false;
   const notices=new Map(),authIssues=new Map();let popup=null,toast=null,toastTimer=null;
   const text=(cn,en)=>window.__agySuiteSettings?.i18n===false?en:cn;
-  const style=document.createElement('style');style.id='agy-account-capsule-style';style.textContent=`
-    #agy-account-capsule{display:flex;align-items:center;justify-content:flex-end;align-self:flex-end;flex:0 0 auto;margin:4px 12px 8px;max-width:100%}
+  const style=document.createElement('style');style.id='agy-account-capsule-style';style.setAttribute('data-ag-localization-skip','true');style.textContent=`
+    #agy-account-capsule{display:flex;align-items:center;justify-content:flex-end;align-self:flex-end;flex:0 0 auto;flex-wrap:wrap;gap:6px;margin:4px 12px 8px;max-width:100%}
     #agy-account-badge{display:inline-flex;align-items:center;gap:7px;flex:0 0 auto;width:auto!important;max-width:240px;border:1px solid var(--border,#8883);border-radius:999px;padding:5px 10px;margin:0;background:transparent;color:inherit;font:12px system-ui;cursor:pointer;transition:background .15s,border-color .15s}
     #agy-account-badge:hover,#agy-account-badge:focus-visible{background:#8882;border-color:#8885;outline:none}
     #agy-account-badge .quota-dot{width:6px;height:6px;border-radius:50%;background:#5c8b67;flex-shrink:0}#agy-account-badge[data-warn=true] .quota-dot{background:#c68a35}#agy-account-badge[data-low=true] .quota-dot{background:#c9563c}
     #agy-account-badge .quota-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#agy-account-badge .quota-chevron{opacity:.55;font-size:11px}
-    #agy-account-menu{position:fixed;z-index:10000;width:308px;max-width:calc(100vw - 16px);max-height:min(390px,calc(100vh - 24px));overflow:auto;padding:8px;border-radius:14px;border:1px solid var(--border,#8883);background:var(--agy-bg-primary,var(--background,#FAF9F5));color:var(--agy-text-primary,var(--foreground,#141413));box-shadow:0 14px 44px #0003;font:13px system-ui;box-sizing:border-box}
+    #agy-account-menu{position:fixed;z-index:10040;width:308px;max-width:calc(100vw - 16px);max-height:min(390px,calc(100vh - 24px));overflow:auto;padding:8px;border-radius:14px;border:1px solid var(--border,#8883);background:var(--agy-bg-primary,var(--background,#FAF9F5));color:var(--agy-text-primary,var(--foreground,#141413));box-shadow:0 14px 44px #0003;font:13px system-ui;box-sizing:border-box}
     body.theme-dark #agy-account-menu,html.dark #agy-account-menu{background:#232220;border-color:rgba(236,233,226,.13);box-shadow:0 18px 52px rgba(0,0,0,.55)}
     #agy-account-menu .quota-menu-title{padding:4px 8px 8px;opacity:.6;font-size:11px;font-weight:600;letter-spacing:.03em}#agy-account-menu button{display:flex;align-items:center;gap:8px;text-align:left;width:100%;padding:9px 10px;border:0;border-radius:9px;background:transparent;color:inherit;font:inherit;cursor:pointer;transition:background .15s}
     #agy-account-menu button:hover:not(:disabled),#agy-account-menu button:focus-visible{background:#8882;outline:none}#agy-account-menu button:disabled{cursor:default}#agy-account-menu button[data-current=true]{background:rgba(217,119,87,.09)}
     #agy-account-menu .quota-account-info{display:flex;flex-direction:column;gap:4px;flex:1;min-width:0}#agy-account-menu .quota-account-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}#agy-account-menu .quota-account-meta{font-size:11px;opacity:.62;font-variant-numeric:tabular-nums}
     #agy-account-menu .quota-meter{height:3px;border-radius:3px;background:#8882;overflow:hidden}#agy-account-menu .quota-meter span{display:block;height:100%;background:#5c8b67;border-radius:3px}#agy-account-menu .quota-meter[data-warn=true] span{background:#c68a35}#agy-account-menu .quota-meter[data-low=true] span{background:#c9563c}
     #agy-account-menu .quota-percent{font-variant-numeric:tabular-nums;font-size:12px;font-weight:600}#agy-account-menu [data-smart-switch]{margin-top:6px;background:rgba(217,119,87,.12);color:#D97757;font-weight:600;font-size:12px;justify-content:center}#agy-account-menu [data-smart-switch]:hover:not(:disabled){background:rgba(217,119,87,.2)}#agy-account-menu [data-quota-refresh]{margin-top:5px;border-top:1px solid #8882;border-radius:0 0 8px 8px;color:inherit}#agy-account-menu [data-quota-refresh]:disabled{opacity:.55}
-    #agy-account-toast{position:fixed;right:20px;bottom:24px;z-index:10001;padding:12px 14px;display:flex;align-items:center;gap:10px;background:var(--agy-bg-primary,var(--background,#FAF9F5));color:var(--agy-text-primary,var(--foreground,#141413));border:1px solid var(--border,#8883);border-radius:10px;max-width:min(360px,calc(100vw - 40px));box-shadow:0 8px 28px #0002;font:12px system-ui}body.theme-dark #agy-account-toast,html.dark #agy-account-toast{background:#232220;color:#ECE9E2;border-color:rgba(236,233,226,.15);box-shadow:0 12px 36px rgba(0,0,0,.5)}#agy-account-toast button{background:transparent;color:inherit;border:0;padding:4px;border-radius:5px;cursor:pointer}#agy-account-toast button:hover{background:#8882}
+    #agy-account-toast{position:fixed;right:20px;bottom:24px;z-index:10060;padding:12px 14px;display:flex;align-items:center;gap:10px;background:var(--agy-bg-primary,var(--background,#FAF9F5));color:var(--agy-text-primary,var(--foreground,#141413));border:1px solid var(--border,#8883);border-radius:10px;max-width:min(360px,calc(100vw - 40px));box-shadow:0 8px 28px #0002;font:12px system-ui}body.theme-dark #agy-account-toast,html.dark #agy-account-toast{background:#232220;color:#ECE9E2;border-color:rgba(236,233,226,.15);box-shadow:0 12px 36px rgba(0,0,0,.5)}#agy-account-toast button{background:transparent;color:inherit;border:0;padding:4px;border-radius:5px;cursor:pointer}#agy-account-toast button:hover{background:#8882}
   `;document.head.appendChild(style);
   const friendlyError=message=>/unauthorized|invalid_grant|invalid_client|HTTP 401/i.test(message)?text('账号授权已失效，请在「设置 → 账户」重新授权。','Account authorization expired. Reauthorize in Settings → Account.'):/timeout|timed out/i.test(message)?text('刷新超时，请稍后重试。','Refresh timed out. Try again shortly.'):text('操作失败，请稍后重试。','Operation failed. Please try again.');
   function closeToast(){clearTimeout(toastTimer);toastTimer=null;toast?.remove();toast=null;}
@@ -44,7 +44,7 @@
   const periodLabel=quota=>quota?.window==='5h'?'5h':quota?.window==='daily'?text('日','day'):quota?.window==='weekly'?text('周','week'):'';
   const quotaLabel=quota=>quota?[periodLabel(quota),quota.percent+'%'].filter(Boolean).join(' '):'—';
   const label=()=>{const button=document.querySelector('[data-testid="model-selector-trigger"]');return button?.querySelector('.agy-ms-trigger-custom-label')?.textContent||button?.innerText||button?.textContent||'';};
-  const generating=()=>!!window.__AGY_MODEL_SWITCHER?.getState().isSendingCustomChat||!!document.querySelector('button[data-tooltip-id="input-send-button-cancel-tooltip"]');
+  const generating=()=>!!window.__AGY_MODEL_SWITCHER?.getState().isSendingCustomChat||!!document.querySelector('button[data-testid="input-cancel-button"], button[data-tooltip-id="input-send-button-cancel-tooltip"]');
   const stale=account=>!Number.isFinite(Date.parse(account?.quotaSummary?.updatedAt))||Date.now()-Date.parse(account.quotaSummary.updatedAt)>600000;
   async function request(endpoint,body){const response=await fetch(API+endpoint,{method:body?'POST':'GET',headers:{'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(30000)});const data=await response.json();if(!response.ok||!data.ok)throw Error(data.error||'Account service unavailable');return data;}
   async function switchTo(account){if(busy||generating())return;busy=true;render();try{await request('/api/switch',{email:account.email});closeMenu();closeToast();await refresh();}catch(error){showError(friendlyError(error.message));}finally{busy=false;render();}}
@@ -73,7 +73,8 @@
     const bestAlt=accounts.filter(a=>!a.isCurrent&&!authIssues.has(a.email)&&(percentage(a,label())??-1)>curPct).sort((a,b)=>percentage(b,label())-percentage(a,label()))[0];
     if(bestAlt){const smartBtn=document.createElement('button');smartBtn.type='button';smartBtn.setAttribute('role','menuitem');smartBtn.dataset.smartSwitch='true';smartBtn.disabled=busy||generating();smartBtn.textContent='⚡ '+text(`智能切至最优余量账号（${percentage(bestAlt,label())}%）`,`Switch to highest quota (${percentage(bestAlt,label())}%)`);smartBtn.onclick=()=>switchTo(bestAlt);popup.appendChild(smartBtn);}
     const refreshButton=document.createElement('button');refreshButton.type='button';refreshButton.setAttribute('role','menuitem');refreshButton.dataset.quotaRefresh='true';refreshButton.disabled=requesting;refreshButton.textContent='↻ '+text('刷新当前账号配额','Refresh current quota');refreshButton.onclick=async()=>{refreshButton.disabled=true;refreshButton.textContent=text('正在刷新…','Refreshing…');const menu=popup;lastQuotaFetch=0;await refresh({notify:true});if(!disposed&&popup===menu&&button.isConnected)openMenu(button);};popup.appendChild(refreshButton);
-    popup.addEventListener('keydown',event=>{const rows=[...popup.querySelectorAll('button:not(:disabled)')];let index=rows.indexOf(document.activeElement);if(event.key==='Escape'){closeMenu();button.focus();}else if(['ArrowDown','ArrowUp'].includes(event.key)){event.preventDefault();rows[(index+(event.key==='ArrowDown'?1:-1)+rows.length)%rows.length]?.focus();}});
+    const higherSel='#agy-mermaid-lightbox, .agy-ms-image-preview-overlay, #agy-command-palette-backdrop';
+    popup.addEventListener('keydown',event=>{const rows=[...popup.querySelectorAll('button:not(:disabled)')];let index=rows.indexOf(document.activeElement);if(event.key==='Escape'){if(document.querySelector(higherSel))return;event.preventDefault();event.stopPropagation();event.stopImmediatePropagation();closeMenu();button.focus();}else if(['ArrowDown','ArrowUp'].includes(event.key)){event.preventDefault();rows[(index+(event.key==='ArrowDown'?1:-1)+rows.length)%rows.length]?.focus();}});
     document.body.appendChild(popup);popup.querySelector('button:not(:disabled)')?.focus();
   }
   function detachAccountCapsule(){
@@ -83,7 +84,7 @@
       const extra=[...cap.children].filter(el=>el.id!=='agy-account-badge');
       if(extra.length&&cap.parentElement){
         let fallback=document.getElementById('agy-prompt-capsule');
-        if(!fallback){fallback=document.createElement('div');fallback.id='agy-prompt-capsule';cap.parentElement.appendChild(fallback);}
+        if(!fallback){fallback=document.createElement('div');fallback.id='agy-prompt-capsule';fallback.setAttribute('data-ag-localization-skip','true');cap.parentElement.appendChild(fallback);}
         for(const el of extra)fallback.appendChild(el);
       }
       cap.remove();
@@ -92,7 +93,7 @@
   }
   function render(){
     if(disposed)return;if(window.__agySuiteSettings?.showQuota===false){detachAccountCapsule();closeMenu();return;}const composer=[...document.querySelectorAll('[data-testid="agent-input-box"]')].find(el=>!el.closest('[data-side-panel-body]'))||document.querySelector('[data-testid="agent-input-box"]');if(!composer)return;
-    let host=document.getElementById('agy-account-capsule');const created=!host;if(!host){host=document.createElement('div');host.id='agy-account-capsule';}if(host.parentElement!==composer)composer.appendChild(host);
+    let host=document.getElementById('agy-account-capsule');const created=!host;if(!host){host=document.createElement('div');host.id='agy-account-capsule';host.setAttribute('data-ag-localization-skip','true');}if(host.parentElement!==composer)composer.appendChild(host);
     if(created)window.dispatchEvent(new CustomEvent('agy-composer-capsules-sync'));
     let button=document.getElementById('agy-account-badge');if(!button){button=document.createElement('button');button.id='agy-account-badge';button.type='button';button.setAttribute('aria-haspopup','menu');button.setAttribute('aria-expanded','false');button.setAttribute('data-ag-localization-skip','true');button.innerHTML='<span class="quota-dot" aria-hidden="true"></span><span class="quota-label"></span><span class="quota-chevron" aria-hidden="true">⌄</span>';button.onclick=()=>{if(popup)closeMenu();else openMenu(button);};}
     if(button.parentElement!==host)host.appendChild(button);
@@ -110,16 +111,31 @@
   window.addEventListener('agy-accounts-updated',onAccountsUpdated);window.addEventListener('message',onMessage);
   window.addEventListener('agy-suite-settings-updated',render);
   function onPointer(event){if(popup&&!popup.contains(event.target)&&!event.target.closest('#agy-account-badge'))closeMenu();}
+  function onKeyDown(event){if(event.key==='Escape'&&popup){if(document.querySelector('#agy-mermaid-lightbox, .agy-ms-image-preview-overlay, #agy-command-palette-backdrop'))return;event.preventDefault();event.stopPropagation();event.stopImmediatePropagation();closeMenu();document.getElementById('agy-account-badge')?.focus();}}
   document.addEventListener('pointerdown',onPointer);
+  document.addEventListener('keydown',onKeyDown);
+  let renderScheduled=false,renderTimer=null,renderRaf=0;
+  function scheduleRender(){
+    if(disposed||renderScheduled)return;
+    renderScheduled=true;
+    const flush=()=>{renderScheduled=false;renderTimer=null;renderRaf=0;render();};
+    if(typeof requestAnimationFrame==='function'){renderRaf=requestAnimationFrame(flush);}
+    else{renderTimer=setTimeout(flush,60);}
+  }
   const observer=new MutationObserver(mutations=>{
-    render();
+    scheduleRender();
     for(const mutation of mutations)for(const node of mutation.addedNodes){if(node.nodeType!==1)continue;
+      if(node.id==='agy-account-toast'||node.id==='agy-ms-error-notice')continue;
       const alert=node.matches?.('[role="alert"]')?node:node.querySelector?.('[role="alert"]');
-      if(alert&&!alert.closest('#agy-ms-error-notice')&&/(hit.*limit|quota.*exceeded|resource.?exhausted|配额.*限制|达到.*配额)/i.test(alert.textContent))remind(true);
+      if(alert&&!alert.closest('#agy-ms-error-notice')&&!alert.closest('#agy-account-toast')&&/(hit.*limit|quota.*exceeded|resource.?exhausted|配额.*限制|达到.*配额)/i.test(alert.textContent))remind(true);
     }
   });observer.observe(document.documentElement,{childList:true,subtree:true});
-  const timer=setInterval(refresh,60000);refresh();
-  window.__agyQuotaBadge={percentage,selection,refresh,getAccounts:()=>accounts};
-  window.__agyQuotaBadgeCleanup=()=>{disposed=true;observer.disconnect();clearInterval(timer);document.removeEventListener('pointerdown',onPointer);window.removeEventListener('agy-accounts-updated',onAccountsUpdated);window.removeEventListener('message',onMessage);window.removeEventListener('agy-suite-settings-updated',render);detachAccountCapsule();closeMenu();closeToast();style.remove();};
-  const cleanup=window.__agyAccountSwitcherCleanup;window.__agyAccountSwitcherCleanup=()=>{window.__agyQuotaBadgeCleanup();cleanup?.();};
+  const pollTick=()=>{if(!disposed&&!document.hidden)refresh();};
+  const onVisibility=()=>{if(!disposed&&!document.hidden&&Date.now()-lastQuotaFetch>60000)refresh();};
+  document.addEventListener('visibilitychange',onVisibility);
+  const timer=setInterval(pollTick,60000);refresh();
+  const quotaApi={percentage,selection,refresh,getAccounts:()=>accounts};
+  window.__agyQuotaBadge=quotaApi;
+  window.__agyQuotaBadgeCleanup=()=>{disposed=true;observer.disconnect();clearInterval(timer);if(renderTimer){clearTimeout(renderTimer);renderTimer=null;}if(renderRaf&&typeof cancelAnimationFrame==='function'){cancelAnimationFrame(renderRaf);renderRaf=0;}renderScheduled=false;document.removeEventListener('visibilitychange',onVisibility);document.removeEventListener('pointerdown',onPointer);document.removeEventListener('keydown',onKeyDown);window.removeEventListener('agy-accounts-updated',onAccountsUpdated);window.removeEventListener('message',onMessage);window.removeEventListener('agy-suite-settings-updated',render);detachAccountCapsule();closeMenu();closeToast();style.remove();if(window.__agyQuotaBadge===quotaApi)delete window.__agyQuotaBadge;};
+  window.__agyAccountSwitcherCleanup=()=>{window.__agySettingsInjectorCleanup?.();window.__agyQuotaBadgeCleanup?.();};
 })();

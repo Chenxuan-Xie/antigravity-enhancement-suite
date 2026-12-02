@@ -1,138 +1,567 @@
-import settings from './settings.cjs';
-import promptsStore from './prompts.cjs';
-import pinboardStore from './pinboard.cjs';
-import filePreview from './file-preview.cjs';
-import {
-  getReverseProxyStatus,
-  saveReverseProxyConfig,
-  rotateReverseProxyApiKey,
-  syncReverseProxyState,
-} from '../antigravity-reverse-proxy/core/proxy-server.mjs';
+import fs from 'node:fs';
+import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import path from 'node:path';
+import { createRequire } from 'node:module';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import settings from './settings.cjs';
+import suiteModules from './modules.cjs';
+
 const run = promisify(execFile);
-export async function handleSuiteApi(req,res,pathname) {
-  if (pathname !== '/api/suite/settings' && pathname !== '/api/suite/prompts' && pathname !== '/api/suite/pinboard' && pathname !== '/api/suite/file-preview' && pathname !== '/api/suite/reverse-proxy') return false;
-  const origin = req.headers?.origin || '';
-  if (origin && !/^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/.test(origin)) {
-    res.writeHead(403);res.end();return true;
+const requireCjs = createRequire(import.meta.url);
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const LOOPBACK_RE = /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?(?:\/|$)/i;
+
+const SUITE_ROUTES = new Set([
+  '/api/suite/settings',
+  '/api/suite/modules',
+  '/api/suite/prompts',
+  '/api/suite/pinboard',
+  '/api/suite/file-preview',
+  '/api/suite/reverse-proxy',
+  '/api/suite/token-stats',
+  '/api/suite/history',
+  '/api/suite/context-health',
+  '/api/suite/notify',
+  '/api/suite/notifier',
+  '/api/suite/network-doctor',
+]);
+
+const lazyCjsCache = new Map();
+const lazyEsmCache = new Map();
+
+function loadOptionalCjs(relPath) {
+  const abs = path.resolve(__dirname, relPath);
+  if (lazyCjsCache.has(abs)) return lazyCjsCache.get(abs);
+  if (!fs.existsSync(abs)) return null;
+  const mod = requireCjs(abs);
+  lazyCjsCache.set(abs, mod);
+  return mod;
+}
+
+async function loadOptionalEsm(relPath) {
+  const abs = path.resolve(__dirname, relPath);
+  if (lazyEsmCache.has(abs)) return lazyEsmCache.get(abs);
+  if (!fs.existsSync(abs)) return null;
+  const mod = await import(pathToFileURL(abs).href);
+  lazyEsmCache.set(abs, mod);
+  return mod;
+}
+
+async function readJsonBody(req, maxBytes = 65536, label = 'Request') {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > maxBytes) {
+      const err = new Error(`${label} body too large`);
+      err.statusCode = 413;
+      throw err;
+    }
+    chunks.push(chunk);
   }
-  const send=(code,value)=>{res.writeHead(code,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store',
-    'Access-Control-Allow-Origin':origin || '*','Vary':'Origin','Access-Control-Allow-Methods':'GET,POST,OPTIONS',
-    'Access-Control-Allow-Headers':'Content-Type','Access-Control-Allow-Private-Network':'true'});res.end(JSON.stringify(value));};
+  const raw = Buffer.concat(chunks).toString('utf8').trim();
+  if (!raw) return {};
+  const parsed = JSON.parse(raw);
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('Invalid request body');
+  }
+  return parsed;
+}
+
+function isCrossSiteRequest(req) {
+  const origin = String(req?.headers?.origin || '').trim();
+  if (origin && !LOOPBACK_RE.test(origin)) return true;
+  const referer = String(req?.headers?.referer || '').trim();
+  if (referer && !LOOPBACK_RE.test(referer)) return true;
+  const secFetchSite = String(req?.headers?.['sec-fetch-site'] || '').trim().toLowerCase();
+  if (secFetchSite && secFetchSite !== 'same-origin' && secFetchSite !== 'same-site' && secFetchSite !== 'none') {
+    const hasLoopbackSource = (origin && LOOPBACK_RE.test(origin)) || (referer && LOOPBACK_RE.test(referer));
+    if (!hasLoopbackSource) return true;
+  }
+  return false;
+}
+
+export async function handleSuiteApi(req, res, pathname) {
+  if (!SUITE_ROUTES.has(pathname)) return false;
+
+  const origin = String(req.headers?.origin || '').trim();
+  if (isCrossSiteRequest(req)) {
+    res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify({ ok: false, error: 'Forbidden cross-site request' }));
+    return true;
+  }
+
+  const corsOrigin = origin && LOOPBACK_RE.test(origin) ? origin : '*';
+  const baseHeaders = {
+    'Cache-Control': 'no-store',
+    'Access-Control-Allow-Origin': corsOrigin,
+    Vary: 'Origin',
+    'Access-Control-Allow-Methods': 'GET,POST,OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type',
+    'Access-Control-Allow-Private-Network': 'true',
+  };
+  const send = (code, value) => {
+    res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', ...baseHeaders });
+    res.end(JSON.stringify(value));
+  };
+
   try {
-    if(req.method==='OPTIONS'){send(200,{ok:true});return true;}
-    if(pathname==='/api/suite/file-preview'){
-      const reqUrl=new URL(req.url||'/',`http://${req.headers?.host||'127.0.0.1'}`);
-      if(req.method==='GET'){
-        const uri=reqUrl.searchParams.get('uri')||'';
-        if(reqUrl.searchParams.get('raw')==='1'){
-          filePreview.streamRawFile(uri,req,res,origin);
+    if (req.method === 'OPTIONS') {
+      send(200, { ok: true });
+      return true;
+    }
+
+    const reqUrl = new URL(req.url || '/', `http://${req.headers?.host || '127.0.0.1'}`);
+
+    // 1. 模块目录元数据
+    if (pathname === '/api/suite/modules') {
+      if (req.method !== 'GET') {
+        send(405, { ok: false, error: 'Method not allowed' });
+        return true;
+      }
+      send(200, {
+        ok: true,
+        catalog: suiteModules.getModuleCatalog(),
+        presets: suiteModules.PRESETS,
+        settings: settings.readSettings(),
+      });
+      return true;
+    }
+
+    // 2. 侧边文件增强预览
+    if (pathname === '/api/suite/file-preview') {
+      const cur = settings.readSettings();
+      const filePreview = settings.isModuleInstalled('sidePreview', cur) ? loadOptionalCjs('./file-preview.cjs') : null;
+      if (!filePreview) {
+        send(501, { ok: false, error: '侧边文件预览模块未安装', module: 'sidePreview' });
+        return true;
+      }
+      if (!cur.sidePreview) {
+        send(403, { ok: false, error: '侧边文件增强预览已在控制中心关闭', module: 'sidePreview' });
+        return true;
+      }
+      if (req.method === 'GET') {
+        const uri = reqUrl.searchParams.get('uri') || '';
+        if (reqUrl.searchParams.get('raw') === '1') {
+          filePreview.streamRawFile(uri, req, res, origin);
           return true;
         }
-        const zipEntry=reqUrl.searchParams.get('zipEntry')||'';
-        send(200,filePreview.inspectFilePreview(uri,{zipEntry}));
+        const zipEntry = reqUrl.searchParams.get('zipEntry') || '';
+        send(200, filePreview.inspectFilePreview(uri, { zipEntry }));
         return true;
       }
-      if(req.method!=='POST'){send(405,{ok:false,error:'Method not allowed'});return true;}
-      const chunks=[];let size=0;
-      for await(const chunk of req){size+=chunk.length;if(size>65536)throw Error('Preview request body too large');chunks.push(chunk);}
-      const body=JSON.parse(Buffer.concat(chunks).toString('utf8'));
-      if(!body||typeof body!=='object'||Array.isArray(body))throw Error('Invalid request body');
-      if(body.action==='inspect')return send(200,filePreview.inspectFilePreview(body.uri,{zipEntry:body.zipEntry||''})),true;
-      if(body.action==='reveal'||body.action==='openExternal')return send(200,filePreview.openSystemFileAction(body.uri,body.action)),true;
-      throw Error('Unknown file-preview action');
-    }
-    if(pathname==='/api/suite/pinboard'){
-      if(req.method==='GET'){send(200,{ok:true,pins:pinboardStore.listPins()});return true;}
-      if(req.method!=='POST'){send(405,{ok:false,error:'Method not allowed'});return true;}
-      const chunks=[];let size=0;
-      for await(const chunk of req){size+=chunk.length;if(size>262144)throw Error('Pinboard body too large');chunks.push(chunk);}
-      const body=JSON.parse(Buffer.concat(chunks).toString('utf8'));
-      if(!body||typeof body!=='object'||Array.isArray(body))throw Error('Invalid request body');
-      if(body.action==='upsert')return send(200,{ok:true,pins:pinboardStore.upsertPin(body.pin)}),true;
-      if(body.action==='toggle')return send(200,{ok:true,pins:pinboardStore.togglePin(body.id,body.enabled)}),true;
-      if(body.action==='delete')return send(200,{ok:true,pins:pinboardStore.deletePin(body.id)}),true;
-      if(body.action==='clear')return send(200,{ok:true,pins:pinboardStore.clearPins()}),true;
-      throw Error('Unknown pinboard action');
-    }
-    if(pathname==='/api/suite/reverse-proxy'){
-      const currentSettings=settings.readSettings();
-      if(req.method==='GET'){send(200,{ok:true,proxy:getReverseProxyStatus(currentSettings.reverseProxy)});return true;}
-      if(req.method!=='POST'){send(405,{ok:false,error:'Method not allowed'});return true;}
-      const chunks=[];let size=0;
-      for await(const chunk of req){size+=chunk.length;if(size>65536)throw Error('Reverse proxy body too large');chunks.push(chunk);}
-      const body=JSON.parse(Buffer.concat(chunks).toString('utf8'));
-      if(!body||typeof body!=='object'||Array.isArray(body))throw Error('Invalid request body');
-      let nextEnabled=currentSettings.reverseProxy;
-      if(body.action==='rotateKey'){
-        rotateReverseProxyApiKey();
-        send(200,{ok:true,proxy:getReverseProxyStatus(nextEnabled),settings:currentSettings});
+      if (req.method !== 'POST') {
+        send(405, { ok: false, error: 'Method not allowed' });
         return true;
       }
-      if(body.port!==undefined||body.strategy!==undefined||body.poolEmails!==undefined||body.apiKey!==undefined){
-        const cfgPatch={};
-        if(body.port!==undefined)cfgPatch.port=Number(body.port);
-        if(body.strategy!==undefined)cfgPatch.strategy=body.strategy;
-        if(body.poolEmails!==undefined)cfgPatch.poolEmails=body.poolEmails;
-        if(body.apiKey!==undefined)cfgPatch.apiKey=body.apiKey;
-        saveReverseProxyConfig(cfgPatch);
+      const body = await readJsonBody(req, 65536, 'Preview request');
+      if (body.action === 'inspect') {
+        send(200, filePreview.inspectFilePreview(body.uri, { zipEntry: body.zipEntry || '' }));
+        return true;
       }
-      if(typeof body.enabled==='boolean'){
-        nextEnabled=body.enabled;
-        settings.writeSettings({reverseProxy:nextEnabled});
+      if (body.action === 'reveal' || body.action === 'openExternal') {
+        send(200, filePreview.openSystemFileAction(body.uri, body.action));
+        return true;
       }
-      if(!process.env.AGY_SUITE_TEST||body.startServer===true||body.enabled===false){
-        try{
-          const status=await syncReverseProxyState(nextEnabled);
-          send(200,{ok:true,proxy:status,settings:settings.readSettings()});
+      throw new Error('Unknown file-preview action');
+    }
+
+    // 3. 跨会话上下文暂存匣
+    if (pathname === '/api/suite/pinboard') {
+      const cur = settings.readSettings();
+      const pinboardStore = settings.isModuleInstalled('pinboard', cur) ? loadOptionalCjs('./pinboard.cjs') : null;
+      if (!pinboardStore) {
+        send(501, { ok: false, error: '跨会话暂存匣模块未安装', module: 'pinboard' });
+        return true;
+      }
+      if (!cur.pinboard) {
+        send(403, { ok: false, error: '跨会话暂存匣已在控制中心关闭', module: 'pinboard' });
+        return true;
+      }
+      if (req.method === 'GET') {
+        send(200, { ok: true, pins: pinboardStore.listPins() });
+        return true;
+      }
+      if (req.method !== 'POST') {
+        send(405, { ok: false, error: 'Method not allowed' });
+        return true;
+      }
+      const body = await readJsonBody(req, 262144, 'Pinboard');
+      if (body.action === 'upsert') return send(200, { ok: true, pins: pinboardStore.upsertPin(body.pin) }), true;
+      if (body.action === 'toggle') return send(200, { ok: true, pins: pinboardStore.togglePin(body.id, body.enabled) }), true;
+      if (body.action === 'delete') return send(200, { ok: true, pins: pinboardStore.deletePin(body.id) }), true;
+      if (body.action === 'clear') return send(200, { ok: true, pins: pinboardStore.clearPins() }), true;
+      throw new Error('Unknown pinboard action');
+    }
+
+    // 4. 本地 API 反代网关配置与开关
+    if (pathname === '/api/suite/reverse-proxy') {
+      const currentSettings = settings.readSettings();
+      const proxyMod = settings.isModuleInstalled('reverseProxy', currentSettings)
+        ? await loadOptionalEsm('../antigravity-reverse-proxy/core/proxy-server.mjs')
+        : null;
+      if (!proxyMod) {
+        send(501, { ok: false, error: '本地 API 反代模块未安装', module: 'reverseProxy' });
+        return true;
+      }
+      if (req.method === 'GET') {
+        send(200, { ok: true, proxy: proxyMod.getReverseProxyStatus(currentSettings.reverseProxy) });
+        return true;
+      }
+      if (req.method !== 'POST') {
+        send(405, { ok: false, error: 'Method not allowed' });
+        return true;
+      }
+      const body = await readJsonBody(req, 65536, 'Reverse proxy');
+      let nextEnabled = currentSettings.reverseProxy;
+      if (body.action === 'rotateKey') {
+        proxyMod.rotateReverseProxyApiKey();
+        send(200, { ok: true, proxy: proxyMod.getReverseProxyStatus(nextEnabled), settings: currentSettings });
+        return true;
+      }
+      if (body.port !== undefined || body.strategy !== undefined || body.poolEmails !== undefined || body.apiKey !== undefined) {
+        const cfgPatch = {};
+        if (body.port !== undefined) cfgPatch.port = Number(body.port);
+        if (body.strategy !== undefined) cfgPatch.strategy = body.strategy;
+        if (body.poolEmails !== undefined) cfgPatch.poolEmails = body.poolEmails;
+        if (body.apiKey !== undefined) cfgPatch.apiKey = body.apiKey;
+        proxyMod.saveReverseProxyConfig(cfgPatch);
+      }
+      if (typeof body.enabled === 'boolean') {
+        nextEnabled = body.enabled;
+        settings.writeSettings({ reverseProxy: nextEnabled });
+      }
+      if (!process.env.AGY_SUITE_TEST || body.startServer === true || body.enabled === false) {
+        try {
+          const status = await proxyMod.syncReverseProxyState(nextEnabled);
+          send(200, { ok: true, proxy: status, settings: settings.readSettings() });
           return true;
-        }catch(error){
-          if(typeof body.enabled==='boolean')settings.writeSettings({reverseProxy:currentSettings.reverseProxy});
+        } catch (error) {
+          if (typeof body.enabled === 'boolean') settings.writeSettings({ reverseProxy: currentSettings.reverseProxy });
           throw error;
         }
       }
-      send(200,{ok:true,proxy:getReverseProxyStatus(nextEnabled),settings:settings.readSettings()});
+      send(200, { ok: true, proxy: proxyMod.getReverseProxyStatus(nextEnabled), settings: settings.readSettings() });
       return true;
     }
-    if(pathname==='/api/suite/prompts'){
-      if(req.method==='GET'){send(200,{ok:true,prompts:promptsStore.listPrompts()});return true;}
-      if(req.method!=='POST'){send(405,{ok:false,error:'Method not allowed'});return true;}
-      const chunks=[];let size=0;
-      for await(const chunk of req){size+=chunk.length;if(size>262144)throw Error('Prompts body too large');chunks.push(chunk);}
-      const body=JSON.parse(Buffer.concat(chunks).toString('utf8'));
-      if(!body||typeof body!=='object'||Array.isArray(body))throw Error('Invalid request body');
-      if(body.action==='upsert')return send(200,{ok:true,prompts:promptsStore.upsertPrompt(body.prompt)}),true;
-      if(body.action==='delete')return send(200,{ok:true,prompts:promptsStore.deletePrompt(body.id)}),true;
-      if(body.action==='import')return send(200,{ok:true,prompts:promptsStore.importPrompts(body.prompts)}),true;
-      throw Error('Unknown prompts action');
+
+    // 5. 参数化提示词库
+    if (pathname === '/api/suite/prompts') {
+      const cur = settings.readSettings();
+      const promptsStore = settings.isModuleInstalled('prompts', cur) ? loadOptionalCjs('./prompts.cjs') : null;
+      if (!promptsStore) {
+        send(501, { ok: false, error: '提示词库模块未安装', module: 'prompts' });
+        return true;
+      }
+      if (!cur.prompts) {
+        send(403, { ok: false, error: '提示词库已在控制中心关闭', module: 'prompts' });
+        return true;
+      }
+      if (req.method === 'GET') {
+        send(200, { ok: true, prompts: promptsStore.listPrompts() });
+        return true;
+      }
+      if (req.method !== 'POST') {
+        send(405, { ok: false, error: 'Method not allowed' });
+        return true;
+      }
+      const body = await readJsonBody(req, 262144, 'Prompts');
+      if (body.action === 'upsert') return send(200, { ok: true, prompts: promptsStore.upsertPrompt(body.prompt) }), true;
+      if (body.action === 'delete') return send(200, { ok: true, prompts: promptsStore.deletePrompt(body.id) }), true;
+      if (body.action === 'import') return send(200, { ok: true, prompts: promptsStore.importPrompts(body.prompts) }), true;
+      throw new Error('Unknown prompts action');
     }
-    if(req.method==='GET'){send(200,{ok:true,settings:settings.readSettings()});return true;}
-    if(req.method!=='POST'){send(405,{ok:false,error:'Method not allowed'});return true;}
-    const chunks=[];let size=0;
-    for await(const chunk of req){size+=chunk.length;if(size>16384)throw Error('Settings body too large');chunks.push(chunk);}
-    const patch=JSON.parse(Buffer.concat(chunks).toString('utf8'));
-    if(!patch||typeof patch!=='object'||Array.isArray(patch))throw Error('Settings must be an object');
-    for(const key of Object.keys(patch))if(!(key in settings.defaults))throw Error('Unknown suite setting: '+key);
-    const previous=settings.readSettings();settings.validate({...previous,...patch});
-    if(patch.api===false&&(await import('../antigravity-model-switcher/core/api-handler.mjs')).getActiveModelRequestCount()>0)throw Error('请先完成或停止正在运行的 API 请求');
-    if(patch.guardian!==undefined && !process.env.AGY_SUITE_TEST) {
-      const script=path.join(settings.root,'antigravity-claude-skin','tools','register-guardian.ps1');
-      // A newly launched guardian reads this flag immediately. Persist first,
-      // then roll back on failure instead of starting it against an old flag.
-      settings.writeSettings({guardian:patch.guardian});
-      // 在任务文件夹拒绝 UAC 过滤令牌创建任务的系统上，开启自愈守护会触发
-      // UAC 提权确认，因此这里放宽等待时间。
-      try{await run('powershell.exe',['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',script,
-        ...(patch.guardian?[]:['-Disable'])],{windowsHide:true,timeout:180000});}
-      catch(error){settings.writeSettings({guardian:previous.guardian});throw error;}
+
+    // 6. 总体 Token 统计中心
+    if (pathname === '/api/suite/token-stats') {
+      const cur = settings.readSettings();
+      const tokenStats = settings.isModuleInstalled('tokenStats', cur) ? loadOptionalCjs('./token-stats.cjs') : null;
+      if (!tokenStats) {
+        send(501, { ok: false, error: 'Token 统计模块未安装', module: 'tokenStats' });
+        return true;
+      }
+      if (!cur.tokenStats) {
+        send(403, { ok: false, error: 'Token 用量统计中心已在控制中心关闭', module: 'tokenStats' });
+        return true;
+      }
+      if (req.method === 'GET') {
+        const range = reqUrl.searchParams.get('range') || '30d';
+        const source = reqUrl.searchParams.get('source') || 'all';
+        const exp = (reqUrl.searchParams.get('export') || '').toLowerCase();
+        if (exp === 'csv') {
+          const csv = tokenStats.exportCsv({ range, source });
+          res.writeHead(200, {
+            'Content-Type': 'text/csv; charset=utf-8',
+            'Content-Disposition': 'attachment; filename="antigravity-token-stats.csv"',
+            ...baseHeaders,
+          });
+          res.end(csv);
+          return true;
+        }
+        if (exp === 'json') {
+          send(200, { ok: true, export: tokenStats.exportJson({ range, source }) });
+          return true;
+        }
+        send(200, { ok: true, stats: tokenStats.getSummary({ range, source }) });
+        return true;
+      }
+      if (req.method !== 'POST') {
+        send(405, { ok: false, error: 'Method not allowed' });
+        return true;
+      }
+      const body = await readJsonBody(req, 1048576, 'Token stats');
+      const range = body.range || '30d';
+      const source = body.source || 'all';
+      if (body.action === 'record') {
+        const record = tokenStats.recordTurn(body.turn || body);
+        send(200, { ok: true, record, stats: tokenStats.getSummary({ range, source }) });
+        return true;
+      }
+      if (body.action === 'recordBatch') {
+        const result = tokenStats.recordBatch(Array.isArray(body.turns) ? body.turns : []);
+        send(200, { ok: true, ...result, stats: tokenStats.getSummary({ range, source }) });
+        return true;
+      }
+      if (body.action === 'import') {
+        const result = tokenStats.importData(body.data, { mode: body.mode === 'replace' ? 'replace' : 'merge' });
+        const summary = tokenStats.getSummary({ range, source });
+        send(200, { ok: true, ...result, summary, stats: summary });
+        return true;
+      }
+      if (body.action === 'reset') {
+        const result = tokenStats.resetStats({ source: body.source || 'all', range: body.resetRange || 'all' });
+        send(200, { ok: true, ...result, stats: tokenStats.getSummary({ range, source }) });
+        return true;
+      }
+      throw new Error('Unknown token-stats action');
     }
-    if(patch.reverseProxy!==undefined && !process.env.AGY_SUITE_TEST) {
-      try{await syncReverseProxyState(patch.reverseProxy);}
-      catch(error){settings.writeSettings({reverseProxy:previous.reverseProxy});throw error;}
+
+    // 7. 全局历史全文检索与 Brain 空间清理
+    if (pathname === '/api/suite/history') {
+      const cur = settings.readSettings();
+      const historyBrain = settings.isModuleInstalled('historySearch', cur) ? loadOptionalCjs('./history-brain.cjs') : null;
+      if (!historyBrain) {
+        send(501, { ok: false, error: '全局历史检索模块未安装', module: 'historySearch' });
+        return true;
+      }
+      if (!cur.historySearch) {
+        send(403, { ok: false, error: '全局历史检索与清理已在控制中心关闭', module: 'historySearch' });
+        return true;
+      }
+      if (req.method === 'GET') {
+        const action = reqUrl.searchParams.get('action') || 'search';
+        if (action === 'search') {
+          const result = historyBrain.searchHistory({
+            query: reqUrl.searchParams.get('q') || '',
+            regex: reqUrl.searchParams.get('regex') === '1',
+            caseSensitive: reqUrl.searchParams.get('case') === '1',
+            scope: reqUrl.searchParams.get('scope') || 'all',
+            includeThinking: reqUrl.searchParams.get('thinking') === '1',
+            includeToolOutputs: reqUrl.searchParams.get('tools') === '1',
+            limit: Number(reqUrl.searchParams.get('limit')) || 50,
+            refresh: reqUrl.searchParams.get('refresh') === '1',
+          });
+          send(200, { ok: true, ...result });
+          return true;
+        }
+        if (action === 'preview') {
+          const convId = reqUrl.searchParams.get('convId') || '';
+          const result = historyBrain.getConversationPreview(convId, {
+            includeThinking: reqUrl.searchParams.get('thinking') === '1',
+            refresh: reqUrl.searchParams.get('refresh') === '1',
+          });
+          send(200, { ok: true, ...result });
+          return true;
+        }
+        if (action === 'storage') {
+          const result = await historyBrain.scanBrainStorage({
+            activeConvId: reqUrl.searchParams.get('activeConvId') || '',
+            sortBy: reqUrl.searchParams.get('sortBy') || 'cleanable',
+            refresh: reqUrl.searchParams.get('refresh') === '1',
+          });
+          send(200, { ok: true, ...result });
+          return true;
+        }
+        throw new Error('Unknown history action');
+      }
+      if (req.method !== 'POST') {
+        send(405, { ok: false, error: 'Method not allowed' });
+        return true;
+      }
+      const body = await readJsonBody(req, 131072, 'History');
+      if (body.action === 'clean') {
+        const result = await historyBrain.cleanBrainStorage({
+          mode: body.mode,
+          convIds: body.convIds,
+          activeConvId: body.activeConvId,
+          confirm: body.confirm === true,
+        });
+        send(200, { ok: true, ...result });
+        return true;
+      }
+      throw new Error('Unknown history action');
     }
-    send(200,{ok:true,settings:settings.writeSettings(patch)});
-  }catch(error){send(400,{ok:false,error:error.message});}
+
+    // 8. 上下文健康与 KV Cache 透视镜
+    if (pathname === '/api/suite/context-health') {
+      const cur = settings.readSettings();
+      const contextHealth = settings.isModuleInstalled('contextHealth', cur) ? loadOptionalCjs('./context-health.cjs') : null;
+      if (!contextHealth) {
+        send(501, { ok: false, error: '上下文健康透视模块未安装', module: 'contextHealth' });
+        return true;
+      }
+      if (!cur.contextHealth) {
+        send(403, { ok: false, error: '上下文健康透视镜已在控制中心关闭', module: 'contextHealth' });
+        return true;
+      }
+      if (req.method === 'GET') {
+        const report = contextHealth.diagnose({
+          convId: reqUrl.searchParams.get('convId') || 'auto',
+          workspace: reqUrl.searchParams.get('workspace') || '',
+          model: reqUrl.searchParams.get('model') || '',
+          contextWindow: Number(reqUrl.searchParams.get('contextWindow')) || undefined,
+          fallbackEstimatedTokens: Number(reqUrl.searchParams.get('fallbackEst')) || 0,
+        });
+        send(200, { ok: true, report });
+        return true;
+      }
+      if (req.method !== 'POST') {
+        send(405, { ok: false, error: 'Method not allowed' });
+        return true;
+      }
+      const body = await readJsonBody(req, 65536, 'Context health');
+      if (body.action === 'writeIgnore') {
+        const result = contextHealth.applyIgnoreRecommendations(body.workspace, body.patterns);
+        send(200, { ok: true, ...result });
+        return true;
+      }
+      throw new Error('Unknown context-health action');
+    }
+
+    // 9. 智能任务通知中心
+    if (pathname === '/api/suite/notify' || pathname === '/api/suite/notifier') {
+      const cur = settings.readSettings();
+      const notifier = settings.isModuleInstalled('notifier', cur) ? loadOptionalCjs('./notifier.cjs') : null;
+      if (!notifier) {
+        send(501, { ok: false, error: '智能任务通知模块未安装', module: 'notifier' });
+        return true;
+      }
+      if (!cur.notifier) {
+        send(403, { ok: false, error: '智能任务通知中心已在控制中心关闭', module: 'notifier' });
+        return true;
+      }
+      if (req.method === 'GET') {
+        send(200, {
+          ok: true,
+          config: notifier.getPublicConfig(),
+          history: notifier.getRecentHistory(),
+        });
+        return true;
+      }
+      if (req.method !== 'POST') {
+        send(405, { ok: false, error: 'Method not allowed' });
+        return true;
+      }
+      const body = await readJsonBody(req, 65536, 'Notifier');
+      if (body.action === 'save') {
+        notifier.saveConfig(body.config || {});
+        send(200, { ok: true, config: notifier.getPublicConfig() });
+        return true;
+      }
+      if (body.action === 'reset') {
+        notifier.resetConfig();
+        send(200, { ok: true, config: notifier.getPublicConfig() });
+        return true;
+      }
+      if (body.action === 'send') {
+        const result = await notifier.dispatchNotification(body.event || {});
+        send(200, { ok: true, ...result });
+        return true;
+      }
+      if (body.action === 'test') {
+        const result = await notifier.sendTestNotification({
+          channel: body.channel || 'all',
+          eventType: body.eventType || 'test',
+          lang: body.lang || 'zh',
+        });
+        send(200, { ok: true, ...result });
+        return true;
+      }
+      throw new Error('Unknown notify action');
+    }
+
+    // 10. 6 维网络/代理与进程自检医生
+    if (pathname === '/api/suite/network-doctor') {
+      const cur = settings.readSettings();
+      const networkDoctor = settings.isModuleInstalled('networkDoctor', cur) ? loadOptionalCjs('./network-doctor.cjs') : null;
+      if (!networkDoctor) {
+        send(501, { ok: false, error: '网络与代理诊断模块未安装', module: 'networkDoctor' });
+        return true;
+      }
+      if (!cur.networkDoctor) {
+        send(403, { ok: false, error: '网络与代理诊断医生已在控制中心关闭', module: 'networkDoctor' });
+        return true;
+      }
+      if (req.method !== 'GET' && req.method !== 'POST') {
+        send(405, { ok: false, error: 'Method not allowed' });
+        return true;
+      }
+      const report = await networkDoctor.runDiagnostics();
+      send(200, { ok: true, report });
+      return true;
+    }
+
+    // 11. 套件主设置 /api/suite/settings
+    if (req.method === 'GET') {
+      send(200, { ok: true, settings: settings.readSettings() });
+      return true;
+    }
+    if (req.method !== 'POST') {
+      send(405, { ok: false, error: 'Method not allowed' });
+      return true;
+    }
+    const patch = await readJsonBody(req, 16384, 'Settings');
+    for (const key of Object.keys(patch)) {
+      if (!(key in settings.defaults)) throw new Error('Unknown suite setting: ' + key);
+    }
+    const previous = settings.readSettings();
+    settings.validate({ ...previous, ...patch });
+    if (patch.api === false) {
+      const modelApi = await loadOptionalEsm('../antigravity-model-switcher/core/api-handler.mjs');
+      if (modelApi && modelApi.getActiveModelRequestCount() > 0) {
+        throw new Error('请先完成或停止正在运行的 API 请求');
+      }
+    }
+    if (patch.guardian !== undefined && !process.env.AGY_SUITE_TEST) {
+      const script = path.join(settings.root, 'antigravity-claude-skin', 'tools', 'register-guardian.ps1');
+      settings.writeSettings({ guardian: patch.guardian });
+      try {
+        await run(
+          'powershell.exe',
+          ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script, ...(patch.guardian ? [] : ['-Disable'])],
+          { windowsHide: true, timeout: 180000 }
+        );
+      } catch (error) {
+        settings.writeSettings({ guardian: previous.guardian });
+        throw error;
+      }
+    }
+    if (patch.reverseProxy !== undefined && !process.env.AGY_SUITE_TEST) {
+      const proxyMod = await loadOptionalEsm('../antigravity-reverse-proxy/core/proxy-server.mjs');
+      if (proxyMod) {
+        try {
+          await proxyMod.syncReverseProxyState(patch.reverseProxy);
+        } catch (error) {
+          settings.writeSettings({ reverseProxy: previous.reverseProxy });
+          throw error;
+        }
+      }
+    }
+    send(200, { ok: true, settings: settings.writeSettings(patch) });
+  } catch (error) {
+    const code = Number.isInteger(error?.statusCode) ? error.statusCode : 400;
+    send(code, { ok: false, error: error.message });
+  }
   return true;
 }

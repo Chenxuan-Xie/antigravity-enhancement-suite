@@ -13,7 +13,14 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+
+const requireCjs = createRequire(import.meta.url);
+let isSensitiveFilePath = () => false;
+try {
+    ({ isSensitiveFilePath } = requireCjs('../../suite/file-preview.cjs'));
+} catch {}
 
 const TOKEN_RE = /\[([^\[\]\n]+)\]\(([\s\S]*?);([A-Za-z][A-Za-z0-9]*)\)/g;
 const EXPANDABLE_CASES = new Set(['file', 'directory', 'fileLineRange', 'codeContext', 'textBlock', 'link', 'browserPage']);
@@ -102,6 +109,7 @@ export function expandComposerContext(rawPrompt = '', options = {}) {
                 const range = scopeCase === 'file' ? null : parseLineRange(rawUri);
                 const filePath = toFsPath(range ? range.baseUri : rawUri);
                 if (!filePath || !fs.existsSync(filePath)) throw new Error('文件不存在');
+                if (isSensitiveFilePath(filePath)) throw new Error('出于安全保护，敏感凭据或密钥文件禁止自动展开给中转模型');
                 const file = readTextFile(filePath, maxFileBytes);
                 let content = file.text;
                 let suffix = '';
@@ -114,6 +122,7 @@ export function expandComposerContext(rawPrompt = '', options = {}) {
             } else if (scopeCase === 'directory') {
                 const dirPath = toFsPath(rawUri);
                 if (!dirPath || !fs.existsSync(dirPath)) throw new Error('目录不存在');
+                if (isSensitiveFilePath(dirPath)) throw new Error('出于安全保护，敏感凭据目录禁止自动展开给中转模型');
                 const entries = fs.readdirSync(dirPath, { withFileTypes: true })
                     .slice(0, maxDirectoryEntries)
                     .map(entry => `${entry.isDirectory() ? '[D]' : '[F]'} ${entry.name}`)

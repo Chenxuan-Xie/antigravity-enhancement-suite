@@ -20,6 +20,7 @@
   document.querySelectorAll('#agy-reverse-proxy-style').forEach((el) => el.remove());
   const style = document.createElement('style');
   style.id = 'agy-reverse-proxy-style';
+  style.setAttribute('data-ag-localization-skip', 'true');
   style.textContent = `
     #agy-rp-sidebar-btn {
       display: flex; align-items: center; gap: 8px; width: 100%; height: 32px;
@@ -36,7 +37,7 @@
       margin-left: auto; flex-shrink: 0; box-shadow: 0 0 0 3px rgba(46,125,71,.18);
     }
     #agy-reverse-proxy-backdrop {
-      position: fixed !important; inset: 0 !important; z-index: 10010 !important;
+      position: fixed !important; inset: 0 !important; z-index: 10018 !important;
       background: rgba(0,0,0,.42) !important; backdrop-filter: blur(4px);
       display: flex !important; align-items: center !important; justify-content: center !important;
       padding: 24px !important; box-sizing: border-box !important;
@@ -207,7 +208,10 @@
   }
 
   function copyValue(val, label) {
-    try { navigator.clipboard?.writeText(val); } catch {}
+    try {
+      const p = navigator.clipboard?.writeText?.(val);
+      if (p && typeof p.catch === 'function') p.catch(() => {});
+    } catch {}
     noticeError = false;
     noticeText = label;
     renderModal();
@@ -240,9 +244,14 @@
     document.getElementById('agy-rp-close-btn')?.focus();
   }
 
+  const HIGHER_OVERLAY_SEL = '#agy-mermaid-lightbox, .agy-ms-image-preview-overlay, #agy-command-palette-backdrop, #agy-account-menu, #agy-network-doctor-backdrop, #agy-notifier-backdrop, #agy-history-search-backdrop, #agy-pinboard-backdrop, #agy-context-health-backdrop, #agy-prompt-vault-backdrop, .agy-ms-modal-backdrop, #agy-model-manager-backdrop, #agy-token-stats-backdrop';
+
   function onKeyDown(e) {
     if (e.key === 'Escape' && document.getElementById('agy-reverse-proxy-backdrop')) {
+      if (document.querySelector(HIGHER_OVERLAY_SEL)) return;
       e.preventDefault();
+      e.stopPropagation();
+      e.stopImmediatePropagation();
       closeModal();
     }
   }
@@ -611,6 +620,7 @@
       return;
     }
     const anchor =
+      document.getElementById('agy-ms-usage') ||
       document.querySelector('[data-agy-custom-api-nav="1"]') ||
       document.getElementById('agy-suite-sidebar-button') ||
       document.querySelector('a[href="/customizations"]');
@@ -632,6 +642,20 @@
     if (anchor.nextElementSibling !== btn) anchor.after(btn);
   }
 
+  let mountTimer = null;
+  let mountRaf = 0;
+  function scheduleMount() {
+    if (disposed || mountTimer || mountRaf) return;
+    mountTimer = setTimeout(() => {
+      mountTimer = null;
+      if (disposed) return;
+      mountRaf = requestAnimationFrame(() => {
+        mountRaf = 0;
+        if (!disposed) mountSidebarEntry();
+      });
+    }, 120);
+  }
+
   const onSettingsUpdated = () => {
     mountSidebarEntry();
     if (document.getElementById('agy-reverse-proxy-backdrop')) renderModal();
@@ -639,8 +663,13 @@
 
   window.addEventListener('agy-suite-settings-updated', onSettingsUpdated);
   document.addEventListener('keydown', onKeyDown);
-  const observer = new MutationObserver(() => {
-    if (!disposed) mountSidebarEntry();
+  const observer = new MutationObserver((mutations) => {
+    if (disposed) return;
+    for (const m of mutations) {
+      if (m.target instanceof Element && m.target.closest('#agy-rp-sidebar-btn, #agy-reverse-proxy-backdrop')) continue;
+      scheduleMount();
+      break;
+    }
   });
   observer.observe(document.documentElement, { childList: true, subtree: true });
   mountSidebarEntry();
@@ -650,6 +679,8 @@
   window.__agyReverseProxyCleanup = () => {
     disposed = true;
     observer.disconnect();
+    if (mountTimer) { clearTimeout(mountTimer); mountTimer = null; }
+    if (mountRaf && typeof cancelAnimationFrame === 'function') { cancelAnimationFrame(mountRaf); mountRaf = 0; }
     window.removeEventListener('agy-suite-settings-updated', onSettingsUpdated);
     document.removeEventListener('keydown', onKeyDown);
     closeModal();

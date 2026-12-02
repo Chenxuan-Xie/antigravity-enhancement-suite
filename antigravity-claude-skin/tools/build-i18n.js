@@ -4,6 +4,7 @@ const vm = require('vm');
 const crypto = require('node:crypto');
 
 const skinRoot = path.resolve(__dirname, '..');
+const suiteRoot = path.resolve(skinRoot, '..');
 const i18nDir = path.join(skinRoot, 'i18n');
 const dictsDir = path.join(i18nDir, 'dicts');
 const repoEnginePath = path.join(skinRoot, 'i18n-repo', 'localization_engine.js');
@@ -11,15 +12,50 @@ const engineTemplatePath = path.join(i18nDir, 'engine-template.js');
 const outputI18nJsPath = path.join(i18nDir, 'claude-cn-i18n.js');
 const overlayDictPath = path.join(dictsDir, 'v2.22.0_overlay.json');
 
+let suiteModules = null;
+try {
+  suiteModules = require(path.join(suiteRoot, 'suite', 'modules.cjs'));
+} catch (_) {}
+
 function normalizeText(text) {
   if (!text) return '';
   return text
     .replace(/\s+/g, ' ')
     .trim()
+    .replace(/\u2026/g, '...')
     .replace(/’/g, "'")
     .replace(/‘/g, "'")
     .replace(/“/g, '"')
     .replace(/”/g, '"');
+}
+
+function parseCliModules(argv = process.argv.slice(2)) {
+  for (let i = 0; i < argv.length; i++) {
+    const arg = String(argv[i] || '');
+    if (arg === '--modules' && argv[i + 1] !== undefined) {
+      return argv[i + 1];
+    }
+    if (arg.startsWith('--modules=')) {
+      return arg.slice('--modules='.length);
+    }
+  }
+  return undefined;
+}
+
+function resolveTargetModules(rawModules) {
+  if (rawModules === undefined || rawModules === null || rawModules === '') {
+    // 默认全量打包，100% 兼容既有 CI、verify-ui.mjs 与无参构建调用
+    return suiteModules ? new Set(suiteModules.MODULE_IDS) : null;
+  }
+  if (suiteModules) {
+    const sel = suiteModules.resolveModuleSelection(rawModules);
+    return new Set(sel.modules);
+  }
+  if (rawModules === 'none') return new Set();
+  const list = Array.isArray(rawModules)
+    ? rawModules
+    : String(rawModules).split(',').map((s) => s.trim()).filter(Boolean);
+  return new Set(list);
 }
 
 // Ensure v2.22.0 custom overlay dictionary exists for any newest Antigravity 2.22+ strings
@@ -62,7 +98,6 @@ function ensureEngineTemplate() {
     if (sIdx === -1 || eIdx === -1) {
       throw new Error('Could not locate generateJs template markers in localization_engine.js');
     }
-    // Extract the template body inside generateJs
     const rawSlice = src.slice(sIdx, eIdx + endMarker.length);
     const moduleCode = `"use strict";
 const SIGNATURE_START = "'__ANTIGRAVITY_CHINESE_LOCALIZATION_START__';";
@@ -105,22 +140,33 @@ function loadDictionary() {
   return totalMap;
 }
 
-function buildI18nBundle() {
-  ensureOverlayDict();
-  ensureEngineTemplate();
+function buildI18nBundle(options = {}) {
+  const rawModules = options.modules !== undefined
+    ? options.modules
+    : (parseCliModules() ?? (process.env.AGY_BUILD_MODULES || undefined));
+  const selectedSet = resolveTargetModules(rawModules);
+  const has = (id) => selectedSet === null || selectedSet.has(id);
 
-  const { buildRendererScript } = require(engineTemplatePath);
-  const fullDict = loadDictionary();
-  const longEntries = Object.entries(fullDict).sort((a, b) => b[0].length - a[0].length);
+  let js = 'window.__agySuiteModules={};';
+  let dictCount = 0;
 
-  let js = buildRendererScript(JSON.stringify(fullDict), JSON.stringify(longEntries));
+  if (has('i18n')) {
+    ensureOverlayDict();
+    ensureEngineTemplate();
+    if (fs.existsSync(engineTemplatePath)) {
+      const { buildRendererScript } = require(engineTemplatePath);
+      const fullDict = loadDictionary();
+      dictCount = Object.keys(fullDict).length;
+      // 仅序列化长度 > 20 的长句进入 longEntries，剔除冗余短词条目（与 engine-template.js 运行时阈值完全一致）
+      const longEntries = Object.entries(fullDict)
+        .filter(([k]) => k.length > 20)
+        .sort((a, b) => b[0].length - a[0].length);
 
-  // Enhance the generated script with:
-  // 1. Singleton cleanup on re-injection so hot-reload never duplicates MutationObservers
-  // 2. Original text & attribute tracking so restore-default.ps1 can revert live DOM back to English instantly!
-  js = js.replace(
-    'const translatedValues = new WeakMap();',
-    `if (typeof window !== 'undefined' && typeof window.__agyCnI18nCleanup === 'function') {
+      let i18nJs = buildRendererScript(JSON.stringify(fullDict), JSON.stringify(longEntries));
+
+      i18nJs = i18nJs.replace(
+        'const translatedValues = new WeakMap();',
+        `if (typeof window !== 'undefined' && typeof window.__agyCnI18nCleanup === 'function') {
         try { window.__agyCnI18nCleanup(); } catch (_) {}
     }
     const translatedValues = new WeakMap();
@@ -146,18 +192,17 @@ function buildI18nBundle() {
             attrMap.set(attr, el.getAttribute(attr));
         }
     }`
-  );
+      );
 
-  // Hook replaceTextNode to record original English text before mutating
-  js = js.replace(
-    `function replaceTextNode(node, value) {
+      i18nJs = i18nJs.replace(
+        `function replaceTextNode(node, value) {
         if (!node) return false;
         translatedValues.set(node, value);
         if (node.nodeValue === value) return false;
         node.nodeValue = value;
         return true;
     }`,
-    `function replaceTextNode(node, value) {
+        `function replaceTextNode(node, value) {
         if (!node) return false;
         recordOrigText(node);
         translatedValues.set(node, value);
@@ -165,44 +210,41 @@ function buildI18nBundle() {
         node.nodeValue = value;
         return true;
     }`
-  );
+      );
 
-  // Hook direct node.nodeValue assignment at end of translateNode
-  js = js.replace(
-    `if (newVal !== originalVal) {
+      i18nJs = i18nJs.replace(
+        `if (newVal !== originalVal) {
                     translatedValues.set(node, newVal);
                     node.nodeValue = newVal;
                 }`,
-    `if (newVal !== originalVal) {
+        `if (newVal !== originalVal) {
                     recordOrigText(node);
                     translatedValues.set(node, newVal);
                     node.nodeValue = newVal;
                 }`
-  );
+      );
 
-  // Hook attribute replacements to record original attribute value
-  js = js.replace(
-    /if \(target && target !== value\) node\.setAttribute\(attr, target\);/g,
-    'if (target && target !== value) { recordOrigAttr(node, attr); node.setAttribute(attr, target); }'
-  );
-  js = js.replace(
-    /if \(target && target !== v\) node\.setAttribute\(attr, target\);/g,
-    'if (target && target !== v) { recordOrigAttr(node, attr); node.setAttribute(attr, target); }'
-  );
-  js = js.replace(
-    /if \(searchingTrans && searchingTrans !== v\) \{\s*node\.setAttribute\(attr, searchingTrans\);/g,
-    'if (searchingTrans && searchingTrans !== v) { recordOrigAttr(node, attr); node.setAttribute(attr, searchingTrans);'
-  );
+      i18nJs = i18nJs.replace(
+        /if \(target && target !== value\) node\.setAttribute\(attr, target\);/g,
+        'if (target && target !== value) { recordOrigAttr(node, attr); node.setAttribute(attr, target); }'
+      );
+      i18nJs = i18nJs.replace(
+        /if \(target && target !== v\) node\.setAttribute\(attr, target\);/g,
+        'if (target && target !== v) { recordOrigAttr(node, attr); node.setAttribute(attr, target); }'
+      );
+      i18nJs = i18nJs.replace(
+        /if \(searchingTrans && searchingTrans !== v\) \{\s*node\.setAttribute\(attr, searchingTrans\);/g,
+        'if (searchingTrans && searchingTrans !== v) { recordOrigAttr(node, attr); node.setAttribute(attr, searchingTrans);'
+      );
 
-  // Add cleanup & live restore hooks before the IIFE closes
-  js = js.replace(
-    `if (document.readyState === 'loading') {
+      i18nJs = i18nJs.replace(
+        `if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', startEngine);
     } else {
         startEngine();
     }
     window.addEventListener('load', startEngine);`,
-    `if (typeof window !== 'undefined') {
+        `if (typeof window !== 'undefined') {
         window.__agyCnI18nActive = true;
         window.__agyCnRetranslate = () => {
             try { translateNode(document.body || document.documentElement); } catch (_) {}
@@ -244,69 +286,133 @@ function buildI18nBundle() {
         startEngine();
     }
     window.addEventListener('load', startEngine);`
-  );
+      );
 
-  // Localization is independent of theme decorations.
-  js = js.replace('function mountClaudeStartPageHero() {', 'function mountClaudeStartPageHero() { return;');
-  js = `window.__agySuiteModules={i18n:function(){\n${js}\n}};`;
+      i18nJs = i18nJs.replace('function mountClaudeStartPageHero() {', 'function mountClaudeStartPageHero() { return;');
+      js = `window.__agySuiteModules={i18n:function(){\n${i18nJs}\n}};`;
+    }
+  }
+
+  // Helper to register an optional module cleanly into window.__agySuiteModules
+  const appendModule = (id, filePaths) => {
+    const sources = [];
+    for (const rel of filePaths) {
+      const full = path.join(suiteRoot, rel);
+      if (fs.existsSync(full)) sources.push(fs.readFileSync(full, 'utf8'));
+    }
+    if (!sources.length) return false;
+    js += `\nwindow.__agySuiteModules.${id}=function(){\n${sources.join('\n')}\n};`;
+    return true;
+  };
+
   // Modules are definitions, not unconditional side effects.
-  const switcherInjectorPath = path.resolve(skinRoot, '..', 'antigravity-account-switcher', 'core', 'settings-injector.js');
-  if (fs.existsSync(switcherInjectorPath)) {
-    js += '\nwindow.__agySuiteModules.accounts=function(){\n' + fs.readFileSync(switcherInjectorPath, 'utf8') + '\n' + fs.readFileSync(path.join(path.dirname(switcherInjectorPath),'quota-badge.js'),'utf8') + '\n};';
+  if (has('accounts')) {
+    appendModule('accounts', [
+      'antigravity-account-switcher/core/settings-injector.js',
+      'antigravity-account-switcher/core/quota-badge.js',
+    ]);
   }
 
-  // Append Native Chat Model Selector + Seamless Relay Switcher widget if present
-  const modelInjectorPath = path.resolve(skinRoot, '..', 'antigravity-model-switcher', 'core', 'chat-injector.js');
-  if (fs.existsSync(modelInjectorPath)) {
-    js += '\nwindow.__agySuiteModules.api=function(){\n' + fs.readFileSync(modelInjectorPath, 'utf8') + '\n};';
+  if (has('api')) {
+    const presetsPath = path.join(suiteRoot, 'antigravity-model-switcher', 'core', 'provider-presets.json');
+    if (fs.existsSync(presetsPath)) {
+      js += `\nwindow.__agyProviderPresets=${fs.readFileSync(presetsPath, 'utf8')};\n`;
+    }
+    appendModule('api', ['antigravity-model-switcher/core/chat-injector.js']);
   }
 
-  // Main hooks, legacy preloads and the guardian can reach the same renderer.
-  // Do not tear down a live relay or re-mount identical code on repeated injection.
-  js += `\nwindow.__agyProviderPresets=${fs.readFileSync(path.join(skinRoot,'..','antigravity-model-switcher','core','provider-presets.json'),'utf8')};\n`;
-  js += `\nwindow.__agySuiteTheme=${JSON.stringify(fs.readFileSync(path.join(skinRoot,'claude-theme.css'),'utf8'))};\n`;
-  const themeSwitcherPath = path.join(skinRoot, 'src', 'theme-switcher.js');
-  if (fs.existsSync(themeSwitcherPath)) {
-    js += '\nwindow.__agySuiteModules.skin=function(){\n' + fs.readFileSync(themeSwitcherPath, 'utf8') + '\n};';
+  if (has('skin')) {
+    const themeCssPath = path.join(skinRoot, 'claude-theme.css');
+    if (fs.existsSync(themeCssPath)) {
+      js += `\nwindow.__agySuiteTheme=${JSON.stringify(fs.readFileSync(themeCssPath, 'utf8'))};\n`;
+    }
+    appendModule('skin', ['antigravity-claude-skin/src/theme-switcher.js']);
   }
-  const convToolsPath = path.join(skinRoot, '..', 'suite', 'conversation-tools.js');
-  if (fs.existsSync(convToolsPath)) {
-    js += '\nwindow.__agySuiteModules.outline=function(){\n' + fs.readFileSync(convToolsPath, 'utf8') + '\n};';
+
+  if (has('geminiPet')) {
+    appendModule('geminiPet', ['antigravity-gemini-pet/core/pet-widget.js']);
   }
-  const promptVaultPath = path.join(skinRoot, '..', 'suite', 'prompt-vault.js');
-  const pinboardPath = path.join(skinRoot, '..', 'suite', 'pinboard.js');
-  if (fs.existsSync(promptVaultPath)) {
-    js += '\nwindow.__agySuiteModules.prompts=function(){\n' + fs.readFileSync(promptVaultPath, 'utf8') + (fs.existsSync(pinboardPath) ? '\n' + fs.readFileSync(pinboardPath, 'utf8') : '') + '\n};';
+
+  if (has('outline')) {
+    appendModule('outline', ['suite/conversation-tools.js']);
   }
-  const sidePreviewPath = path.join(skinRoot, '..', 'suite', 'side-preview.js');
-  if (fs.existsSync(sidePreviewPath)) {
-    js += '\nwindow.__agySuiteModules.sidePreview=function(){\n' + fs.readFileSync(sidePreviewPath, 'utf8') + '\n};';
+
+  if (has('prompts') || has('secretShield')) {
+    appendModule('prompts', ['suite/prompt-vault.js']);
   }
-  const tokenSpeedPath = path.join(skinRoot, '..', 'suite', 'token-speed.js');
-  if (fs.existsSync(tokenSpeedPath)) {
-    js += '\nwindow.__agySuiteModules.tokenSpeed=function(){\n' + fs.readFileSync(tokenSpeedPath, 'utf8') + '\n};';
+
+  if (has('pinboard')) {
+    appendModule('pinboard', ['suite/pinboard.js']);
   }
-  js += fs.readFileSync(path.join(skinRoot,'..','suite','control-center.js'),'utf8');
-  const reverseProxyPanelPath = path.join(skinRoot, '..', 'antigravity-reverse-proxy', 'core', 'proxy-panel.js');
-  if (fs.existsSync(reverseProxyPanelPath)) {
-    js += '\n' + fs.readFileSync(reverseProxyPanelPath, 'utf8') + '\n';
+
+  if (has('sidePreview')) {
+    appendModule('sidePreview', ['suite/side-preview.js']);
   }
-  const commandPalettePath = path.join(skinRoot, '..', 'suite', 'command-palette.js');
-  if (fs.existsSync(commandPalettePath)) {
-    js += '\n' + fs.readFileSync(commandPalettePath, 'utf8');
+
+  if (has('tokenSpeed')) {
+    appendModule('tokenSpeed', ['suite/token-speed.js']);
   }
+
+  if (has('tokenStats')) {
+    appendModule('tokenStats', ['suite/token-stats.js']);
+  }
+
+  if (has('historySearch')) {
+    appendModule('historySearch', ['suite/history-search.js']);
+  }
+
+  if (has('contextHealth')) {
+    appendModule('contextHealth', ['suite/context-health.js']);
+  }
+
+  if (has('notifier')) {
+    appendModule('notifier', ['suite/notifier.js']);
+  }
+
+  if (has('networkDoctor')) {
+    appendModule('networkDoctor', ['suite/network-doctor.js']);
+  }
+
+  const hasReverseProxyPanel = has('reverseProxy') && appendModule('reverseProxy', ['antigravity-reverse-proxy/core/proxy-panel.js']);
+  const hasCommandPalette = has('commandPalette') && appendModule('commandPalette', ['suite/command-palette.js']);
+
+  // 控制中心核心底座（必须先执行，其顶层 __agySuiteCleanup() 会在旧实例上先清理再挂载新模块）
+  js += '\n' + fs.readFileSync(path.join(suiteRoot, 'suite', 'control-center.js'), 'utf8');
+
+  // 严格保持 e0936c4 顺序：反代面板与命令面板在 control-center.js 之后按需就绪，
+  // 避免被 control-center 顶部初始清理误杀，同时尊重模块开关与 installedModules 边界。
+  if (hasReverseProxyPanel) {
+    js += `\nif(!window.__agyReverseProxy&&window.__agySuiteModules?.reverseProxy&&(!Array.isArray(window.__agySuiteSettings?.installedModules)||window.__agySuiteSettings.installedModules.includes('reverseProxy'))){window.__agySuiteModules.reverseProxy();}\n`;
+  }
+  if (hasCommandPalette) {
+    js += `\nif(!window.__agyCommandPalette&&window.__agySuiteSettings?.commandPalette!==false&&window.__agySuiteModules?.commandPalette&&(!Array.isArray(window.__agySuiteSettings?.installedModules)||window.__agySuiteSettings.installedModules.includes('commandPalette'))){window.__agySuiteModules.commandPalette();}\n`;
+  }
+
   const bundleId = crypto.createHash('sha256').update(js).digest('hex');
   js = `(()=>{if(window.__agyRendererBundleId===${JSON.stringify(bundleId)}&&window.__agySuite)return;if(window.__AGY_MODEL_SWITCHER?.getState().isSendingCustomChat)return;\n${js}\nwindow.__agyRendererBundleId=${JSON.stringify(bundleId)};})();`;
 
   // Verify syntax with vm.Script
   new vm.Script(js);
 
-  fs.writeFileSync(outputI18nJsPath, js, 'utf8');
-  console.log('[i18n] Built claude-cn-i18n.js (' + ( Buffer.byteLength(js) / 1024 ).toFixed(1) + ' KB, ' + Object.keys(fullDict).length + ' dictionary entries)');
-  return outputI18nJsPath;
+  if (options.dryRun) {
+    return {
+      code: js,
+      bytes: Buffer.byteLength(js, 'utf8'),
+      dictCount,
+      bundleId,
+      modules: selectedSet ? [...selectedSet] : null,
+    };
+  }
+
+  const outPath = options.outputPath ? path.resolve(options.outputPath) : outputI18nJsPath;
+  fs.mkdirSync(path.dirname(outPath), { recursive: true });
+  fs.writeFileSync(outPath, js, 'utf8');
+  console.log('[i18n] Built ' + path.basename(outPath) + ' (' + (Buffer.byteLength(js, 'utf8') / 1024).toFixed(1) + ' KB, ' + dictCount + ' dictionary entries)');
+  return outPath;
 }
 
-buildI18nBundle();
+if (require.main === module && process.env.AGY_BUILD_I18N_NO_AUTO !== '1') {
+  buildI18nBundle();
+}
 
-module.exports = { buildI18nBundle };
-
+module.exports = { buildI18nBundle, parseCliModules, resolveTargetModules };

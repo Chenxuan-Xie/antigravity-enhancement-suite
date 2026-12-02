@@ -1,21 +1,47 @@
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { handleAccountApiRequest } from "./api-handler.mjs";
-import { getActiveModelRequestCount } from '../../antigravity-model-switcher/core/api-handler.mjs';
 import suiteSettings from '../../suite/settings.cjs';
-import { syncReverseProxyState } from '../../antigravity-reverse-proxy/core/proxy-server.mjs';
 import { execFile } from 'node:child_process';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const PANEL_DIR = path.join(__dirname, "..", "plugin", "sidecars", "panel");
+let modelApiModulePromise = null;
+function getActiveModelRequestCountSafe() {
+  if (modelApiModulePromise && modelApiModulePromise._loaded) {
+    return modelApiModulePromise._loaded.getActiveModelRequestCount?.() || 0;
+  }
+  return 0;
+}
+const modelApiPath = path.resolve(__dirname, '../../antigravity-model-switcher/core/api-handler.mjs');
+if (fs.existsSync(modelApiPath)) {
+  modelApiModulePromise = import(pathToFileURL(modelApiPath).href)
+    .then((mod) => { if (modelApiModulePromise) modelApiModulePromise._loaded = mod; return mod; })
+    .catch(() => null);
+}
+const PANEL_DIR = path.resolve(__dirname, "..", "plugin", "sidecars", "panel");
 const LOG_FILE = path.join(__dirname, "..", "data", "daemon.log");
+const MAX_LOG_BYTES = 2 * 1024 * 1024;
 const PORT = Number(process.env.AGY_SWITCHER_PORT || 19823);
+
+function isPathInsideDir(baseDir, candidatePath) {
+  const normBase = path.resolve(baseDir);
+  const normTarget = path.resolve(candidatePath);
+  const cmpBase = process.platform === "win32" ? normBase.toLowerCase() : normBase;
+  const cmpTarget = process.platform === "win32" ? normTarget.toLowerCase() : normTarget;
+  const prefix = cmpBase.endsWith(path.sep) ? cmpBase : cmpBase + path.sep;
+  return cmpTarget.startsWith(prefix);
+}
 
 function log(msg) {
   try {
     fs.mkdirSync(path.dirname(LOG_FILE), { recursive: true });
+    try {
+      if (fs.existsSync(LOG_FILE) && fs.statSync(LOG_FILE).size > MAX_LOG_BYTES) {
+        fs.writeFileSync(LOG_FILE, `[${new Date().toISOString()}] Log rotated (>2MB)\n`, "utf8");
+      }
+    } catch {}
     fs.appendFileSync(LOG_FILE, `[${new Date().toISOString()}] ${msg}\n`, "utf8");
   } catch {}
 }
@@ -71,7 +97,7 @@ export function ensureLocalSwitcherServer() {
             pid: process.pid,
             inproc: Boolean(globalThis.__AGY_INPROC_SWITCHER__),
             runtimeRoot: path.resolve(__dirname,'../..'),
-            activeRequests: getActiveModelRequestCount(),
+            activeRequests: getActiveModelRequestCountSafe(),
           })
         );
         return;
@@ -84,15 +110,19 @@ export function ensureLocalSwitcherServer() {
 
       const rel = url.pathname === "/" ? "index.html" : url.pathname.replace(/^\/+/, "");
       const filePath = path.resolve(PANEL_DIR, rel);
-      if (filePath.startsWith(PANEL_DIR) && fs.existsSync(filePath) && fs.statSync(filePath).isFile()) {
-        const ext = path.extname(filePath);
-        res.writeHead(200, {
-          "Content-Type": MIME[ext] || "application/octet-stream",
-          "Cache-Control": "no-store",
-          "Access-Control-Allow-Origin": "*",
-        });
-        res.end(fs.readFileSync(filePath));
-        return;
+      if (isPathInsideDir(PANEL_DIR, filePath) && fs.existsSync(filePath)) {
+        const realPanelDir = fs.existsSync(PANEL_DIR) ? fs.realpathSync(PANEL_DIR) : PANEL_DIR;
+        const realFile = fs.realpathSync(filePath);
+        if (isPathInsideDir(realPanelDir, realFile) && fs.statSync(realFile).isFile()) {
+          const ext = path.extname(realFile);
+          res.writeHead(200, {
+            "Content-Type": MIME[ext] || "application/octet-stream",
+            "Cache-Control": "no-store",
+            "Access-Control-Allow-Origin": "*",
+          });
+          res.end(fs.readFileSync(realFile));
+          return;
+        }
       }
 
       res.writeHead(404, {
@@ -137,10 +167,13 @@ export function ensureLocalSwitcherServer() {
 
 ensureLocalSwitcherServer();
 
-// Start local opt-in API reverse proxy ONLY when explicitly enabled by the user (default OFF).
+// Start local opt-in API reverse proxy ONLY when explicitly enabled AND installed (default OFF).
 try {
-  if (suiteSettings.readSettings().reverseProxy) {
-    syncReverseProxyState(true).catch((err) => log(`Reverse proxy auto-start warning: ${err.message}`));
+  const proxyServerPath = path.resolve(__dirname, '../../antigravity-reverse-proxy/core/proxy-server.mjs');
+  if (suiteSettings.readSettings().reverseProxy && fs.existsSync(proxyServerPath)) {
+    import(pathToFileURL(proxyServerPath).href)
+      .then((m) => m.syncReverseProxyState?.(true))
+      .catch((err) => log(`Reverse proxy auto-start warning: ${err.message}`));
   }
 } catch (err) {
   log(`Reverse proxy startup check warning: ${err.message}`);
@@ -151,7 +184,7 @@ try {
 if(process.platform==='win32'&&!globalThis.__AGY_INPROC_SWITCHER__){
   let checking=false;
   const lifecycle=setInterval(()=>{
-    if(checking||getActiveModelRequestCount()>0)return;
+    if(checking||getActiveModelRequestCountSafe()>0)return;
     try{
       const curSettings=suiteSettings.readSettings();
       if(curSettings.guardian||curSettings.reverseProxy)return;
@@ -160,7 +193,7 @@ if(process.platform==='win32'&&!globalThis.__AGY_INPROC_SWITCHER__){
       const exe=path.join(path.dirname(manifest.resourcesDir),'Antigravity.exe').replace(/'/g,"''");
       checking=true;
       execFile('powershell.exe',['-NoProfile','-NonInteractive','-Command',`if(Get-CimInstance Win32_Process -Filter "Name='Antigravity.exe'" | Where-Object { $_.ExecutablePath -eq '${exe}' }) { 'running' }`],{windowsHide:true,timeout:5000,encoding:'utf8'},(error,stdout)=>{
-        checking=false;if(!error&&stdout.trim()!=='running'&&getActiveModelRequestCount()===0){log('App closed; recovery disabled, retiring backend');process.exit(0);}
+        checking=false;if(!error&&stdout.trim()!=='running'&&getActiveModelRequestCountSafe()===0){log('App closed; recovery disabled, retiring backend');process.exit(0);}
       });
     }catch(error){checking=false;log('Lifecycle check: '+error.message);}
   },20000);lifecycle.unref();
