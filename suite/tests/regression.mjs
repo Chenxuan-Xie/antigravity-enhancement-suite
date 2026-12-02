@@ -211,13 +211,29 @@ try{
     path.join(root,'antigravity-model-switcher','tools','reload-runtime.mjs'),
     path.join(root,'suite','install.cjs')
   ];
-  const unguardedCmdLine=psProcessFiles.flatMap(file=>fs.readFileSync(file,'utf8').split(/\r?\n/).filter(line=>line.includes('.CommandLine.Contains(')&&!/CommandLine\s+-and\b/.test(line)).map(line=>`${path.basename(file)}: ${line.trim()}`));
+  const unguardedCmdLine=psProcessFiles.flatMap(file=>fs.readFileSync(file,'utf8').split(/\r?\n/).filter(line=>line.includes('.CommandLine.Contains(')&&!/(?:CommandLine\s+-and\b|-not\s+\$\w*\.CommandLine\b)/.test(line)).map(line=>`${path.basename(file)}: ${line.trim()}`));
   const launchSrc=fs.readFileSync(path.join(root,'suite','launch.cjs'),'utf8');
   const unguardedLinkArgs=launchSrc.split(/\r?\n/).filter(line=>line.includes('$link.Arguments.Contains(')&&!/\$link\.Arguments\s+-and\b/.test(line));
   check(unguardedCmdLine.length===0&&unguardedLinkArgs.length===0,'PowerShell process CommandLine and shortcut Arguments checks guard null values before calling .Contains()');
+  const collectPs1=(dir,out=[])=>{for(const entry of fs.readdirSync(dir,{withFileTypes:true})){if(entry.name==='.git'||entry.name==='node_modules'||entry.name==='artifacts')continue;const full=path.join(dir,entry.name);if(entry.isDirectory())collectPs1(full,out);else if(entry.name.toLowerCase().endsWith('.ps1'))out.push(full);}return out;};
+  const allPs1=collectPs1(root);
+  const missingBomPs1=allPs1.filter(file=>{const buf=fs.readFileSync(file);const hasNonAscii=buf.some(b=>b>=0x80);const hasBom=buf.length>=3&&buf[0]===0xef&&buf[1]===0xbb&&buf[2]===0xbf;return hasNonAscii&&!hasBom;});
+  check(allPs1.length>0&&missingBomPs1.length===0,'all non-ASCII PowerShell scripts carry UTF-8 BOM for Windows PowerShell 5.1');
+  const {checkBackendOwnership}=require(path.join(root,'suite','install.cjs'));
+  const allowedDirs=[path.join(fixture,'fixed-runtime'),path.join(fixture,'legacy-runtime')];
+  check(checkBackendOwnership({runtimeRoot:path.join(fixture,'other')},allowedDirs,'owned')==='owned','owned backend process passes verification directly');
+  check(checkBackendOwnership({runtimeRoot:path.join(fixture,'FIXED-RUNTIME')+path.sep},allowedDirs,'unknown')==='unknown','unreadable CommandLine falls back to case-insensitive runtimeRoot match');
+  let rejectedMismatch=false;try{checkBackendOwnership({runtimeRoot:path.join(fixture,'other-install')},allowedDirs,'unknown');}catch{rejectedMismatch=true;}
+  let rejectedMissing=false;try{checkBackendOwnership({},allowedDirs,'unknown');}catch{rejectedMissing=true;}
+  let rejectedForeign=false;try{checkBackendOwnership({runtimeRoot:allowedDirs[0]},allowedDirs,'');}catch{rejectedForeign=true;}
+  check(rejectedMismatch&&rejectedMissing&&rejectedForeign,'backend ownership check rejects mismatched/missing runtimeRoot and non-owned readable processes');
   if(process.platform==='win32'){
     const psOut=execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-Command',"$ErrorActionPreference='Stop'; @([pscustomobject]@{ProcessId=1;CommandLine=$null},[pscustomobject]@{ProcessId=2;CommandLine='node.exe C:\\x\\auto-heal-daemon.js'}) | Where-Object { $_.CommandLine -and $_.CommandLine.Contains('auto-heal-daemon.js') } | Select-Object -ExpandProperty ProcessId"],{windowsHide:true,encoding:'utf8'}).trim();
     check(psOut==='2','PowerShell 5.1 safely skips null CommandLine entries under ErrorActionPreference Stop');
+    const probeStates=execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-Command',"$ErrorActionPreference='Stop'; $scripts=@('C:\\suite\\daemon.mjs'); $cases=@([pscustomobject]@{Name='node.exe';CommandLine=$null},[pscustomobject]@{Name='node.exe';CommandLine='node.exe C:\\suite\\daemon.mjs'},[pscustomobject]@{Name='node.exe';CommandLine='node.exe C:\\other\\daemon.mjs'},[pscustomobject]@{Name='other.exe';CommandLine=$null}); ($cases | ForEach-Object { $p=$_; if($p -and $p.Name -eq 'node.exe'){ if(-not $p.CommandLine){ 'unknown' } elseif($scripts | Where-Object { $p.CommandLine.Contains($_) }){ 'owned' } else { '' } } else { '' } }) -join ','"],{windowsHide:true,encoding:'utf8'}).trim();
+    check(probeStates==='unknown,owned,,','PowerShell 5.1 three-state backend probe distinguishes unknown, owned, foreign, and non-node processes');
+    const parseErrs=allPs1.filter(file=>{const out=execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-Command',`$t=$null;$e=$null;[void][System.Management.Automation.Language.Parser]::ParseFile($env:AGY_PS1_FILE,[ref]$t,[ref]$e);$e.Count`],{env:{...process.env,AGY_PS1_FILE:file},windowsHide:true,encoding:'utf8'}).trim();return out!=='0';});
+    check(parseErrs.length===0,'all repository .ps1 scripts parse cleanly under Windows PowerShell 5.1 Parser::ParseFile');
   }
   if(fs.existsSync(path.join(os.homedir(),'.gemini','config','node_modules','sidecar_sdk','package.json'))){
     settings.writeSettings({accounts:false});

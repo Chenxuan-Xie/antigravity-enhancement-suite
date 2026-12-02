@@ -1,6 +1,12 @@
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 const {execFileSync,spawn}=require('node:child_process');
 const source=path.resolve(__dirname,'..');
+function checkBackendOwnership(backend,allowed,verified){
+  const dirKey=dir=>path.resolve(dir).toLowerCase();
+  const runtimeRootMatches=typeof backend?.runtimeRoot==='string'&&backend.runtimeRoot&&allowed.some(dir=>dirKey(dir)===dirKey(backend.runtimeRoot));
+  if(verified!=='owned'&&!(verified==='unknown'&&runtimeRootMatches))throw Error('端口对应其他安装的后端；未停止该进程');
+  return verified;
+}
 function args(argv){const out={};for(let i=0;i<argv.length;i+=2){if(!argv[i]?.startsWith('--')||argv[i+1]===undefined)throw Error('Invalid install arguments');out[argv[i].slice(2)]=argv[i+1];}return out;}
 function write(file,value){fs.mkdirSync(path.dirname(file),{recursive:true});const temp=file+'.tmp-'+process.pid;fs.writeFileSync(temp,value);fs.renameSync(temp,file);}
 function copyTree(from,to,filter=()=>true,overwrite=true){
@@ -82,13 +88,13 @@ async function install(options){
     if(backend&&(backend.activeRequests>0||(!rendererChecked&&backend.activeRequests===undefined)))throw Error('无法确认旧后端空闲；请打开 Antigravity 后重新安装');
     const allowed=[runtime,oldRuntime,options.legacy?path.resolve(options.legacy):source].filter(Boolean);
     if(backend){
+      const pid=Number(backend.pid);
+      if(!Number.isInteger(pid)||pid<=0)throw Error('端口对应其他安装的后端；未停止该进程');
       const scripts=allowed.map(dir=>path.join(dir,'antigravity-account-switcher','core','daemon.mjs').replace(/'/g,"''"));
       // CommandLine 可能因权限或进程状态不可读；此时回退到后端自报的 runtimeRoot 判断归属
-      const probe=`$p=Get-CimInstance Win32_Process -Filter 'ProcessId=${Number(backend.pid)}'; if($p -and $p.Name -eq 'node.exe'){ if(-not $p.CommandLine){ 'unknown' } elseif(@(${scripts.map(s=>"'"+s+"'").join(',')}) | Where-Object { $p.CommandLine.Contains($_) }){ 'owned' } }`;
+      const probe=`$p=Get-CimInstance Win32_Process -Filter 'ProcessId=${pid}'; if($p -and $p.Name -eq 'node.exe'){ if(-not $p.CommandLine){ 'unknown' } elseif(@(${scripts.map(s=>"'"+s+"'").join(',')}) | Where-Object { $p.CommandLine.Contains($_) }){ 'owned' } }`;
       const verified=execFileSync('powershell.exe',['-NoProfile','-Command',probe],{windowsHide:true,encoding:'utf8'}).trim();
-      const dirKey=dir=>path.resolve(dir).toLowerCase();
-      const runtimeRootMatches=typeof backend.runtimeRoot==='string'&&backend.runtimeRoot&&allowed.some(dir=>dirKey(dir)===dirKey(backend.runtimeRoot));
-      if(verified!=='owned'&&!(verified==='unknown'&&runtimeRootMatches))throw Error('端口对应其他安装的后端；未停止该进程');
+      checkBackendOwnership(backend,allowed,verified);
       if(verified==='unknown')console.log('[Install] 后端命令行不可读，已按 runtimeRoot 校验归属');
     }
     // Disable the previous recovery task before replacing its runtime. Stop only
@@ -159,4 +165,4 @@ async function uninstall(options){
   console.log('已卸载启动器和后台任务；账号、密钥与会话仍保存在 '+runtime+'。重新启动应用可恢复官方界面。');
 }
 if(require.main===module){const options=args(process.argv.slice(2));(options.uninstall==='true'?uninstall(options):install(options)).catch(error=>{console.error(error.message);process.exitCode=1;});}
-module.exports={install,uninstall,copyRuntime,migrateData,installPlugins};
+module.exports={install,uninstall,copyRuntime,migrateData,installPlugins,checkBackendOwnership};
