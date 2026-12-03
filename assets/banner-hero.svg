@@ -427,6 +427,6 @@
   <g transform="translate(1012, 328)" filter="url(#bhCardShadow)">
     <rect width="212" height="32" rx="16" fill="#FFFFFF" fill-opacity="0.96" stroke="#8C7AF0" stroke-opacity="0.34"/>
     <path d="M 19 9.5 Q 20.6 14.2 25.5 16 Q 20.6 17.8 19 22.5 Q 17.4 17.8 12.5 16 Q 17.4 14.2 19 9.5 Z" fill="url(#bhHoloCyanPink)" stroke="#8B72E8" stroke-width="0.9"/>
-    <text x="33" y="20.5" font-family="'Microsoft YaHei UI', 'PingFang SC', system-ui, sans-serif" font-size="11.8" font-weight="700" fill="#2D235C">Gemini 娘 · 18 动作 · 7 节日</text>
+    <text x="33" y="20.5" font-family="'Microsoft YaHei UI', 'PingFang SC', system-ui, sans-serif" font-size="11.8" font-weight="700" fill="#2D235C">Gemini 娘 · 24fps · 9 节日</text>
   </g>
 </svg>

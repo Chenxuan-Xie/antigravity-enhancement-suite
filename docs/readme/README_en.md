@@ -50,12 +50,12 @@
 > [!NOTE]
 > Every high-DPI showcase and 20 fps animation below is rendered directly from production suite components in an isolated preview using 100% fictional accounts, emails, quotas, keys, usage metrics, and sample chats.
 
-### 🐾 Chibi "Gemini-chan" Desktop Companion (18 Actions · 7 Festival Outfits)
+### 🐾 Anime Chibi "Gemini-chan" Desktop Companion v3.0 (Compact 96px · 24fps Alpha WebM · 9 Festivals · Custom Random Pool)
 
 <p align="center">
-  <img src="../../assets/showcase-gemini-pet.png" width="100%" alt="Chibi heterochromia catgirl Gemini-chan desktop companion: light and dark workspace docking, 4 live actions, and 4 solar/lunar festival outfits in an 8-panel 2x render" />
+  <img src="../../assets/showcase-gemini-pet.png" width="100%" alt="Anime chibi heterochromia catgirl Gemini-chan v3.0: compact 96px light and dark composer docking, customizable random action pool, 24fps transparent WebM and 9 solar/lunar festival outfits" />
   <br />
-  <sub>▲ <strong>🐾 Gemini-chan Companion (<code>antigravity-gemini-pet</code>)</strong>: Pure vector SVG + spring physics perched on the composer top-right rim, reacting live to streaming, thinking &amp; tool execution with <strong>18 expressive actions</strong> and <strong>7 automatic solar/lunar festival outfits</strong> (zero external CDN assets).</sub>
+  <sub>▲ <strong>🐾 Gemini-chan Companion v3.0 (<code>antigravity-gemini-pet</code>)</strong>: Faithfully rendered pink-gold heterochromia anime catgirl in a sleek compact <strong>96px</strong> default footprint (adjustable 64–180px via slider or <code>Ctrl+Wheel</code>), powered by a <strong>dsh-pet-inspired A/B double-buffered crossfade &amp; contact-shadow renderer</strong>, <strong>14 crisp HD transparent PNG sprites + 24fps VP9-Alpha WebMs + custom WAV SFX + 60fps anti-gravity starlight glide + 5-poke Earthshaker Palm + 9 solar/lunar festivals + per-action customizable random pool</strong>.</sub>
 </p>
 
 ### 📊 Token Usage Analytics (`Alt+T`) · 🧠 Context Health &amp; KV Cache Monitor (`Alt+H`)
@@ -189,7 +189,7 @@ All 19 modules are registered in [`suite/modules.cjs`](../../suite/modules.cjs).
 | :--- | :--- | :--- | :---: |
 | `skin` | **Claude Warm Dual Theme** | Warm Parchment Light (`#FAF9F5`), Warm Charcoal Dark (`#1F1E1D`), Follow System, offline `Source Serif 4` typography, and `51rem / 68rem / 92%` reading widths | `minimal` / `recommended` / `full` |
 | `i18n` | **Chinese Localization 2.0** | **2,890+ static entries + dynamic pattern engine** covering main UI, marketplace, settings, and native Electron menus; auto-syncs upstream dicts and restores English cleanly when toggled off | `minimal` / `recommended` / `full` |
-| `geminiPet` | **🐾 Gemini-chan Desktop Pet** | Standalone [`antigravity-gemini-pet/`](../../antigravity-gemini-pet/README.md): chibi heterochromia catgirl perched above the composer with live streaming/tool/approval reactions, **18 animations**, and **7 festival outfits** | `recommended` / `full` |
+| `geminiPet` | **🐾 Gemini-chan Desktop Pet v3.0** | Standalone [`antigravity-gemini-pet/`](../../antigravity-gemini-pet/README.md): compact **96px** (64–180px) anime heterochromia catgirl with **14 HD sprites + 24fps alpha WebMs + A/B double-buffered crossfade + anti-gravity starlight glide + 5-poke Earthshaker Palm + 9 solar/lunar festivals + customizable random action pool** | `recommended` / `full` |
 | `accounts` | **Multi-Account Hot-Switch v2** | Dual keyring writes + standalone token sync + read-back verification + bounded `language_server.exe` respawn check + single-flight lock; Gemini-first quota capsule &amp; highest-quota recommender (installs plugin only if selected) | `recommended` / `full` |
 | `api` | **Third-Party API Relay &amp; Race** | OpenAI &amp; Anthropic relays right inside the native composer with 6 presets, shared provider keys, filtered batch import, per-model reasoning effort, and **parallel latency speed-racing** (installs plugin only if selected) | `recommended` / `full` |
 
@@ -300,14 +300,14 @@ powershell -ExecutionPolicy Bypass -File .\install-all.ps1 -RuntimeDir "D:\AppsD
 | **`Alt + C`** | **🗜️ Collapse Tool Blocks** | Fold/unfold verbose historical tool cards in long chats for smoother scrolling (without affecting Markdown exports) |
 | **`Alt + Z`** | **🧘 Zen Focus Mode** | Hide outer sidebars and chrome for distraction-free reading and code review; click exit pill or press `Alt+Z` again to restore |
 
-### 🐾 Gemini-chan Companion Interactions
+### 🐾 Gemini-chan Companion v3.0 Interactions
 
 | Gesture / Trigger | Behavior |
 | :--- | :--- |
-| **Live Agent State Sync** | Reacts automatically to official/relay streaming, deep thinking, tool execution, approval prompts, and completion across 18 expressive poses |
-| **Click / Head-Pat / Double-Click** | Single click triggers playful speech bubbles &amp; animations; hovering/patting her head triggers `purr` hearts; double-click feeds fish snacks (`feed`) |
-| **Drag &amp; Edge Peek** | Drag anywhere on screen; docking near viewport edges activates `peek` mode, or snap back cleanly onto the composer's top-right rim in one click |
-| **Context Menu / Control Center** | Trigger any of **18 actions**, switch **7 festival outfits** (Default, Spring Festival, Christmas, Mid-Autumn, Halloween, Birthday, Late-Night Guard — auto-detected by solar &amp; lunar calendar), scale size, mute bubbles, or tuck away |
+| **Live Agent &amp; Quota Sync** | Reacts live to thinking (`think`), heavy token streaming (24fps `eat_token.webm`), approval waits (`!?` sign + `alert.wav`), completion celebration (`happy`), and real-time model quota tiers |
+| **1–5 Poke Combo Easter Egg** | Pokes 1–2 give headpats &amp; purr hearts (`nya.wav`); 3rd poke triggers angry hiss (`hiss.wav`); **5th poke unleashes the Earthshaker Palm (`wu_palm`)** with golden-purple shockwave, localized shake &amp; `palm.wav` |
+| **Gentle Drag vs Fast Throw** | Gentle drag parks smoothly anywhere (snaps gently to the composer top-right rim when nearby); fast flick triggers gravity bounce physics + Q-squash (`land.wav`); `Ctrl + Wheel` resizes on the fly |
+| **Right-Click "🎲 Random Pool"** | Individually check/uncheck every autonomous idle action (Munch Tokens, Starlight Glide, Toast Insole, Golden BONK, Hold Qu Sign, Nap, Festival Special, Earthshaker Palm, etc.), preview any action via `▶`, switch **9 solar/lunar festivals**, manage countdown reminders, and slide size between **64–180px** |
 
 ---
 
@@ -388,7 +388,7 @@ antigravity-enhancement-suite/
 │   ├── file-preview.cjs / side-preview.js       # Zero-dep universal side-panel file preview
 │   └── install.cjs / update-runtime.cjs / launch.cjs / tests/
 ├── antigravity-claude-skin/             # Claude dual theme, 2,890+ auto-synced i18n & lossless hooks
-├── antigravity-gemini-pet/              # Standalone module: Chibi "Gemini-chan" pet (18 actions / 7 festivals)
+├── antigravity-gemini-pet/              # Standalone module: Anime "Gemini-chan" v3.0 (24fps WebM / 14 HD sprites / 9 festivals / random pool)
 ├── antigravity-account-switcher/        # Standalone module: Multi-Account Hot-Switch v2 & Gemini quotas
 ├── antigravity-model-switcher/          # Standalone module: Relay API bridge, batch import & speed racing
 └── antigravity-reverse-proxy/           # Standalone module: Opt-in local reverse proxy (default off)
@@ -429,4 +429,6 @@ This removes external launch hooks, optional scheduled tasks, suite-managed plug
 
 - Simplified Chinese localization builds on [Silas-02/antigravity-desktop-cn](https://github.com/Silas-02/antigravity-desktop-cn).
 - Multi-account hot-switch hardening and opt-in local reverse proxy design draw inspiration from [lbjlaq/Antigravity-Manager](https://github.com/lbjlaq/Antigravity-Manager).
+- Anime heterochromia Gemini catgirl HD sprites, 24fps VP9-Alpha WebM animations, custom WAV SFX, and anti-gravity starlight glide effects draw from MIT-licensed [oliverpan0755/antigravity-pet](https://github.com/oliverpan0755/antigravity-pet) (community fan art, non-official; see [`antigravity-gemini-pet/THIRD_PARTY_LICENSES.md`](../../antigravity-gemini-pet/THIRD_PARTY_LICENSES.md)).
+- Double-buffered flicker-free crossfade rendering, solar/lunar calendar context, and spring-physics feel draw inspiration from MIT-licensed [PC2005-cloud/dsh-pet](https://github.com/PC2005-cloud/dsh-pet).
 - Released under the [MIT License](../../LICENSE). Stars, issues, and PRs are always welcome!
