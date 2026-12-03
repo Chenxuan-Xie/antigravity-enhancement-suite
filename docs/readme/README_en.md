@@ -51,13 +51,33 @@
 > [!NOTE]
 > Every high-DPI showcase and 20 fps animation below is rendered directly from production suite components in an isolated preview using 100% fictional accounts, emails, quotas, keys, usage metrics, and sample chats.
 
-### 🐾 Anime Chibi "Gemini-chan" Desktop Companion v4.0 (106 Native 720p 24fps Alpha WebMs · 1:1 `dsh-pet` Catalog)
+### 🐾 Anime Chibi "Gemini-chan" Desktop Companion v4.0 (106 Native 720p 24fps Alpha WebMs · Auto Random Pool · Zero-Clip Docking)
 
 <p align="center">
   <img src="../../assets/showcase-gemini-pet.png" width="100%" alt="Anime chibi heterochromia catgirl Gemini-chan v4.0: 106 native 1280x720 24fps VP9-Alpha animations matted cleanly for both light parchment and dark charcoal themes, 6-state live work reactions, auto full-pool randomization, measured zero-clip right docking, and cross-restart backend persistence" />
   <br />
   <sub>▲ <strong>🐾 Gemini-chan Companion v4.0 (<code>antigravity-gemini-pet</code>)</strong>: Fully upgraded to <strong>106 native <code>1280×720 @ 24fps</code> VP9-Alpha animations</strong> (all legacy static PNGs &amp; flat SVG stickers retired), frame-matted and dual-theme QA-verified across Claude Warm Parchment &amp; Charcoal Dark. Ships with a fast <strong>Core 18 HD Pack (~55 MB)</strong> built right into the repo (idle, drag, turn, 5 clicks, 3 moves, all 6 live work states &amp; token munching) plus a <strong>one-command Full 106-Action HD Pack installer (+88 daily/play/food/21 seasonal/quota clips)</strong>, featuring <strong>auto full-pool randomization (10-slot anti-repeat)</strong>, <strong>106-clip bbox-calibrated zero-clip right docking</strong>, <strong>blurred splash-screen hide gate</strong>, and <strong><code>/api/suite/pet-prefs</code> cross-port persistence</strong>.</sub>
 </p>
+
+<details>
+<summary><strong>📋 Expand to view the complete 106-action visual catalog &amp; categorized index</strong></summary>
+
+<p align="center">
+  <img src="../../assets/gemini-pet-catalog-106.png" width="100%" alt="Gemini-chan Desktop Companion v4.0 complete 106-action 720p alpha WebM categorized visual catalog" />
+</p>
+
+| Category | Count | Included Actions (**✦** = Bundled in Core 18 Pack; remaining 88 unlocked via Full 106 HD Pack) |
+| :--- | :---: | :--- |
+| **🐾 Core, Clicks & Movement** | 11 | **✦ Idle Breathing** (待机呼吸休闲) · **✦ Look Around** (东张西望) · **✦ Dragged Dangling** (被鼠标拖拽悬空反馈) · **✦ Happy Jump** (点击回应-开心跃动) · **✦ Shy Blush** (点击回应-害羞惊讶) · **✦ Tsundere Hmph** (点击回应-傲娇生气) · **✦ Tickled Giggle** (点击回应-挠痒咯咯笑) · **✦ Cheerful Wave** (点击回应-元气挥手) · **✦ Crab Walk** (螃蟹走路) · **✦ Bouncy Step** (原地漂浮踏步) · **✦ Sprint & Stumble** (原地左转奔跑) |
+| **🧰 6-State Live Work Reactions** | 6 | **✦ Work Thinking** (工作状态-思考冒泡) · **✦ Work Tooling** (工作状态-忙碌点按) · **✦ Work Archiving** (工作状态-清点归档) · **✦ Work Waiting** (工作状态-原地踱步张望) · **✦ Work Success** (工作状态-雀跃庆祝) · **✦ Work Error** (工作状态-垂头叹气冒汗) |
+| **💰 Quota Tiers & 💬 Whispers** | 9 | Balance Overflowing (余额-钱袋满溢) · Balance Jingling (余额-金袋叮当) · Balance Steady (余额-钱袋如常) · Balance Counting (余额-数金皱眉) · Balance Almost Empty (余额-袋空如洗) · Balance Zero (余额-分文不剩) · Whisper Wiping (碎碎念-擦桌碎碎念) · Whisper Daydreaming (碎碎念-发呆碎碎念) · Whisper To Screen (碎碎念-对屏碎碎念) |
+| **✨ Daily Quirks** | 18 | Relaxed Humming (悠闲哼歌) · Big Stretch (超大伸懒腰) · Knock Screen (原地敲击桌面互动) · Squish Bounce (原地重力下蹲压缩) · Sleepy Yawn (哈欠连天) · Cozy Catnap (原地小憩沉眠) · Starlight Curtsy (星光礼裙屈膝礼) · Startled Jump (被吓一跳) · 360 Twirl Showcase (小幅度原地360度旋转展示) · Caught Snacking (偷吃零食被抓住) · Fluffy Tail Thump (蓬松猫尾拍地玩耍) · Dozing Startled Awake (打瞌睡被惊醒) · Hand Mirror (照镜子) · Starlight Outfit Shimmer (整体换装试色) · Quick Notes (轻快记录) · Coding Hologram (写代码) · Cooling Folding Fan (摇扇纳凉) · Morning Toothbrush (晨间刷牙) |
+| **🎮 Play & Talents** | 27 | Rubik Cube (原地专心玩魔方) · Toy Car Play (原地蹲下玩玩具汽车) · Starlight Bubbles (星光泡泡魔法) · Jump Pop Star Orb (原地跳跃抓碎头顶物品) · Gamer Rage Cute (玩游戏气急败坏) · Water Squirt Gun (玩水枪) · Violin Recital (小提琴演奏) · Twin Star Summon (双子星召唤术) · Starlight Waltz (优雅星光华尔兹) · Upbeat Swing Dance (轻快摇摆舞) · Cute Idol Dance (可爱宅舞) · Blowing Balloon (吹气球) · Cute Critters Around (动物环绕) · Flying Star Kite (放风筝) · Unwrapping Gift (拆礼物) · Magician Dove Trick (变鸽子) · Playing Card Magic (扑克魔术) · Spinning Top (抽陀螺) · Crystal Flute (吹笛子) · Butterflies & Blossoms (蝴蝶蜜蜂环绕头顶开花) · Petting Kitty (撸猫) · Conjuring Star Flowers (凭空生花) · Rocking Horse (骑木马) · Juggling Three Balls (三球抛接) · Kicking Shuttlecock (踢毽子) · Board Game Strategy (下五子棋) · Starlight Swing (荡秋千) |
+| **🍜 Food & Snacks** | 12 | **✦ Munch Tokens** (吃Token) · Eating Rice Bowl (吃白饭) · Munching Chips (大口吃零食) · Eating Breakfast (吃早餐) · Eating Bento Lunch (吃午餐) · Eating Cozy Dinner (吃晚餐) · Melting Ice Cream (吃冰淇淋融化) · Eating Golden Crab (吃大闸蟹) · Eating Tanghulu (吃糖葫芦) · Slurping Longevity Noodles (吃长寿面) · Eating Golden Watermelon (吃西瓜) · Enjoying Hotpot (涮火锅) |
+| **🏮 Festivals & Seasons** | 21 | Fireworks (放烟花) · Autumn Leaves Shower (被落叶淹没) · Mid-Autumn Mooncake (中秋赏月吃月饼) · Building Snowman (堆雪人) · Eating Dragon Boat Zongzi (吃粽子) · Eating New Year Cake (吃年糕) · Eating Spring Mochi (吃青团) · Eating Laba Porridge (吃腊八粥) · Eating Double Ninth Cake (吃重阳糕) · Receiving Red Envelope (收红包) · Writing Calligraphy Fu (写福字) · Qixi Threading Needle (穿针乞巧) · Cute Lion Dance (舞狮头) · Halloween Pumpkin (讨糖南瓜灯) · Autumn Chrysanthemum (插茱萸赏菊) · Floating Lotus Lantern (放河灯) · Cute Chibi Ghost (萌化小幽灵) · Decorating Starlight Tree (装点圣诞树) · Releasing Sky Lantern (放孔明灯) · Eating Sweet Tangyuan (吃汤圆) · Eating Steaming Dumplings (吃饺子) |
+| **💭 Thought Bubbles** | 2 | Hmm What To Eat (是啊，吃什么) · Deep Think Spiral (深度思考碎碎念) |
+
+</details>
 
 ### 📊 Token Usage Analytics (`Alt+T`) · 🧠 Context Health &amp; KV Cache Monitor (`Alt+H`)
 
