@@ -5,14 +5,23 @@
  * ---------------------------------------------------
  * - 100% 本地存储（默认 data/token-stats.json，支持 AGY_TOKEN_STATS_FILE 测试覆盖）
  * - 原子写入（临时文件 + rename），零遥测、零外联请求
- * - 严格区分 calibrated（API 实测 Usage）与 estimated（本地估算），绝不虚报混淆
- * - 支持多来源：official（官方对话本地估算）/ relay（API 中转）/ proxy（本地 API 反代）
+ * - 官方对话优先只读解析本地 `~/.gemini/antigravity/conversations/*.db`（SQLite + Protobuf）
+ *   与 `brain/<id>/.system_generated/logs/transcript.jsonl` 精确 Usage（借鉴 jlcodes99/cockpit-tools），
+ *   并在无底层数据时优雅降级为本地估算，绝不重复计数、绝不混淆虚报
+ * - 支持多来源：official（官方对话 SQLite/Protobuf 实测或降级估算）/ relay（API 中转）/ proxy（本地 API 反代）
  * - 支持 turnId 幂等去重与「估算 -> 实测」就地升级、安全上限裁剪归档、JSON/BOM-CSV 导入导出
  */
 
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+
+let agyTelemetry = null;
+try {
+  agyTelemetry = require('./antigravity-telemetry.cjs');
+} catch {
+  agyTelemetry = null;
+}
 
 const root = path.resolve(__dirname, '..');
 const DEFAULT_MAX_EVENTS = 5000;
@@ -205,6 +214,7 @@ function normalizeUsage(raw, options = {}) {
   const inputTokens = input ?? 0;
   const outputTokens = output ?? (thinking ?? 0);
   const cacheReadTokens = cacheRead ?? 0;
+  const cacheWriteTokens = cacheWrite ?? 0;
   const thinkingTokens = thinking ?? 0;
   const sumIO = Math.min(MAX_TOKEN_VALUE, inputTokens + outputTokens);
   const totalTokens = explicitTotal !== null ? Math.max(explicitTotal, sumIO) : sumIO;
@@ -241,6 +251,7 @@ function normalizeUsage(raw, options = {}) {
     inputTokens,
     outputTokens,
     cacheReadTokens,
+    cacheWriteTokens,
     thinkingTokens,
     totalTokens,
     calibrated
@@ -277,8 +288,15 @@ function sanitizeTurn(raw) {
     ? cleanId
     : 'trn_' + crypto.randomBytes(8).toString('hex');
 
-  const modelId = sanitizeShortText(raw.modelId || raw.model?.modelId || '', 120);
-  const modelName = sanitizeShortText(raw.modelName || raw.model?.name || modelId || 'Unknown Model', 120) || 'Unknown Model';
+  let modelId = sanitizeShortText(raw.modelId || raw.model?.modelId || '', 120);
+  let modelName = sanitizeShortText(raw.modelName || raw.model?.name || modelId || 'Unknown Model', 120) || 'Unknown Model';
+  if (agyTelemetry && typeof agyTelemetry.canonicalizeDisplayAlias === 'function') {
+    const aliased = agyTelemetry.canonicalizeDisplayAlias(modelName, modelId);
+    if (aliased) {
+      modelId = sanitizeShortText(aliased.modelId || modelId, 120);
+      modelName = sanitizeShortText(aliased.modelName || modelName, 120) || modelName;
+    }
+  }
   const conversationId = sanitizeShortText(raw.conversationId || raw.convId || '', 96);
   const protocol = sanitizeShortText(raw.protocol || '', 32).toLowerCase();
 
@@ -305,6 +323,7 @@ function sanitizeTurn(raw) {
     inputTokens: usage.inputTokens,
     outputTokens: usage.outputTokens,
     cacheReadTokens: usage.cacheReadTokens,
+    cacheWriteTokens: usage.cacheWriteTokens,
     thinkingTokens: usage.thinkingTokens,
     totalTokens: usage.totalTokens,
     tokPerSec,
@@ -320,6 +339,7 @@ function createEmptyBucket() {
     inputTokens: 0,
     outputTokens: 0,
     cacheReadTokens: 0,
+    cacheWriteTokens: 0,
     thinkingTokens: 0,
     totalTokens: 0,
     turns: 0,
@@ -353,8 +373,9 @@ function createEmptyArchived() {
 function addRecordToBucket(bucket, rec) {
   bucket.inputTokens += rec.inputTokens;
   bucket.outputTokens += rec.outputTokens;
-  bucket.cacheReadTokens += rec.cacheReadTokens;
-  bucket.thinkingTokens += rec.thinkingTokens;
+  bucket.cacheReadTokens += rec.cacheReadTokens || 0;
+  bucket.cacheWriteTokens += rec.cacheWriteTokens || 0;
+  bucket.thinkingTokens += rec.thinkingTokens || 0;
   bucket.totalTokens += rec.totalTokens;
   bucket.turns += 1;
   if (rec.calibrated) {
@@ -385,6 +406,7 @@ function mergeBuckets(target, src) {
   target.inputTokens += toNonNegInt(src.inputTokens);
   target.outputTokens += toNonNegInt(src.outputTokens);
   target.cacheReadTokens += toNonNegInt(src.cacheReadTokens);
+  target.cacheWriteTokens += toNonNegInt(src.cacheWriteTokens);
   target.thinkingTokens += toNonNegInt(src.thinkingTokens);
   target.totalTokens += toNonNegInt(src.totalTokens);
   target.turns += toNonNegInt(src.turns);
@@ -410,6 +432,7 @@ function finalizeBucket(bucket) {
     inputTokens: bucket.inputTokens,
     outputTokens: bucket.outputTokens,
     cacheReadTokens: bucket.cacheReadTokens,
+    cacheWriteTokens: bucket.cacheWriteTokens,
     thinkingTokens: bucket.thinkingTokens,
     totalTokens: bucket.totalTokens,
     turns: bucket.turns,
@@ -765,11 +788,129 @@ function computeWindowSummary(store, range, sourceFilter, nowTs) {
   return finalizeBucket(bucket);
 }
 
+function stripOfficialFromArchived(archived) {
+  const out = createEmptyArchived();
+  if (!archived) return out;
+  for (const src of ['relay', 'proxy']) {
+    if (archived.bySource?.[src]) {
+      mergeBuckets(out.bySource[src], archived.bySource[src]);
+      mergeBuckets(out.totals, archived.bySource[src]);
+    }
+  }
+  for (const [mKey, mEntry] of Object.entries(archived.byModel || {})) {
+    const nextEntry = {
+      ...createEmptyBucket(),
+      modelKey: mEntry.modelKey || mKey,
+      modelName: mEntry.modelName || mKey,
+      modelId: mEntry.modelId || '',
+      sources: [],
+      bySource: Object.create(null),
+      lastUsedAt: mEntry.lastUsedAt || 0
+    };
+    for (const src of ['relay', 'proxy']) {
+      if (mEntry.bySource?.[src]?.turns > 0) {
+        nextEntry.bySource[src] = sanitizeBucket(mEntry.bySource[src]);
+        nextEntry.sources.push(src);
+        mergeBuckets(nextEntry, mEntry.bySource[src]);
+      }
+    }
+    if (nextEntry.turns > 0) out.byModel[mKey] = nextEntry;
+  }
+  for (const [dk, dEntry] of Object.entries(archived.byDate || {})) {
+    const dayOut = { all: createEmptyBucket(), bySource: Object.create(null) };
+    for (const src of ['relay', 'proxy']) {
+      if (dEntry.bySource?.[src]?.turns > 0) {
+        dayOut.bySource[src] = sanitizeBucket(dEntry.bySource[src]);
+        mergeBuckets(dayOut.all, dEntry.bySource[src]);
+      }
+    }
+    if (dayOut.all.turns > 0) out.byDate[dk] = dayOut;
+  }
+  if (out.totals.turns > 0) {
+    out.firstEventAt = archived.firstEventAt;
+    out.lastEventAt = archived.lastEventAt;
+  }
+  return out;
+}
+
+/**
+ * 合并本地 data/token-stats.json（中转/反代及导入记录）与只读扫描的 Antigravity 原生会话库数据。
+ * 零重复计数原则：一旦检测到本地 Antigravity SQLite/transcript 真实记录，自动替代旧版 DOM 估算的 official 记录，
+ * 同时完整保留 relay（中转）与 proxy（反代）及手动导入的非 agy 实测记录。
+ */
+function loadEffectiveStore(options = {}) {
+  const baseStore = readStore();
+  let telemetry = null;
+  if (agyTelemetry && typeof agyTelemetry.scanAntigravityUsage === 'function') {
+    try {
+      telemetry = agyTelemetry.scanAntigravityUsage({
+        antigravityDir: options.antigravityDir,
+        disableTelemetry: options.disableTelemetry,
+        forceRescan: Boolean(options.forceRescan || options.refresh),
+        cacheFile: options.telemetryCacheFile,
+        noDiskCache: Boolean(options.noDiskCache)
+      });
+    } catch {
+      telemetry = null;
+    }
+  }
+
+  const officialTelemetryActive = Boolean(telemetry && telemetry.enabled && telemetry.turns.length > 0);
+  if (!officialTelemetryActive) {
+    return {
+      store: baseStore,
+      storedEventCount: baseStore.events.length,
+      telemetryMeta: {
+        enabled: Boolean(telemetry?.enabled),
+        active: false,
+        source: telemetry?.source || 'disabled',
+        sqliteAvailable: Boolean(telemetry?.sqliteAvailable),
+        conversationsScanned: telemetry?.conversationsScanned || 0,
+        dbCount: telemetry?.dbCount || 0,
+        transcriptCount: telemetry?.transcriptCount || 0,
+        turnsScanned: 0,
+        scanDurationMs: telemetry?.scanDurationMs || 0
+      }
+    };
+  }
+
+  const telemetryTurnIds = new Set(telemetry.turns.map(t => t.turnId));
+  const preservedEvents = baseStore.events.filter(rec => {
+    if (rec.source !== 'official') return true;
+    // 若历史记录中含手动导入且已校准的非 agy 官方记录且不与当前扫描冲突，仍予保留；其余 DOM 估算一律由真实库取代
+    return Boolean(rec.calibrated) && !telemetryTurnIds.has(rec.turnId) && !String(rec.turnId || '').startsWith('agy:');
+  });
+
+  const mergedStore = {
+    version: baseStore.version,
+    updatedAt: baseStore.updatedAt,
+    events: [...preservedEvents, ...telemetry.turns],
+    archived: stripOfficialFromArchived(baseStore.archived)
+  };
+
+  return {
+    store: mergedStore,
+    storedEventCount: baseStore.events.length,
+    telemetryMeta: {
+      enabled: true,
+      active: true,
+      source: telemetry.source,
+      sqliteAvailable: Boolean(telemetry.sqliteAvailable),
+      conversationsScanned: telemetry.conversationsScanned,
+      dbCount: telemetry.dbCount,
+      transcriptCount: telemetry.transcriptCount,
+      turnsScanned: telemetry.turns.length,
+      scanDurationMs: telemetry.scanDurationMs
+    }
+  };
+}
+
 function getSummary(options = {}) {
   const range = normalizeRange(options.range);
   const sourceFilter = normalizeSourceFilter(options.source);
   const nowTs = Number.isFinite(Number(options.now)) ? Number(options.now) : Date.now();
-  const store = readStore();
+  const effective = options._effective || loadEffectiveStore(options);
+  const store = effective.store;
 
   const todayKey = toLocalDateKey(nowTs);
   const keys7 = buildRecentDateKeys(7, nowTs);
@@ -1012,11 +1153,13 @@ function getSummary(options = {}) {
     hourlyToday: hourlySeries,
     recentTurns,
     meta: {
-      totalStoredEvents: store.events.length,
+      totalStoredEvents: effective.storedEventCount,
+      effectiveEvents: store.events.length,
       archivedTurns: store.archived.totals.turns,
       maxEvents: getMaxEvents(),
       firstEventAt,
-      lastEventAt
+      lastEventAt,
+      telemetry: effective.telemetryMeta
     }
   };
 }
@@ -1044,8 +1187,8 @@ function filterEvents(store, options = {}) {
 }
 
 function listEvents(options = {}) {
-  const store = readStore();
-  const matched = filterEvents(store, options);
+  const effective = loadEffectiveStore(options);
+  const matched = filterEvents(effective.store, options);
   const offset = Math.max(0, Number.parseInt(options.offset || 0, 10) || 0);
   const limit = Math.max(1, Math.min(500, Number.parseInt(options.limit || 50, 10) || 50));
   return {
@@ -1060,14 +1203,15 @@ function exportJson(options = {}) {
   const range = normalizeRange(options.range || 'all');
   const sourceFilter = normalizeSourceFilter(options.source || 'all');
   const nowTs = Number.isFinite(Number(options.now)) ? Number(options.now) : Date.now();
-  const store = readStore();
+  const effective = loadEffectiveStore(options);
+  const store = effective.store;
   const events = filterEvents(store, { range, source: sourceFilter, now: nowTs });
   return {
     version: 1,
     app: 'antigravity-enhancement-suite',
     exportedAt: new Date(nowTs).toISOString(),
     filter: { range, source: sourceFilter },
-    summary: getSummary({ range, source: sourceFilter, now: nowTs }),
+    summary: getSummary({ ...options, range, source: sourceFilter, now: nowTs, _effective: effective }),
     events,
     archived: range === 'all' && sourceFilter === 'all' ? store.archived : undefined
   };
@@ -1105,15 +1249,16 @@ const CSV_HEADERS = Object.freeze([
   'ttftMs',
   'activeMs',
   'wallMs',
-  'conversationId'
+  'conversationId',
+  'cacheWriteTokens'
 ]);
 
 function exportCsv(options = {}) {
   const range = normalizeRange(options.range || 'all');
   const sourceFilter = normalizeSourceFilter(options.source || 'all');
   const nowTs = Number.isFinite(Number(options.now)) ? Number(options.now) : Date.now();
-  const store = readStore();
-  const events = filterEvents(store, { range, source: sourceFilter, now: nowTs });
+  const effective = loadEffectiveStore(options);
+  const events = filterEvents(effective.store, { range, source: sourceFilter, now: nowTs });
 
   const lines = [CSV_HEADERS.join(',')];
   for (const rec of events) {
@@ -1128,15 +1273,16 @@ function exportCsv(options = {}) {
       escapeCsvCell(rec.protocol),
       rec.inputTokens,
       rec.outputTokens,
-      rec.cacheReadTokens,
-      rec.thinkingTokens,
+      rec.cacheReadTokens || 0,
+      rec.thinkingTokens || 0,
       rec.totalTokens,
       rec.tokPerSec ?? '',
       rec.peakTokPerSec ?? '',
       rec.ttftMs ?? '',
       rec.activeMs ?? '',
       rec.wallMs ?? '',
-      escapeCsvCell(rec.conversationId)
+      escapeCsvCell(rec.conversationId),
+      rec.cacheWriteTokens || 0
     ].join(','));
   }
 

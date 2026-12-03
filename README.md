@@ -84,7 +84,7 @@
 <p align="center">
   <img src="./assets/showcase-token-stats.png" width="100%" alt="左：浅色主题总体 Token 统计与用量分析中心（Alt+T，实测/估算严格区分、整数 Y 轴趋势柱图与模型排行）；右：深色主题上下文健康与 KV Cache 断崖告警透视镜（Alt+H）" />
   <br />
-  <sub>▲ <strong>📊 Token 统计中心 (<code>Alt+T</code>) &amp; 🧠 上下文健康透视镜 (<code>Alt+H</code>)</strong>：左侧聚合官方估算 / 中转实测 / 反代转发三类来源，严格标注「实测 vs 估算」绝不虚报并支持带 BOM CSV 导出；右侧深色视图实时监测上下文水位、<strong>KV Prompt Cache 断崖跌落告警</strong>与 Rules/Skills/MCP 瘦身建议。</sub>
+  <sub>▲ <strong>📊 Token 统计中心 (<code>Alt+T</code>) &amp; 🧠 上下文健康透视镜 (<code>Alt+H</code>)</strong>：左侧采用借鉴 <code>cockpit-tools</code> 的<strong>本地只读 SQLite/Protobuf + <code>transcript.jsonl</code> 精确用量解析引擎</strong>，直接读取 Antigravity 官方会话 API 实测 Usage（新鲜输入 / 缓存读 / 缓存写 / 回答输出 / 思考 Token，零重复计数）并聚合中转与反代实测，支持带 BOM CSV / JSON 导出；右侧深色视图实时监测上下文水位、<strong>KV Prompt Cache 断崖跌落告警</strong>与 Rules/Skills/MCP 瘦身建议。</sub>
 </p>
 
 ### 🧭 生态效率与诊断全家桶（历史检索 · 网络医生 · 智能通知 · Mermaid 灯箱）
@@ -232,7 +232,7 @@
 
 | 模块 ID | 名称 | 核心能力亮点 | 快捷键 |
 | :--- | :--- | :--- | :---: |
-| `tokenStats` | **📊 总体 Token 与用量统计中心** | 聚合 **官方估算 / 中转实测 / 反代转发** 全量 Token（含缓存读取与思考 Token），严格区分 `calibrated` 实测与 `estimated` 估算，内置 `turnId` 幂等去重、日/周/月 SVG 趋势图、模型排行与 UTF-8 BOM CSV / JSON 导出 | `Alt+T` |
+| `tokenStats` | **📊 总体 Token 与用量统计中心** | 借鉴 `cockpit-tools` 逻辑，**只读解析本地 Antigravity 会话库（`conversations/*.db` SQLite/Protobuf + `transcript.jsonl`）精确 Usage**（输入 / 缓存读 / 缓存写 / 输出 / 思考，零重复计数 + WAL 增量指纹缓存），并与中转站、反代网关实测合并；内置模型别名归一化、日/周/月 SVG 趋势图、模型排行与 UTF-8 BOM CSV / JSON 导出 | `Alt+T` |
 | `historySearch` | **🔍 全局历史全文检索 & Brain 清理** | 毫秒级跨会话全文/正则（带 ReDoS 防护）检索本地全部历史对话与 Artifact；可视化扫描并安全清理数 GB 旧 Brain 缓存（**仅移入 Windows 回收站**，自动保护当前活跃会话与敏感文件） | `Alt+F` |
 | `contextHealth` | **🧠 上下文健康与 KV Cache 透视镜** | 模型栏紧凑微胶囊 + 透视面板：只读增量监控上下文占用水位与 **Prompt Cache 命中率断崖告警**，自动扫描超体积 Rules / Skills / MCP 配置并一键生成 `.antigravityignore` 瘦身建议 | `Alt+H` |
 | `notifier` | **🔔 智能任务通知中心** | 精准区分 **任务完成 / 等待人工审批 / 运行报错 / 配额满血恢复**；默认**前台聚焦静默、后台失焦自动提醒**，支持零外部文件 Web Audio 温和提示音、Windows 原生 Toast 与可选飞书/钉钉/Bark/通用 Webhook（默认关闭） | 控制中心 / `Alt+K` |
@@ -419,6 +419,7 @@ antigravity-enhancement-suite/
 ├── suite/                               # 核心底座与独立效率/诊断模块
 │   ├── modules.cjs / settings.cjs / api.mjs     # 19 模块统一注册表、持久化与严格同源回环 API
 │   ├── control-center.js / command-palette.js   # 控制中心与 Alt+K 全能命令面板
+│   ├── antigravity-telemetry.cjs                # 只读解析本地 Antigravity SQLite/Protobuf + transcript 精确 Usage（含 WAL 指纹缓存）
 │   ├── token-stats.{cjs,js}                     # Alt+T 总体 Token 统计引擎与 SVG 仪表盘
 │   ├── history-brain.cjs / history-search.js    # Alt+F 全文/正则历史检索与 Brain 回收站清理
 │   ├── context-health.{cjs,js}                  # Alt+H 上下文水位、KV Cache 监测与瘦身诊断
@@ -443,7 +444,7 @@ antigravity-enhancement-suite/
 
 - **100% 本地闭环、零遥测**：除安装器主动拉取 GitHub 源码/上游汉化词典、或您主动点击网络体检/配额刷新/中转请求/配置 Webhook 推送外，套件**绝不向任何第三方服务器发起静默上报或遥测**。全部配置与数据均保存在本机 `~/.gemini/antigravity-suite/`。
 - **数据诚实透明**：
-  - `Token 统计中心` 严格区分中转/反代接口返回的 **实测 (`calibrated`)** 与官方对话客户端侧 **估算 (`estimated`)**，并通过 `turnId` 幂等合并，绝不混同虚报或重复记账。
+  - `Token 统计中心` 对官方对话采用**严格只读（`readOnly + query_only`）**方式解析本地 `~/.gemini/antigravity/conversations/*.db`（原生 BigInt Protobuf 线协议解码）与 `transcript.jsonl` 提取 API 实测 Usage（新鲜输入、缓存读/写、回答输出与思考 Token 零重复计数，自动屏蔽负数 varint，并自带 WAL 增量指纹缓存存放在套件自身 `data/` 目录，绝不写入官方目录），与中转/反代实测合并统计；仅在缺少底层记录时才降级并明确标记为 `estimated` 估算。
   - `上下文健康透视` 仅做只读增量文件尾读取（配合 `realpath` 路径包含校验阻断符号链接/目录联接越界），绝不读取任何凭据或私钥。
   - `Brain 空间清理` 严格要求二次确认，默认跳过当前活跃会话及 `.pb`/`.key`/`.pem`/`accounts.json`/`.env*` 等保护文件，所有清理一律**移入 Windows 回收站**而非永久粉碎。
 - **纵深安全防护**：
@@ -472,4 +473,5 @@ powershell -ExecutionPolicy Bypass -File .\uninstall-all.ps1
 - 多账号热切加固机制与本地可选反代协议设计借鉴了开源项目 [lbjlaq/Antigravity-Manager](https://github.com/lbjlaq/Antigravity-Manager) 的工程实践。
 - 粉金异瞳 Gemini 猫娘角色造型灵感、定制 WAV 音效与反重力星辰拖尾设计致谢 MIT 开源项目 [oliverpan0755/antigravity-pet](https://github.com/oliverpan0755/antigravity-pet)（社区二创形象，非官方，详见 [`antigravity-gemini-pet/THIRD_PARTY_LICENSES.md`](./antigravity-gemini-pet/THIRD_PARTY_LICENSES.md)）。
 - v4.0 全量 106 项动作分类体系、A/B 双缓冲零闪烁渲染管线、公历/农历节日时段感知与桌面物理拖拽抛掷手感致谢 MIT 开源项目 [PC2005-cloud/dsh-pet](https://github.com/PC2005-cloud/dsh-pet)。
+- Antigravity 本地会话数据库（`conversations/*.db` SQLite + Protobuf 线协议解码、`transcript.jsonl` 降级解析、零重复计数公式、模型枚举映射表与 WAL 增量指纹缓存）精确 Token 统计方案借鉴并致谢开源项目 [jlcodes99/cockpit-tools](https://github.com/jlcodes99/cockpit-tools)。
 - 本项目采用 [MIT License](./LICENSE) 开源协议，欢迎 Star、提 Issue 或提交 PR 共建 Antigravity 生态！

@@ -1,4 +1,4 @@
-(()=>{if(window.__agyRendererBundleId==="5460aa266d763e9cfdec9e7188907f70336f83185d0c60d4c357eea21b622d45"&&window.__agySuite)return;if(window.__AGY_MODEL_SWITCHER?.getState().isSendingCustomChat)return;
+(()=>{if(window.__agyRendererBundleId==="5ae0dd96b84e92f1c4c37ab40dc73a1d09cebdb388d3a3ad875f21dc80d47ffa"&&window.__agySuite)return;if(window.__AGY_MODEL_SWITCHER?.getState().isSendingCustomChat)return;
 window.__agySuiteModules={i18n:function(){
 '__ANTIGRAVITY_CHINESE_LOCALIZATION_START__';
 (() => {
@@ -21820,8 +21820,13 @@ window.__agySuiteModules.tokenStats=function(){
     return text('全部来源', 'All Sources');
   }
 
-  function sourceHintText(src) {
-    if (src === 'official') return text('本地 DOM 估算', 'Local DOM Est.');
+  function sourceHintText(src, stats) {
+    if (src === 'official') {
+      if (stats?.meta?.telemetry?.active) {
+        return text('SQLite / Protobuf 实测', 'SQLite / Protobuf Usage');
+      }
+      return text('本地 DOM 估算', 'Local DOM Est.');
+    }
     if (src === 'relay') return text('中转 API Usage', 'Relay Usage');
     if (src === 'proxy') return text('反代网关转发', 'Gateway Proxy');
     return '';
@@ -22126,9 +22131,10 @@ window.__agySuiteModules.tokenStats=function(){
   }
 
   // ---------- 本地 HTTP API 通信 ----------
-  async function fetchBackendSummary(range = activeRange, source = activeSource) {
-    const url = `${API_BASE}?range=${encodeURIComponent(range)}&source=${encodeURIComponent(source)}`;
-    const res = await fetch(url, { method: 'GET', signal: AbortSignal.timeout(6000) });
+  async function fetchBackendSummary(range = activeRange, source = activeSource, forceRescan = false) {
+    const qs = `range=${encodeURIComponent(range)}&source=${encodeURIComponent(source)}${forceRescan ? '&refresh=1' : ''}`;
+    const url = `${API_BASE}?${qs}`;
+    const res = await fetch(url, { method: 'GET', signal: AbortSignal.timeout(30000) });
     const data = await res.json();
     if (!res.ok || !data.ok || !data.stats) throw new Error(data.error || 'Token stats service unavailable');
     return data.stats;
@@ -22176,13 +22182,14 @@ window.__agySuiteModules.tokenStats=function(){
     if (disposed) return getSummary(options);
     if (options.range && VALID_RANGES.includes(options.range)) activeRange = options.range;
     if (options.source) activeSource = options.source === 'all' ? 'all' : normalizeSource(options.source);
+    const forceRescan = Boolean(options.forceRescan || options.refresh);
     const seq = ++refreshSeq;
     const reqRange = activeRange;
     const reqSource = activeSource;
     const reqKey = `${reqRange}:${reqSource}`;
     loading = true;
     try {
-      const stats = await fetchBackendSummary(reqRange, reqSource);
+      const stats = await fetchBackendSummary(reqRange, reqSource, forceRescan);
       if (disposed || seq !== refreshSeq || reqRange !== activeRange || reqSource !== activeSource) {
         return stats;
       }
@@ -22215,8 +22222,10 @@ window.__agySuiteModules.tokenStats=function(){
     const reqSource = activeSource;
     const reqKey = `${reqRange}:${reqSource}`;
     const localSnap = computeLocalSummary({ range: reqRange, source: reqSource });
-    updateSidebarBadge(localSnap);
-    if (isOpen()) renderModal();
+    if (!backendOnline || !cachedSummary?.meta?.telemetry?.active) {
+      updateSidebarBadge(localSnap);
+      if (isOpen()) renderModal();
+    }
 
     return postBackendAction({
       action: 'record',
@@ -22484,6 +22493,7 @@ window.__agySuiteModules.tokenStats=function(){
     addRow(text('输出 Token', 'Output'), formatExact(item.outputTokens));
     addRow(text('输入 Token', 'Input'), formatExact(item.inputTokens));
     if (item.cacheReadTokens > 0) addRow(text('缓存读取', 'Cache Read'), formatExact(item.cacheReadTokens));
+    if (item.cacheWriteTokens > 0) addRow(text('缓存写入', 'Cache Write'), formatExact(item.cacheWriteTokens));
     if (item.thinkingTokens > 0) addRow(text('思考 Token', 'Thinking'), formatExact(item.thinkingTokens));
 
     const div = document.createElement('div');
@@ -22718,10 +22728,16 @@ window.__agySuiteModules.tokenStats=function(){
     h2.textContent = text('Token 用量统计中心', 'Token Usage Analytics');
     const sub = document.createElement('p');
     sub.className = 'agy-tstats-sub';
-    sub.textContent = text(
-      '100% 本地统计 · 零遥测 · 严格区分 API 实测 Usage 与本地估算',
-      '100% local · Zero telemetry · Verified API Usage and local estimates strictly separated'
-    );
+    const telemetryActive = Boolean(stats.meta?.telemetry?.active);
+    sub.textContent = telemetryActive
+      ? text(
+          '100% 本地只读解析 · 官方会话 SQLite/Protobuf 精确 Usage + 中转/反代实测',
+          '100% local read-only · Exact Antigravity SQLite/Protobuf usage + Relay & Proxy'
+        )
+      : text(
+          '100% 本地统计 · 零遥测 · 严格区分 API 实测 Usage 与本地估算',
+          '100% local · Zero telemetry · Verified API Usage and local estimates strictly separated'
+        );
     titleBox.append(h2, sub);
     titleWrap.append(logo, titleBox);
 
@@ -22732,9 +22748,9 @@ window.__agySuiteModules.tokenStats=function(){
     refreshBtn.id = 'agy-tstats-refresh-btn';
     refreshBtn.className = 'agy-tstats-icon-btn';
     refreshBtn.textContent = '↻';
-    refreshBtn.title = text('刷新统计', 'Refresh stats');
+    refreshBtn.title = text('强制重新扫描统计', 'Force rescan & refresh stats');
     refreshBtn.setAttribute('aria-label', text('刷新统计', 'Refresh stats'));
-    refreshBtn.onclick = () => refresh();
+    refreshBtn.onclick = () => refresh({ forceRescan: true });
 
     const closeBtn = document.createElement('button');
     closeBtn.type = 'button';
@@ -22829,6 +22845,7 @@ window.__agySuiteModules.tokenStats=function(){
     k1Sub.className = 'agy-tstats-kpi-sub';
     const extraParts = [];
     if (t.cacheReadTokens > 0) extraParts.push(`${text('缓存读', 'Cache')} ${formatCompact(t.cacheReadTokens)}`);
+    if (t.cacheWriteTokens > 0) extraParts.push(`${text('缓存写', 'C.Write')} ${formatCompact(t.cacheWriteTokens)}`);
     if (t.thinkingTokens > 0) extraParts.push(`${text('思考', 'Think')} ${formatCompact(t.thinkingTokens)}`);
     k1Sub.textContent = extraParts.length
       ? extraParts.join(' · ')
@@ -23090,7 +23107,7 @@ window.__agySuiteModules.tokenStats=function(){
       nameEl.textContent = sourceDisplayName(s);
       const hintEl = document.createElement('span');
       hintEl.className = 'agy-tstats-src-hint';
-      hintEl.textContent = sourceHintText(s);
+      hintEl.textContent = sourceHintText(s, stats);
       txtWrap.append(nameEl, hintEl);
       left.append(dot, txtWrap);
 
@@ -23130,10 +23147,15 @@ window.__agySuiteModules.tokenStats=function(){
     hRow.append(calSummary, estSummary);
     const hNote = document.createElement('div');
     hNote.className = 'agy-tstats-honesty-note';
-    hNote.textContent = text(
-      '口径说明：中转站与反代网关返回官方 Usage 时标记为「实测」；官方桌面端未开放精确计费返回，仅按本地字符模型估算并明确标记为「估算」，绝不混淆虚报。',
-      'Transparency: Relay & proxy responses with upstream usage are tagged Verified; official chat estimates are clearly tagged Estimated and never mixed.'
-    );
+    hNote.textContent = telemetryActive
+      ? text(
+          '口径说明：官方对话只读解析本地 Antigravity 会话库（conversations/*.db Protobuf 与 transcript.jsonl）提取真实 API Usage（含缓存读/写与思考 Token，零重复计数）；中转站与反代同步记录上游实测 Usage，仅在缺少底层记录时降级标记为「估算」。',
+          'Transparency: Official usage is parsed read-only from local Antigravity conversations/*.db Protobuf & transcript.jsonl (exact input, cache read/write, output & thinking, zero double-counting), unified with Relay & Proxy upstream usage.'
+        )
+      : text(
+          '口径说明：中转站与反代网关返回官方 Usage 时标记为「实测」；未检测到本地会话库时，官方对话按本地字符模型估算并明确标记为「估算」，绝不混淆虚报。',
+          'Transparency: Relay & proxy responses with upstream usage are tagged Verified; when local Antigravity DB telemetry is unavailable, official chat estimates are clearly tagged Estimated.'
+        );
     honesty.append(hRow, hNote);
     srcCard.appendChild(honesty);
 
@@ -23148,12 +23170,18 @@ window.__agySuiteModules.tokenStats=function(){
     statusEl.className = 'agy-tstats-status';
     statusEl.setAttribute('role', 'status');
     statusEl.dataset.error = String(statusError);
+    const telMeta = stats.meta?.telemetry;
     statusEl.textContent = statusNotice || (
       backendOnline
-        ? text(
-            `本地存储 data/token-stats.json · 共 ${stats.meta?.totalStoredEvents || 0} 条记录`,
-            `Local data/token-stats.json · ${stats.meta?.totalStoredEvents || 0} records`
-          )
+        ? (telemetryActive
+            ? text(
+                `只读解析 ${telMeta.conversationsScanned} 个 Antigravity 会话（${telMeta.dbCount} DB）· 中转/反代 ${stats.meta?.totalStoredEvents || 0} 条`,
+                `Read-only scan: ${telMeta.conversationsScanned} Antigravity chats (${telMeta.dbCount} DB) · ${stats.meta?.totalStoredEvents || 0} stored`
+              )
+            : text(
+                `本地存储 data/token-stats.json · 共 ${stats.meta?.totalStoredEvents || 0} 条记录`,
+                `Local data/token-stats.json · ${stats.meta?.totalStoredEvents || 0} records`
+              ))
         : text(
             `本地缓存模式 · 共 ${stats.meta?.totalStoredEvents || 0} 条记录`,
             `Local cache mode · ${stats.meta?.totalStoredEvents || 0} records`
@@ -23167,9 +23195,11 @@ window.__agySuiteModules.tokenStats=function(){
       const confirmBar = document.createElement('div');
       confirmBar.className = 'agy-tstats-confirm-bar';
       const promptTxt = document.createElement('span');
-      promptTxt.textContent = activeSource === 'all'
-        ? text('确认清空全部统计数据？', 'Reset ALL token stats?')
-        : text(`确认清空「${sourceDisplayName(activeSource)}」数据？`, `Reset ${sourceDisplayName(activeSource)} stats?`);
+      promptTxt.textContent = telemetryActive
+        ? text('清空本地记录？（仅清 data/token-stats.json，不改动官方会话库）', 'Clear local log? (data/token-stats.json only; official DB untouched)')
+        : activeSource === 'all'
+          ? text('确认清空全部统计数据？', 'Reset ALL token stats?')
+          : text(`确认清空「${sourceDisplayName(activeSource)}」数据？`, `Reset ${sourceDisplayName(activeSource)} stats?`);
       const yesBtn = document.createElement('button');
       yesBtn.type = 'button';
       yesBtn.id = 'agy-tstats-confirm-reset-btn';
@@ -31645,4 +31675,4 @@ if(!window.__agyReverseProxy&&window.__agySuiteModules?.reverseProxy&&(!Array.is
 
 if(!window.__agyCommandPalette&&window.__agySuiteSettings?.commandPalette!==false&&window.__agySuiteModules?.commandPalette&&(!Array.isArray(window.__agySuiteSettings?.installedModules)||window.__agySuiteSettings.installedModules.includes('commandPalette'))){window.__agySuiteModules.commandPalette();}
 
-window.__agyRendererBundleId="5460aa266d763e9cfdec9e7188907f70336f83185d0c60d4c357eea21b622d45";})();
+window.__agyRendererBundleId="5ae0dd96b84e92f1c4c37ab40dc73a1d09cebdb388d3a3ad875f21dc80d47ffa";})();

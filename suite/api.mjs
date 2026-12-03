@@ -410,9 +410,10 @@ export async function handleSuiteApi(req, res, pathname) {
       if (req.method === 'GET') {
         const range = reqUrl.searchParams.get('range') || '30d';
         const source = reqUrl.searchParams.get('source') || 'all';
+        const forceRescan = reqUrl.searchParams.get('refresh') === '1' || reqUrl.searchParams.get('refresh') === 'true';
         const exp = (reqUrl.searchParams.get('export') || '').toLowerCase();
         if (exp === 'csv') {
-          const csv = tokenStats.exportCsv({ range, source });
+          const csv = tokenStats.exportCsv({ range, source, forceRescan });
           res.writeHead(200, {
             'Content-Type': 'text/csv; charset=utf-8',
             'Content-Disposition': 'attachment; filename="antigravity-token-stats.csv"',
@@ -422,10 +423,10 @@ export async function handleSuiteApi(req, res, pathname) {
           return true;
         }
         if (exp === 'json') {
-          send(200, { ok: true, export: tokenStats.exportJson({ range, source }) });
+          send(200, { ok: true, export: tokenStats.exportJson({ range, source, forceRescan }) });
           return true;
         }
-        send(200, { ok: true, stats: tokenStats.getSummary({ range, source }) });
+        send(200, { ok: true, stats: tokenStats.getSummary({ range, source, forceRescan }) });
         return true;
       }
       if (req.method !== 'POST') {

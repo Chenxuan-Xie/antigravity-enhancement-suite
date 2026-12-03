@@ -84,7 +84,7 @@
 <p align="center">
   <img src="../../assets/showcase-token-stats.png" width="100%" alt="Left: light-theme Token Usage Analytics Hub (Alt+T) with calibrated vs estimated labeling, integer Y-axis trend chart and model rankings; Right: dark-theme Context Health and KV Cache cliff-drop monitor (Alt+H)" />
   <br />
-  <sub>▲ <strong>📊 Token Usage Analytics (<code>Alt+T</code>) &amp; 🧠 Context Health Monitor (<code>Alt+H</code>)</strong>: Left panel aggregates Official (estimated), Relay API (calibrated), and Reverse Proxy (calibrated) turns with strict <em>Calibrated vs. Estimated</em> badges and BOM-CSV export; right dark view tracks live context headroom, <strong>KV Prompt Cache cliff-drop alerts</strong>, and Rules/Skills/MCP bloat recommendations.</sub>
+  <sub>▲ <strong>📊 Token Usage Analytics (<code>Alt+T</code>) &amp; 🧠 Context Health Monitor (<code>Alt+H</code>)</strong>: Left panel runs a <code>cockpit-tools</code>-inspired <strong>read-only local SQLite/Protobuf + <code>transcript.jsonl</code> exact telemetry scanner</strong> to recover API-reported Official Antigravity usage (fresh input, cache read/write, response output &amp; thinking tokens with zero double-counting) unified with Relay API &amp; Proxy turns plus BOM-CSV/JSON export; right dark view tracks live context headroom, <strong>KV Prompt Cache cliff-drop alerts</strong>, and Rules/Skills/MCP bloat recommendations.</sub>
 </p>
 
 ### 🧭 Ecosystem Productivity &amp; Diagnostics Suite (History · Doctor · Notifier · Mermaid)
@@ -232,7 +232,7 @@ All 19 modules are registered in [`suite/modules.cjs`](../../suite/modules.cjs).
 
 | Module ID | Name | Key Capabilities | Shortcut |
 | :--- | :--- | :--- | :---: |
-| `tokenStats` | **📊 Token Usage Analytics Hub** | Unified local analytics across **Official (estimated)**, **Relay (calibrated)**, and **Proxy (calibrated)** turns (incl. cache-read &amp; thinking tokens), `turnId` idempotent deduplication, interactive SVG trend chart, model rankings &amp; BOM-CSV/JSON export | `Alt+T` |
+| `tokenStats` | **📊 Token Usage Analytics Hub** | Read-only local scanner inspired by `cockpit-tools`: parses Antigravity `conversations/*.db` (SQLite + zero-dep Protobuf) &amp; `transcript.jsonl` for **exact API-reported Official usage** (input, cache read/write, output &amp; thinking, zero double-counting + WAL incremental fingerprint cache), unified with Relay &amp; Proxy turns, canonical model aliases, SVG trend charts, model rankings &amp; BOM-CSV/JSON export | `Alt+T` |
 | `historySearch` | **🔍 History Search &amp; Brain Cleaner** | Instant cross-session full-text &amp; ReDoS-hardened regex search across local transcripts &amp; artifacts, plus visual Brain storage scanner sending stale cache safely to **Windows Recycle Bin** while protecting active chats &amp; credentials | `Alt+F` |
 | `contextHealth` | **🧠 Context Health &amp; KV Cache Monitor** | Compact model-bar pill + diagnostic modal: incremental read-only tracking of context headroom, **KV Prompt Cache cliff-drop alerts**, bloated Rules/Skills/MCP ranking &amp; one-click `.antigravityignore` recommendations | `Alt+H` |
 | `notifier` | **🔔 Smart Task Notifier** | Distinct alerts for **Completed / Approval Needed / Error / Quota Recovered**; **silent while focused, notifies in background** via zero-asset Web Audio chimes, Windows Native Toast &amp; optional Feishu/DingTalk/Bark/Generic webhooks (off by default) | Control Center / `Alt+K` |
@@ -417,6 +417,7 @@ antigravity-enhancement-suite/
 ├── suite/                               # Core base + modular productivity & diagnostic engines
 │   ├── modules.cjs / settings.cjs / api.mjs     # 19-module catalog, settings & same-origin loopback API
 │   ├── control-center.js / command-palette.js   # Control Center & Alt+K Command Palette
+│   ├── antigravity-telemetry.cjs                # Read-only Antigravity SQLite/Protobuf & transcript exact usage scanner (WAL-cached)
 │   ├── token-stats.{cjs,js}                     # Alt+T Token Usage Analytics & SVG dashboard
 │   ├── history-brain.cjs / history-search.js    # Alt+F Full-text/regex search & Recycle Bin cleaner
 │   ├── context-health.{cjs,js}                  # Alt+H Context headroom, KV cache & bloat monitor
@@ -441,7 +442,7 @@ antigravity-enhancement-suite/
 
 - **100% Local-First &amp; Zero Telemetry**: Aside from installer/dictionary updates and actions you explicitly trigger (network probes, quota refreshes, relay requests, or opt-in webhooks), the suite never phones home. All state lives strictly under `~/.gemini/antigravity-suite/`.
 - **Honest Metrics &amp; Safe File Operations**:
-  - **Token Analytics** strictly separates upstream-reported **Calibrated** turns (relay/proxy) from local client-side **Estimated** turns (official) and deduplicates via `turnId` so numbers are never inflated or double-counted.
+  - **Token Analytics** reads local `~/.gemini/antigravity/conversations/*.db` strictly **read-only (`readOnly + query_only`)** via a zero-dependency BigInt Protobuf decoder plus `transcript.jsonl` fallback to extract exact API-reported Official usage (fresh input, cache read/write, response output &amp; thinking with zero double-counting, negative varint clamping, and a WAL-aware incremental cache kept exclusively under the suite's own `data/` folder), merged seamlessly with Relay &amp; Proxy upstream usage; turns fall back to `Estimated` only when underlying telemetry is absent.
   - **Context Health** performs read-only incremental tail reads with unconditional `realpath` containment checks (blocking symlinks/NTFS junctions) and never touches credentials.
   - **Brain Cleaner** requires explicit two-step confirmation, protects the active session and `.pb`/`.key`/`.pem`/`accounts.json`/`.env*` files, and moves items strictly to the **Windows Recycle Bin**.
 - **Defense in Depth**:
@@ -470,4 +471,5 @@ This removes external launch hooks, optional scheduled tasks, suite-managed plug
 - Multi-account hot-switch hardening and opt-in local reverse proxy design draw inspiration from [lbjlaq/Antigravity-Manager](https://github.com/lbjlaq/Antigravity-Manager).
 - Anime heterochromia Gemini catgirl design inspiration, custom WAV SFX, and anti-gravity starlight glide effects draw from MIT-licensed [oliverpan0755/antigravity-pet](https://github.com/oliverpan0755/antigravity-pet) (community fan art, non-official; see [`antigravity-gemini-pet/THIRD_PARTY_LICENSES.md`](../../antigravity-gemini-pet/THIRD_PARTY_LICENSES.md)).
 - The v4.0 106-action catalog architecture, A/B double-buffered flicker-free crossfade rendering, solar/lunar calendar context, and spring-physics feel draw inspiration from MIT-licensed [PC2005-cloud/dsh-pet](https://github.com/PC2005-cloud/dsh-pet).
+- Exact local Antigravity token telemetry (`conversations/*.db` read-only SQLite + Protobuf wire decoding, `transcript.jsonl` fallback, zero-double-counting usage accounting, canonical model enum mapping, and WAL-aware incremental caching) draws inspiration from [jlcodes99/cockpit-tools](https://github.com/jlcodes99/cockpit-tools).
 - Released under the [MIT License](../../LICENSE). Stars, issues, and PRs are always welcome!

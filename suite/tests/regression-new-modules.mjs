@@ -241,6 +241,204 @@ try {
       'token-stats handles prototype-chain model names (__proto__/constructor/toString) safely across archival eviction'
     );
     delete process.env.AGY_TOKEN_STATS_MAX_EVENTS;
+
+    // 2B. suite/antigravity-telemetry.cjs — SQLite + Protobuf zero-double-counting + transcript fallback + reconciliation
+    const agyTelemetry = require(path.join(root, 'suite', 'antigravity-telemetry.cjs'));
+    const { DatabaseSync } = require('node:sqlite');
+
+    const encodeVarint = (val) => {
+      let n = BigInt.asUintN(64, BigInt(val));
+      const out = [];
+      do {
+        let b = Number(n & 0x7fn);
+        n >>= 7n;
+        if (n > 0n) b |= 0x80;
+        out.push(b);
+      } while (n > 0n);
+      return Buffer.from(out);
+    };
+    const pbVarint = (fieldNum, val) => Buffer.concat([encodeVarint((fieldNum << 3) | 0), encodeVarint(val)]);
+    const pbBytes = (fieldNum, buf) => {
+      const b = Buffer.isBuffer(buf) ? buf : Buffer.from(String(buf), 'utf8');
+      return Buffer.concat([encodeVarint((fieldNum << 3) | 2), encodeVarint(b.length), b]);
+    };
+
+    const mockAgyDir = path.join(tmpRoot, 'mock-antigravity');
+    const mockConvDir = path.join(mockAgyDir, 'conversations');
+    const mockBrainDir = path.join(mockAgyDir, 'brain');
+    fs.mkdirSync(mockConvDir, { recursive: true });
+    fs.mkdirSync(path.join(mockBrainDir, 'conv-tr-only', '.system_generated', 'logs'), { recursive: true });
+
+    const nowSec = Math.floor(Date.now() / 1000) - 60;
+    const dbPath = path.join(mockConvDir, 'conv-sql-1.db');
+    const db = new DatabaseSync(dbPath);
+    db.exec('CREATE TABLE steps (idx INTEGER, step_type INTEGER, metadata BLOB);');
+    db.exec('CREATE TABLE gen_metadata (data BLOB);');
+
+    // Step 1: explicit f10 responseOutput + f9 thinking + f2 fresh + f5 cacheRead + f4 cacheWrite (zero double-counting)
+    const usageStep1 = Buffer.concat([
+      pbVarint(1, 1535), // MODEL_PLACEHOLDER_M535 -> gemini-4-neon-xhigh
+      pbVarint(2, 2000), // freshInput
+      pbVarint(3, 300),  // raw combined output = 180 + 120
+      pbVarint(4, 500),  // cacheWrite
+      pbVarint(5, 14000), // cacheRead
+      pbVarint(6, 24),   // Google Gemini
+      pbVarint(9, 120),  // thinking
+      pbVarint(10, 180), // responseOutput
+    ]);
+    const metaStep1 = Buffer.concat([
+      pbBytes(1, Buffer.concat([pbVarint(1, nowSec), pbVarint(2, 0)])),
+      pbBytes(9, usageStep1),
+    ]);
+
+    // Step 2: no f10, f3=250 & f9=100 -> responseOutput=150, plus negative two's complement varint (-1) on f4 -> clamped to 0
+    const usageStep2 = Buffer.concat([
+      pbVarint(1, 1427), // gemini-4-carbon-high
+      pbVarint(2, 1000),
+      pbVarint(3, 250),
+      pbVarint(4, -1n), // negative varint must clamp to 0
+      pbVarint(5, 5000),
+      pbVarint(9, 100),
+    ]);
+    const metaStep2 = Buffer.concat([
+      pbBytes(1, Buffer.concat([pbVarint(1, nowSec + 5), pbVarint(2, 0)])),
+      pbBytes(9, usageStep2),
+    ]);
+
+    const insStep = db.prepare('INSERT INTO steps (idx, step_type, metadata) VALUES (?, ?, ?)');
+    insStep.run(1, 15, metaStep1);
+    insStep.run(2, 15, metaStep2);
+    insStep.run(3, 7, metaStep1); // non-PLANNER_RESPONSE step_type=7 must be ignored
+
+    // gen_metadata for step 1: TTFT 2.4s, streaming duration 1.5s -> 180 / 1.5s = 120.0 tok/s
+    const genInner1 = Buffer.concat([
+      pbVarint(3, 1535),
+      pbBytes(11, Buffer.concat([pbVarint(1, 2), pbVarint(2, 400000000)])), // 2400 ms TTFT
+      pbBytes(12, Buffer.concat([pbVarint(1, 1), pbVarint(2, 500000000)])), // 1500 ms streaming
+      pbBytes(19, 'gemini-4-neon'),
+      pbBytes(20, Buffer.concat([pbBytes(1, 'model_enum'), pbBytes(2, 'MODEL_PLACEHOLDER_M535')])),
+    ]);
+    const genRow1 = Buffer.concat([pbBytes(1, genInner1), pbBytes(2, encodeVarint(1))]);
+    db.prepare('INSERT INTO gen_metadata (data) VALUES (?)').run(genRow1);
+    db.close();
+
+    // Transcript-only fallback conversation
+    const trFile = path.join(mockBrainDir, 'conv-tr-only', '.system_generated', 'logs', 'transcript.jsonl');
+    fs.writeFileSync(
+      trFile,
+      JSON.stringify({
+        type: 'PLANNER_RESPONSE',
+        step_index: 0,
+        created_at: new Date((nowSec + 10) * 1000).toISOString(),
+        model: 'claude-sonnet-4-6-thinking',
+        input_tokens: 400,
+        cache_read_tokens: 1600,
+        output_tokens: 200,
+        thinking_tokens: 80,
+      }) + '\n',
+      'utf8'
+    );
+
+    const telCacheFile = path.join(tmpRoot, 'tel-cache.json');
+    agyTelemetry.clearMemoryCache();
+    const scan1 = agyTelemetry.scanAntigravityUsage({ antigravityDir: mockAgyDir, cacheFile: telCacheFile });
+    check(
+      scan1.enabled && scan1.dbCount === 1 && scan1.transcriptCount === 1 && scan1.turns.length === 3,
+      'antigravity-telemetry scans SQLite step_type=15 + transcript fallback with exact turn count'
+    );
+
+    const t1 = scan1.turns.find((t) => t.turnId === 'agy:conv-sql-1:1');
+    const t2 = scan1.turns.find((t) => t.turnId === 'agy:conv-sql-1:2');
+    const t3 = scan1.turns.find((t) => t.turnId === 'agy:conv-tr-only:0');
+    check(
+      t1 &&
+        t1.modelId === 'gemini-4-neon-xhigh' &&
+        t1.modelName === 'Gemini 4 Neon (Extra High)' &&
+        t1.inputTokens === 16500 &&
+        t1.cacheReadTokens === 14000 &&
+        t1.cacheWriteTokens === 500 &&
+        t1.outputTokens === 300 &&
+        t1.thinkingTokens === 120 &&
+        t1.totalTokens === 16800 &&
+        t1.ttftMs === 2400 &&
+        t1.tokPerSec === 120 &&
+        t1.calibrated === true,
+      'antigravity-telemetry decodes Protobuf UsageProto without double-counting and resolves Neon XHigh + TTFT + speed'
+    );
+    check(
+      t2 &&
+        t2.modelId === 'gemini-4-carbon-high' &&
+        t2.cacheWriteTokens === 0 &&
+        t2.inputTokens === 6000 &&
+        t2.outputTokens === 250 &&
+        t2.thinkingTokens === 100 &&
+        t2.totalTokens === 6250,
+      'antigravity-telemetry clamps negative varints to 0 and derives responseOutput from f3 - f9 when f10 is absent'
+    );
+    check(
+      t3 &&
+        t3.modelId === 'claude-sonnet-4-6-thinking' &&
+        t3.inputTokens === 2000 &&
+        t3.cacheReadTokens === 1600 &&
+        t3.outputTokens === 200 &&
+        t3.thinkingTokens === 80 &&
+        t3.totalTokens === 2200 &&
+        t3.calibrated === true,
+      'antigravity-telemetry parses transcript.jsonl PLANNER_RESPONSE fallback without double-counting thinking tokens'
+    );
+
+    // Disk cache hit verification
+    agyTelemetry.clearMemoryCache();
+    const scan2 = agyTelemetry.scanAntigravityUsage({ antigravityDir: mockAgyDir, cacheFile: telCacheFile });
+    check(
+      scan2.cacheHits === 2 && scan2.reparsed === 0 && scan2.turns.length === 3,
+      'antigravity-telemetry incremental fingerprint disk cache hits 100% without reparsing unchanged files'
+    );
+
+    // Reconciliation with token-stats.cjs: replaces DOM-estimated official turns while preserving relay turns
+    tokenStats.resetStats({ source: 'all' });
+    tokenStats.recordTurn({
+      turnId: 'dom-est-1',
+      source: 'official',
+      modelName: 'Gemini 4 Neon极高',
+      inputTokens: 0,
+      outputTokens: 999,
+      calibrated: false,
+    });
+    tokenStats.recordTurn({
+      turnId: 'relay-keep-1',
+      source: 'relay',
+      modelName: 'Claude Opus 4.6',
+      inputTokens: 500,
+      outputTokens: 100,
+      calibrated: true,
+    });
+    const aliasCheck = tokenStats.sanitizeTurn({
+      source: 'official',
+      modelName: 'Gemini 4 Neon极高',
+      outputTokens: 50,
+    });
+    check(
+      aliasCheck.modelId === 'gemini-4-neon-xhigh' && aliasCheck.modelName === 'Gemini 4 Neon (Extra High)',
+      'token-stats canonicalizes translated Chinese model aliases (Gemini 4 Neon极高 -> Gemini 4 Neon (Extra High))'
+    );
+
+    const unified = tokenStats.getSummary({
+      range: 'all',
+      source: 'all',
+      antigravityDir: mockAgyDir,
+      telemetryCacheFile: telCacheFile,
+    });
+    check(
+      unified.meta.telemetry.active === true &&
+        unified.totals.turns === 4 &&
+        unified.totals.calibratedTurns === 4 &&
+        unified.totals.estimatedTurns === 0 &&
+        unified.totals.totalTokens === 16800 + 6250 + 2200 + 600 &&
+        unified.bySource.official.turns === 3 &&
+        unified.bySource.relay.turns === 1,
+      'token-stats reconciles SQLite/transcript official telemetry with relay turns while replacing DOM estimates (zero double-counting)'
+    );
   }
 
   // =========================================================================
