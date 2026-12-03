@@ -1,4 +1,4 @@
-(()=>{if(window.__agyRendererBundleId==="5cedbdf26daae5565cb898bdb004910527cdb99a19e91687ee2029f1b26f9a04"&&window.__agySuite)return;if(window.__AGY_MODEL_SWITCHER?.getState().isSendingCustomChat)return;
+(()=>{if(window.__agyRendererBundleId==="14a9a6bb612e434fff6f730e4106700332b21e8950af6cb2fc9fb08418517efe"&&window.__agySuite)return;if(window.__AGY_MODEL_SWITCHER?.getState().isSendingCustomChat)return;
 window.__agySuiteModules={i18n:function(){
 '__ANTIGRAVITY_CHINESE_LOCALIZATION_START__';
 (() => {
@@ -10125,6 +10125,7 @@ window.__agySuiteModules.geminiPet=function(){
     sizePx: DEFAULT_SIZE_PX,
     scalePreset: 'compact',
     positionMode: 'composer', // 'composer' | 'free'
+    composerOffsetRight: 12, // 贴靠聊天框顶边时距右边缘的水平偏移（支持沿输入框顶边左右微调同时保持自动高度跟随）
     rx: null,
     ry: null,
     facing: 1, // 1 = 默认面向, -1 = 镜像
@@ -10527,6 +10528,9 @@ window.__agySuiteModules.geminiPet=function(){
   let particlesLayerEl = null;
   let menuEl = null;
   let observer = null;
+  let composerResizeObserver = null;
+  let observedComposerEls = [];
+  let alignRafId = 0;
   let periodicTimer = null;
   let quotaPollTimer = null;
   const cleanups = [];
@@ -11992,10 +11996,12 @@ window.__agySuiteModules.geminiPet=function(){
     return activeAura || fxGlowAlpha > 0.02 || fxParticles.length > 0 || trailRibbonA.length > 0 || shockwaves.length > 0;
   }
 
-  // ---- 停靠定位（默认精准贴靠聊天输入框右上方，支持任意拖拽与一键回位） ----
-  function findComposerRect() {
+  // ---- 停靠定位（始终自动贴合聊天输入框顶边：粘贴图片/多行输入变高/侧栏伸缩时零延迟跟随对齐） ----
+  function findComposerTarget() {
     const selectors = [
       '[data-testid="agent-input-box"]',
+      '#antigravity\\.agentSidePanelInputBox',
+      '.surface-composer',
       'form textarea[placeholder]',
       '[contenteditable="true"][role="textbox"]',
       '.chat-input-box',
@@ -12005,18 +12011,87 @@ window.__agySuiteModules.geminiPet=function(){
       const nodes = document.querySelectorAll(sel);
       for (const el of nodes) {
         const r = el.getBoundingClientRect();
-        if (r.width >= 220 && r.height >= 30 && r.bottom > 120 && r.top < window.innerHeight) {
-          // 若命中内部 textbox，尽量向上找到外层圆角输入框容器
-          const container = el.closest('[data-testid="agent-input-box"], form, .rounded-2xl, .rounded-xl') || el;
-          const cr = container.getBoundingClientRect();
-          if (cr.width >= 220 && cr.width <= window.innerWidth * 0.96 && cr.height <= 360) {
-            return cr;
+        if (r.width >= 200 && r.height >= 26 && r.bottom > 100 && r.top < window.innerHeight) {
+          const boxEl = el.closest('[data-testid="agent-input-box"]') || el.closest('form, .surface-composer, .rounded-2xl, .rounded-xl') || el;
+          const cardEl =
+            boxEl.querySelector?.('.surface-composer, [id="antigravity.agentSidePanelInputBox"]') ||
+            (boxEl.matches?.('.surface-composer') ? boxEl : null);
+          const br = boxEl.getBoundingClientRect();
+          const cr = cardEl ? cardEl.getBoundingClientRect() : null;
+          const validBox = br.width >= 200 && br.width <= window.innerWidth * 0.98 && br.height <= window.innerHeight * 0.88;
+          const validCard = cr && cr.width >= 200 && cr.height >= 26 && cr.height <= window.innerHeight * 0.88;
+          if (validBox || validCard) {
+            // 取整体外框与输入卡片两者更靠上的顶边，避免图片预览条/附件条展开时遮住内容
+            const top = validBox && validCard ? Math.min(br.top, cr.top) : (validBox ? br.top : cr.top);
+            const left = validCard ? cr.left : br.left;
+            const right = validCard ? cr.right : br.right;
+            const bottom = validCard ? cr.bottom : br.bottom;
+            const hostEl = boxEl.closest?.('[data-testid="conversation-view"]') || boxEl.parentElement || null;
+            return {
+              boxEl,
+              cardEl,
+              hostEl,
+              rect: { left, top, right, bottom, width: right - left, height: bottom - top },
+            };
           }
-          return r;
+          return {
+            boxEl: el,
+            cardEl: null,
+            hostEl: el.parentElement || null,
+            rect: { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height },
+          };
         }
       }
     }
     return null;
+  }
+
+  function findComposerRect() {
+    return findComposerTarget()?.rect || null;
+  }
+
+  function computeComposerCoords(cr) {
+    const sz = prefs.sizePx;
+    if (!cr) {
+      return clampCoords(window.innerWidth - sz - 24, window.innerHeight - sz - 116);
+    }
+    const maxOffset = Math.max(12, cr.width - sz - 8);
+    const offsetR = Math.max(8, Math.min(maxOffset, Number.isFinite(Number(prefs.composerOffsetRight)) ? Number(prefs.composerOffsetRight) : 12));
+    // 鞋底基线精确贴合输入框最顶沿（含粘贴图片/附件条扩展后的新顶沿）
+    return clampCoords(cr.right - sz - offsetR, cr.top - sz * FEET_RATIO + 4);
+  }
+
+  function scheduleComposerAlign() {
+    if (disposed || alignRafId) return;
+    alignRafId = requestAnimationFrame(() => {
+      alignRafId = 0;
+      if (disposed) return;
+      syncPositionForResize();
+    });
+  }
+
+  function ensureComposerObserver() {
+    if (disposed || typeof ResizeObserver !== 'function') return;
+    const target = findComposerTarget();
+    if (!target) return;
+    const nextEls = [target.boxEl, target.cardEl, target.hostEl].filter(Boolean);
+    const unchanged =
+      nextEls.length === observedComposerEls.length &&
+      nextEls.every((el, idx) => el === observedComposerEls[idx] && el.isConnected);
+    if (unchanged && composerResizeObserver) return;
+
+    try { composerResizeObserver?.disconnect(); } catch {}
+    composerResizeObserver = new ResizeObserver(() => {
+      if (disposed) return;
+      scheduleComposerAlign();
+    });
+    observedComposerEls = [];
+    for (const el of nextEls) {
+      try {
+        composerResizeObserver.observe(el);
+        observedComposerEls.push(el);
+      } catch {}
+    }
   }
 
   function clampCoords(nx, ny) {
@@ -12045,28 +12120,20 @@ window.__agySuiteModules.geminiPet=function(){
 
   function dockToComposer(announce = false) {
     prefs.positionMode = 'composer';
+    prefs.composerOffsetRight = 12;
     prefs.rx = null;
     prefs.ry = null;
     vx = 0;
     vy = 0;
     isFalling = false;
     roamMode = 'idle';
-    const sz = prefs.sizePx;
+    ensureComposerObserver();
     const cr = findComposerRect();
-    let targetX;
-    let targetY;
-    if (cr) {
-      targetX = cr.right - sz - 12;
-      // 鞋底贴合输入框顶边（减去微小透明底部留白）
-      targetY = cr.top - sz * FEET_RATIO + 4;
-    } else {
-      targetX = window.innerWidth - sz - 24;
-      targetY = window.innerHeight - sz - 116;
-    }
-    const clamped = clampCoords(targetX, targetY);
+    const clamped = computeComposerCoords(cr);
     x = clamped.x;
     y = clamped.y;
     applyRootPosition();
+    if (menuOpen) positionMenu();
     savePrefs();
     if (announce) {
       squashX = 1.15;
@@ -12077,25 +12144,37 @@ window.__agySuiteModules.geminiPet=function(){
   }
 
   function syncPositionForResize() {
-    if (isDragging || isFalling || roamMode === 'walk') return;
+    if (isDragging || isFalling) return;
     if (prefs.positionMode === 'composer') {
-      const sz = prefs.sizePx;
+      ensureComposerObserver();
       const cr = findComposerRect();
-      if (cr) {
-        const c = clampCoords(cr.right - sz - 12, cr.top - sz * FEET_RATIO + 4);
-        x = c.x;
-        y = c.y;
-      } else {
-        const c = clampCoords(window.innerWidth - sz - 24, window.innerHeight - sz - 116);
-        x = c.x;
-        y = c.y;
+      if (roamMode === 'walk') {
+        // 巡游滑行期间同样实时贴紧输入框顶边高度（粘贴图片变高时同步上浮）
+        if (cr) {
+          const sz = prefs.sizePx;
+          const ny = clampCoords(x, cr.top - sz * FEET_RATIO + 4).y;
+          if (Math.abs(ny - y) > 0.5) {
+            y = ny;
+            applyRootPosition();
+          }
+        }
+        return;
       }
-      applyRootPosition();
-    } else if (typeof prefs.rx === 'number' && typeof prefs.ry === 'number') {
+      const c = computeComposerCoords(cr);
+      if (Math.abs(c.x - x) > 0.4 || Math.abs(c.y - y) > 0.4) {
+        x = c.x;
+        y = c.y;
+        applyRootPosition();
+        if (menuOpen) positionMenu();
+      }
+    } else if (roamMode !== 'walk' && typeof prefs.rx === 'number' && typeof prefs.ry === 'number') {
       const c = clampCoords(prefs.rx * window.innerWidth, prefs.ry * window.innerHeight);
-      x = c.x;
-      y = c.y;
-      applyRootPosition();
+      if (Math.abs(c.x - x) > 0.4 || Math.abs(c.y - y) > 0.4) {
+        x = c.x;
+        y = c.y;
+        applyRootPosition();
+        if (menuOpen) positionMenu();
+      }
     }
   }
 
@@ -12195,6 +12274,9 @@ window.__agySuiteModules.geminiPet=function(){
         const rightLimit = cr ? Math.min(window.innerWidth - sz - 10, cr.right - sz - 10) : Math.max(12, window.innerWidth - sz - 12);
         const speed = Math.max(48, sz * 0.62);
         x += roamDir * speed * dt;
+        if (cr) {
+          y = clampCoords(x, cr.top - sz * FEET_RATIO + 4).y;
+        }
         if (x <= leftLimit) {
           x = leftLimit;
           roamDir = 1;
@@ -13174,12 +13256,24 @@ window.__agySuiteModules.geminiPet=function(){
         }
       }
       if (!thrown) {
-        // 轻拖放哪停哪；若靠近输入框右上角则柔和吸附
+        // 轻拖放哪停哪；若停在输入框顶边附近则保持 composer 自动高度跟随并记住相对水平位置
         const cr = findComposerRect();
-        const dockX = cr ? cr.right - prefs.sizePx - 12 : -9999;
         const dockY = cr ? cr.top - prefs.sizePx * FEET_RATIO + 4 : -9999;
-        if (cr && Math.hypot(x - dockX, y - dockY) < 42) {
-          dockToComposer(false);
+        const onComposerRim =
+          cr &&
+          Math.abs(y - dockY) <= 44 &&
+          x >= cr.left - 24 &&
+          x <= cr.right - prefs.sizePx + 24;
+        if (onComposerRim) {
+          prefs.positionMode = 'composer';
+          prefs.composerOffsetRight = Math.max(8, Math.min(Math.max(12, cr.width - prefs.sizePx - 8), Math.round(cr.right - prefs.sizePx - x)));
+          prefs.rx = null;
+          prefs.ry = null;
+          const snapped = computeComposerCoords(cr);
+          x = snapped.x;
+          y = snapped.y;
+          applyRootPosition();
+          savePrefs();
         } else {
           prefs.positionMode = 'free';
           prefs.rx = x / Math.max(1, window.innerWidth);
@@ -13243,6 +13337,28 @@ window.__agySuiteModules.geminiPet=function(){
     window.addEventListener('resize', onResize);
     cleanups.push(() => window.removeEventListener('resize', onResize));
 
+    // 输入/粘贴图片/拖拽附件/图片加载完成/布局过渡时立即对齐聊天框顶边
+    const onComposerLayoutSignal = () => {
+      if (disposed || prefs.positionMode !== 'composer') return;
+      scheduleComposerAlign();
+      setTimeout(() => {
+        if (!disposed && prefs.positionMode === 'composer') scheduleComposerAlign();
+      }, 120);
+    };
+    for (const evtName of ['input', 'paste', 'drop', 'transitionend']) {
+      document.addEventListener(evtName, onComposerLayoutSignal, true);
+      cleanups.push(() => document.removeEventListener(evtName, onComposerLayoutSignal, true));
+    }
+    const onImgLoad = (e) => {
+      if (disposed || prefs.positionMode !== 'composer') return;
+      const target = e?.target;
+      if (target && target.tagName === 'IMG' && (!rootEl || !rootEl.contains(target))) {
+        scheduleComposerAlign();
+      }
+    };
+    document.addEventListener('load', onImgLoad, true);
+    cleanups.push(() => document.removeEventListener('load', onImgLoad, true));
+
     // 初始定位与节日饰品
     if (prefs.positionMode === 'free' && typeof prefs.rx === 'number' && typeof prefs.ry === 'number') {
       const c = clampCoords(prefs.rx * window.innerWidth, prefs.ry * window.innerHeight);
@@ -13252,13 +13368,17 @@ window.__agySuiteModules.geminiPet=function(){
     } else {
       dockToComposer(false);
     }
+    ensureComposerObserver();
     applyFestivalVisual(false);
     bindAgentLinkage();
 
-    // 后台低频定时器（眨眼 + 用户自定义随机动作池调度 + 待办到期检测 + 自动节日跨日检测）
+    // 后台低频定时器（持续保障输入框对齐 + 眨眼 + 用户自定义随机动作池调度 + 待办到期检测）
     periodicTimer = setInterval(() => {
       if (disposed) return;
       const now = Date.now();
+      if (prefs.positionMode === 'composer' && !isDragging && !isFalling) {
+        syncPositionForResize();
+      }
       if (overrideAction && now >= overrideUntil) {
         overrideAction = null;
         syncVisualMedia();
@@ -13350,6 +13470,11 @@ window.__agySuiteModules.geminiPet=function(){
     disposed = true;
     if (rafId) cancelAnimationFrame(rafId);
     rafId = 0;
+    if (alignRafId) cancelAnimationFrame(alignRafId);
+    alignRafId = 0;
+    try { composerResizeObserver?.disconnect(); } catch {}
+    composerResizeObserver = null;
+    observedComposerEls = [];
     clearTimeout(bubbleTimer);
     while (cleanups.length) {
       try { cleanups.pop()?.(); } catch {}
@@ -30395,4 +30520,4 @@ if(!window.__agyReverseProxy&&window.__agySuiteModules?.reverseProxy&&(!Array.is
 
 if(!window.__agyCommandPalette&&window.__agySuiteSettings?.commandPalette!==false&&window.__agySuiteModules?.commandPalette&&(!Array.isArray(window.__agySuiteSettings?.installedModules)||window.__agySuiteSettings.installedModules.includes('commandPalette'))){window.__agySuiteModules.commandPalette();}
 
-window.__agyRendererBundleId="5cedbdf26daae5565cb898bdb004910527cdb99a19e91687ee2029f1b26f9a04";})();
+window.__agyRendererBundleId="14a9a6bb612e434fff6f730e4106700332b21e8950af6cb2fc9fb08418517efe";})();

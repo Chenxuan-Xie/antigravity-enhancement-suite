@@ -401,6 +401,20 @@ try{
     w.__agyGeminiPet.setSizePx(72);await pause(15);
     assert(w.__agyGeminiPet.getState().sizePx===72,'Gemini companion pet supports live compact size adjustment');
     w.__agyGeminiPet.setSizePx(96);
+    // Verify real-time composer rim tracking when pasted image grows the composer upward and shrinks back
+    const compBox=d.querySelector('[data-testid="agent-input-box"]');
+    compBox.style.cssText='position:fixed;left:180px;right:180px;bottom:40px;min-height:90px;display:flex;flex-direction:column;';
+    w.__agyGeminiPet.dockToComposer(false);await pause(40);
+    const yBeforeImg=d.getElementById('agy-gemini-pet-root').getBoundingClientRect().top;
+    const pasteTray=d.createElement('div');pasteTray.id='fixture-pasted-image-tray';pasteTray.style.cssText='height:180px;width:100%;flex:none;';
+    compBox.prepend(pasteTray);await pause(80);
+    const yWithImg=d.getElementById('agy-gemini-pet-root').getBoundingClientRect().top;
+    const boxTopWithImg=compBox.getBoundingClientRect().top;
+    assert(yWithImg<yBeforeImg-140&&Math.abs((yWithImg+96*(490/512)-4)-boxTopWithImg)<=4,'Gemini companion pet automatically tracks composer top edge upward when pasted image expands the box');
+    pasteTray.remove();await pause(80);
+    const yAfterRemove=d.getElementById('agy-gemini-pet-root').getBoundingClientRect().top;
+    assert(Math.abs(yAfterRemove-yBeforeImg)<=4,'Gemini companion pet automatically realigns downward when pasted image is cleared');
+    compBox.style.cssText='';
     w.__agyGeminiPet.playAction('cheer');w.__agyGeminiPet.setFestival('spring');await pause(30);
     assert(w.__agyGeminiPet.getState().activeFestival==='spring','Gemini companion pet switches actions and seasonal festival themes smoothly');
     w.__agyGeminiPet.setFestival('dragonboat');await pause(20);

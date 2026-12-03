@@ -306,7 +306,7 @@ powershell -ExecutionPolicy Bypass -File .\install-all.ps1 -RuntimeDir "D:\AppsD
 | :--- | :--- |
 | **Live Agent &amp; Quota Sync** | Reacts live to thinking (`think`), heavy token streaming (24fps `eat_token.webm`), approval waits (`!?` sign + `alert.wav`), completion celebration (`happy`), and real-time model quota tiers |
 | **1–5 Poke Combo Easter Egg** | Pokes 1–2 give headpats &amp; purr hearts (`nya.wav`); 3rd poke triggers angry hiss (`hiss.wav`); **5th poke unleashes the Earthshaker Palm (`wu_palm`)** with golden-purple shockwave, localized shake &amp; `palm.wav` |
-| **Gentle Drag vs Fast Throw** | Gentle drag parks smoothly anywhere (snaps gently to the composer top-right rim when nearby); fast flick triggers gravity bounce physics + Q-squash (`land.wav`); `Ctrl + Wheel` resizes on the fly |
+| **Smart Composer Track / Drag &amp; Throw** | Docks flush on the chat input top rim and **auto-tracks height &amp; width in real time via `ResizeObserver` whenever pasted images, multi-line prompts, or sidebar toggles resize the box**; gentle drag along the rim keeps auto-tracking, dragging away parks freely, fast flick triggers gravity bounce + Q-squash (`land.wav`); `Ctrl + Wheel` resizes on the fly |
 | **Right-Click "🎲 Random Pool"** | Individually check/uncheck every autonomous idle action (Munch Tokens, Starlight Glide, Toast Insole, Golden BONK, Hold Qu Sign, Nap, Festival Special, Earthshaker Palm, etc.), preview any action via `▶`, switch **9 solar/lunar festivals**, manage countdown reminders, and slide size between **64–180px** |
 
 ---
