@@ -46,7 +46,7 @@
     sizePx: DEFAULT_SIZE_PX,
     scalePreset: 'compact',
     positionMode: 'composer', // 'composer' | 'free'
-    composerOffsetRight: 12, // 贴靠聊天框顶边时距右边缘的水平偏移（支持沿输入框顶边左右微调同时保持自动高度跟随）
+    composerOffsetRight: null, // null = 自动按 512x512 立绘透明留白补偿贴紧输入框最右上角；支持沿顶边拖拽微调
     rx: null,
     ry: null,
     facing: 1, // 1 = 默认面向, -1 = 镜像
@@ -496,9 +496,14 @@
         const parsed = JSON.parse(raw);
         if (parsed && typeof parsed === 'object') {
           const mergedPool = { ...DEFAULT_RANDOM_POOL, ...(parsed.randomPool || {}) };
+          const migratedOffset =
+            parsed.composerOffsetRight === 12 || parsed.composerOffsetRight === undefined
+              ? null
+              : parsed.composerOffsetRight;
           return {
             ...DEFAULT_PREFS,
             ...parsed,
+            composerOffsetRight: migratedOffset,
             sizePx: clampSize(parsed.sizePx ?? DEFAULT_SIZE_PX),
             randomPool: mergedPool,
             todos: Array.isArray(parsed.todos) ? parsed.todos.slice(0, 12) : [],
@@ -1971,13 +1976,25 @@
     return findComposerTarget()?.rect || null;
   }
 
+  function defaultComposerOffsetRight(sz = prefs.sizePx) {
+    // 512x512 透明立绘右侧约有 21.5% 透明留白，负偏移补偿使人物实体视觉贴齐输入框右上圆角与发送按钮正上方
+    return -Math.round(sz * 0.14);
+  }
+
   function computeComposerCoords(cr) {
     const sz = prefs.sizePx;
     if (!cr) {
-      return clampCoords(window.innerWidth - sz - 24, window.innerHeight - sz - 116);
+      return clampCoords(window.innerWidth - sz - 12, window.innerHeight - sz - 116);
     }
-    const maxOffset = Math.max(12, cr.width - sz - 8);
-    const offsetR = Math.max(8, Math.min(maxOffset, Number.isFinite(Number(prefs.composerOffsetRight)) ? Number(prefs.composerOffsetRight) : 12));
+    const minOffset = -Math.round(sz * 0.22);
+    const maxOffset = Math.max(12, cr.width - sz + Math.round(sz * 0.16));
+    const rawOffset =
+      prefs.composerOffsetRight !== null &&
+      prefs.composerOffsetRight !== undefined &&
+      Number.isFinite(Number(prefs.composerOffsetRight))
+        ? Number(prefs.composerOffsetRight)
+        : defaultComposerOffsetRight(sz);
+    const offsetR = Math.max(minOffset, Math.min(maxOffset, rawOffset));
     // 鞋底基线精确贴合输入框最顶沿（含粘贴图片/附件条扩展后的新顶沿）
     return clampCoords(cr.right - sz - offsetR, cr.top - sz * FEET_RATIO + 4);
   }
@@ -2041,7 +2058,7 @@
 
   function dockToComposer(announce = false) {
     prefs.positionMode = 'composer';
-    prefs.composerOffsetRight = 12;
+    prefs.composerOffsetRight = null;
     prefs.rx = null;
     prefs.ry = null;
     vx = 0;
@@ -2191,8 +2208,9 @@
         syncVisualMedia();
       } else {
         const cr = prefs.positionMode === 'composer' ? findComposerRect() : null;
-        const leftLimit = cr ? Math.max(10, cr.left + 8) : 12;
-        const rightLimit = cr ? Math.min(window.innerWidth - sz - 10, cr.right - sz - 10) : Math.max(12, window.innerWidth - sz - 12);
+        const rightPadComp = Math.round(sz * 0.14);
+        const leftLimit = cr ? Math.max(6, cr.left - rightPadComp) : 12;
+        const rightLimit = cr ? Math.min(window.innerWidth - sz - 6, cr.right - sz + rightPadComp) : Math.max(12, window.innerWidth - sz - 12);
         const speed = Math.max(48, sz * 0.62);
         x += roamDir * speed * dt;
         if (cr) {
@@ -3186,8 +3204,10 @@
           x >= cr.left - 24 &&
           x <= cr.right - prefs.sizePx + 24;
         if (onComposerRim) {
+          const minOffset = -Math.round(prefs.sizePx * 0.22);
+          const maxOffset = Math.max(12, cr.width - prefs.sizePx + Math.round(prefs.sizePx * 0.16));
           prefs.positionMode = 'composer';
-          prefs.composerOffsetRight = Math.max(8, Math.min(Math.max(12, cr.width - prefs.sizePx - 8), Math.round(cr.right - prefs.sizePx - x)));
+          prefs.composerOffsetRight = Math.max(minOffset, Math.min(maxOffset, Math.round(cr.right - prefs.sizePx - x)));
           prefs.rx = null;
           prefs.ry = null;
           const snapped = computeComposerCoords(cr);
