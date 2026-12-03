@@ -26,6 +26,7 @@ const SUITE_ROUTES = new Set([
   '/api/suite/notifier',
   '/api/suite/network-doctor',
   '/api/suite/pet-assets',
+  '/api/suite/pet-prefs',
 ]);
 
 const PET_ASSET_MIME = Object.freeze({
@@ -34,6 +35,118 @@ const PET_ASSET_MIME = Object.freeze({
   sounds: { ext: '.wav', mime: 'audio/wav' },
 });
 const PET_ASSET_FILE_RE = /^[a-z0-9][a-z0-9_-]{0,63}\.(png|webm|wav)$/i;
+const PET_ACTION_KEY_RE = /^[a-z0-9_]{1,40}$/;
+
+function getPetPrefsFile() {
+  return process.env.AGY_SUITE_PET_PREFS_FILE || path.join(path.dirname(settings.file), 'pet-prefs.json');
+}
+
+function sanitizePetPrefs(input) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return {};
+  const out = {};
+  const boolKeys = [
+    'useWebm', 'showBubbles', 'soundEnabled', 'dndMode', 'quietMode',
+    'autoReact', 'randomEnabled', 'randomAllAvailable', 'roamEnabled',
+    'fixedMode', 'tucked',
+  ];
+  for (const k of boolKeys) {
+    if (typeof input[k] === 'boolean') out[k] = input[k];
+  }
+  if (Number.isFinite(Number(input.sizePx))) {
+    out.sizePx = Math.max(64, Math.min(180, Math.round(Number(input.sizePx))));
+  }
+  if (typeof input.scalePreset === 'string' && ['mini', 'compact', 'standard', 'large'].includes(input.scalePreset)) {
+    out.scalePreset = input.scalePreset;
+  }
+  if (input.positionMode === 'composer' || input.positionMode === 'free') {
+    out.positionMode = input.positionMode;
+  }
+  if (input.composerOffsetRight === null) {
+    out.composerOffsetRight = null;
+  } else if (input.composerOffsetRight !== undefined && Number.isFinite(Number(input.composerOffsetRight))) {
+    out.composerOffsetRight = Math.max(-240, Math.min(2400, Math.round(Number(input.composerOffsetRight))));
+  }
+  for (const k of ['rx', 'ry']) {
+    if (input[k] === null) out[k] = null;
+    else if (input[k] !== undefined && Number.isFinite(Number(input[k]))) {
+      out[k] = Math.max(0, Math.min(1, Number(input[k])));
+    }
+  }
+  if (input.facing === 1 || input.facing === -1) out.facing = input.facing;
+  if (Number.isFinite(Number(input.soundVolume))) {
+    out.soundVolume = Math.max(0, Math.min(1, Number(input.soundVolume)));
+  }
+  if (Number.isFinite(Number(input.bubbleOpacity))) {
+    out.bubbleOpacity = Math.max(0.2, Math.min(1, Number(input.bubbleOpacity)));
+  }
+  if (Number.isFinite(Number(input.randomIntervalSec))) {
+    out.randomIntervalSec = Math.max(10, Math.min(600, Math.round(Number(input.randomIntervalSec))));
+  }
+  if (typeof input.festivalMode === 'string' && /^[a-z0-9_-]{1,32}$/i.test(input.festivalMode)) {
+    out.festivalMode = input.festivalMode;
+  }
+  if (input.dockSide === 'left' || input.dockSide === 'right') out.dockSide = input.dockSide;
+  for (const k of ['affinity', 'pats', 'feeds']) {
+    if (Number.isFinite(Number(input[k])) && Number(input[k]) >= 0) {
+      out[k] = Math.min(1000000, Math.floor(Number(input[k])));
+    }
+  }
+  if (input.randomPool && typeof input.randomPool === 'object' && !Array.isArray(input.randomPool)) {
+    const pool = {};
+    let count = 0;
+    for (const [k, v] of Object.entries(input.randomPool)) {
+      if (count >= 200) break;
+      if (PET_ACTION_KEY_RE.test(k) && typeof v === 'boolean') {
+        pool[k] = v;
+        count += 1;
+      }
+    }
+    out.randomPool = pool;
+  }
+  if (Array.isArray(input.todos)) {
+    out.todos = input.todos.slice(0, 12).map((item) => {
+      if (!item || typeof item !== 'object') return null;
+      const text = String(item.text || '').trim().slice(0, 120);
+      if (!text) return null;
+      return {
+        id: String(item.id || '').slice(0, 48) || String(Date.now()),
+        text,
+        done: !!item.done,
+        dueAt: Number.isFinite(Number(item.dueAt)) ? Number(item.dueAt) : null,
+      };
+    }).filter(Boolean);
+  }
+  return out;
+}
+
+function readPetPrefs() {
+  const f = getPetPrefsFile();
+  if (!fs.existsSync(f)) return {};
+  try {
+    const parsed = JSON.parse(fs.readFileSync(f, 'utf8').replace(/^\uFEFF/, ''));
+    return sanitizePetPrefs(parsed);
+  } catch {
+    return {};
+  }
+}
+
+function writePetPrefs(patch) {
+  const f = getPetPrefsFile();
+  const prev = readPetPrefs();
+  const cleanPatch = sanitizePetPrefs(patch);
+  const merged = {
+    ...prev,
+    ...cleanPatch,
+    ...(prev.randomPool || cleanPatch.randomPool
+      ? { randomPool: { ...(prev.randomPool || {}), ...(cleanPatch.randomPool || {}) } }
+      : {}),
+  };
+  fs.mkdirSync(path.dirname(f), { recursive: true });
+  const temp = `${f}.tmp-${process.pid}-${Date.now()}`;
+  fs.writeFileSync(temp, JSON.stringify(merged, null, 2) + '\n', 'utf8');
+  fs.renameSync(temp, f);
+  return merged;
+}
 
 const lazyCjsCache = new Map();
 const lazyEsmCache = new Map();
@@ -518,6 +631,31 @@ export async function handleSuiteApi(req, res, pathname) {
       }
       const report = await networkDoctor.runDiagnostics();
       send(200, { ok: true, report });
+      return true;
+    }
+
+    // 10.6 Gemini 娘桌宠跨端口持久化偏好（避免 Antigravity 每次重启切换随机本地端口导致 localStorage 丢失）
+    if (pathname === '/api/suite/pet-prefs') {
+      const cur = settings.readSettings();
+      if (!settings.isModuleInstalled('geminiPet', cur)) {
+        send(501, { ok: false, error: 'Gemini 娘桌面宠物模块未安装', module: 'geminiPet' });
+        return true;
+      }
+      if (!cur.geminiPet) {
+        send(403, { ok: false, error: 'Gemini 娘桌面宠物已在控制中心关闭', module: 'geminiPet' });
+        return true;
+      }
+      if (req.method === 'GET') {
+        send(200, { ok: true, prefs: readPetPrefs() });
+        return true;
+      }
+      if (req.method !== 'POST') {
+        send(405, { ok: false, error: 'Method not allowed' });
+        return true;
+      }
+      const body = await readJsonBody(req, 65536, 'Pet prefs');
+      const saved = writePetPrefs(body.prefs && typeof body.prefs === 'object' ? body.prefs : body);
+      send(200, { ok: true, prefs: saved });
       return true;
     }
 

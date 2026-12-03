@@ -11,6 +11,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/Antigravity-v2.22--v2.33%2B-D97757?style=for-the-badge" alt="适用版本 Antigravity v2.22-v2.33+" />
   <img src="https://img.shields.io/badge/Modules-19%20Modular%20Components-B86B4B?style=for-the-badge" alt="19 项独立模块化组件" />
+  <img src="https://img.shields.io/badge/Gemini%20Pet-v4.0%20%C2%B7%20106%20HD%20WebMs-7C3AED?style=for-the-badge" alt="Gemini 娘桌宠 v4.0 · 106 款 720p 透明动画" />
   <img src="https://img.shields.io/badge/app.asar-Zero%20Modification-6F5B4B?style=for-the-badge" alt="官方 app.asar 零改写" />
   <img src="https://img.shields.io/badge/i18n-2%2C890%2B%20%E8%AF%8D%E6%9D%A1-2E7D47?style=for-the-badge" alt="汉化词条 2890+" />
   <img src="https://img.shields.io/badge/Platform-Windows%2010%2F11-0078D6?style=for-the-badge" alt="平台 Windows 10/11" />
@@ -50,12 +51,12 @@
 > [!NOTE]
 > 以下所有高清界面图与动图均由本套件真实前端组件在独立隔离环境中渲染，所有账号、邮箱、配额、密钥、用量与对话均为匿名虚构示例，不含任何真实个人数据或有效凭据。
 
-### 🐾 粉金异瞳动漫「Gemini 娘」桌面伴侣 v3.1（实时场景联动道具 · 零文字框纯动作 · 24fps 透明动画 · 9 节日）
+### 🐾 粉金异瞳动漫「Gemini 娘」桌面伴侣 v4.0（106 款原生 720p 24fps 透明真动画 · 1:1 复刻 `dsh-pet` 动作体系）
 
 <p align="center">
-  <img src="./assets/showcase-gemini-pet.png" width="100%" alt="粉金异瞳 Gemini 娘桌面宠物 v3.1：精致 96px 浅/深工作台实时贴边、6 态实时场景联动道具、零文字气泡纯动作模式、逐项自定义随机动作池与 9 种公历/农历节日装扮" />
+  <img src="./assets/showcase-gemini-pet.png" width="100%" alt="粉金异瞳 Gemini 娘桌面宠物 v4.0：106 款原生 1280×720 24fps VP9-Alpha 透明真动画、浅/深双主题逐帧精抠零绿边、6 态工作联动、全量自动随机池、右缘实测零裁切停靠与跨重启偏好持久化" />
   <br />
-  <sub>▲ <strong>🐾 Gemini 娘桌面伴侣 v3.1（<code>antigravity-gemini-pet</code>）</strong>：完全还原粉金异瞳动漫猫娘形象，默认精致紧凑 <strong>96px</strong>（64–180px 滑块 / Ctrl+滚轮缩放），采用 <strong>ResizeObserver 实时追踪输入框上沿（贴图增高自动贴合）+ A/B 双缓冲平滑淡入淡出 + 物理接地投影</strong>；支持 <strong>6 态实时场景联动道具</strong>（思考云泡、调用工具时掏出一堆扳手/螺丝刀/双齿轮/<code>&gt;_</code> 终端、检索放大镜、全息代码卡、悬浮小键盘流式打字、等待审批脉冲）、<strong>零文字框纯动作模式</strong>（一键关闭所有气泡框不挡阅读，动作照常演绎），以及 <strong>14 帧高清立绘 + 24fps 透明 WebM + 定制 WAV 音效 + 60fps 反重力星辰滑行 + 五连戳老吴撼地掌 + 9 节日装扮 + 逐项自定义随机动作池</strong>。</sub>
+  <sub>▲ <strong>🐾 Gemini 娘桌面伴侣 v4.0（<code>antigravity-gemini-pet</code>）</strong>：全面升级为 <strong>106 款原生 <code>1280×720 @ 24fps</code> VP9-Alpha 透明真动画</strong>（彻底淘汰旧版静态图与扁平 SVG 贴纸），逐帧绿幕精抠并在 Claude 羊皮纸浅色 / 暖炭黑深色双主题下 100% 通过视觉质检。仓库默认内置 <strong>核心 18 款高频动画（~55 MB，含待机/点击/移动/6 态工作联动/吃 Token）</strong> 保证秒装即用，并支持 <strong>一键安装全量 106 动作高清扩展包（+88 款日常/玩耍/美食/21 节气时节/额度状态）</strong>；内置 <strong>全量自动随机播放池（10 槽防重复）</strong>、<strong>106 动画右边界实测零裁切贴边</strong>、<strong>启动虚化页自动隐身</strong> 与 <strong><code>/api/suite/pet-prefs</code> 跨端口持久化</strong>。</sub>
 </p>
 
 ### 📊 全量 Token 用量统计 (`Alt+T`) · 🧠 上下文健康与 KV Cache 透视 (`Alt+H`)
@@ -189,7 +190,7 @@
 | :--- | :--- | :--- | :---: |
 | `skin` | **Claude 书卷双色皮肤** | 暖白羊皮纸 (`#FAF9F5`) / 暖炭黑 (`#1F1E1D`) / 跟随系统三档模式，离线 `Source Serif 4` 衬线混排与 `51rem / 68rem / 92%` 三档阅读宽度 | `minimal` / `recommended` / `full` |
 | `i18n` | **简体中文全量汉化 2.0** | 覆盖主界面、插件市场、设置页、轮次提示与 Electron 原生菜单的 **2,890+ 词条 + 动态句式引擎**，自动同步上游词典，关闭即无损还原英文 | `minimal` / `recommended` / `full` |
-| `geminiPet` | **🐾 Gemini 娘桌面宠物 v3.1** | 独立模块 [`antigravity-gemini-pet/`](./antigravity-gemini-pet/README.md)：精致 **96px**（64–180px）粉金异瞳动漫猫娘，**ResizeObserver 输入框贴图自动对齐 + 6 态实时场景联动道具（思考/拿一堆工具/检索/改代码/流式打字/等审批）+ 零文字框纯动作开关 + 14 帧高清立绘 + 24fps 透明 WebM + 反重力滑行 + 9 节日 + 逐项自定义随机动作池** | `recommended` / `full` |
+| `geminiPet` | **🐾 Gemini 娘桌面宠物 v4.0** | 独立模块 [`antigravity-gemini-pet/`](./antigravity-gemini-pet/README.md)：**106 款原生 `1280×720 @ 24fps` VP9-Alpha 透明真动画**（仓库内置核心 18 款即装即用 + 支持一键扩充全量 106 动作包），**ResizeObserver 贴边自对齐 + 106 动画右缘实测零裁切 + 启动虚化页隐身 + 跨重启后端持久化 + 全量自动随机池 + 6 态工作联动 + 9 节日** | `recommended` / `full` |
 | `accounts` | **Google 多账号无缝热切 v2** | 凭据双写（scoped + legacy）+ 文件降级同步 + 写后读回校验 + `language_server.exe` 重生确认 + 单飞锁；Gemini 优先配额胶囊与一键切最优余量（仅勾选才装账号插件） | `recommended` / `full` |
 | `api` | **第三方 API 中转与测速赛马** | 直连 OpenAI / Anthropic 中转站，6 大预设共享密钥、批量导入、每模型思考强度、**全模型并发测速赛马**与官方/中转同会话无损混用（仅勾选才装中转插件） | `recommended` / `full` |
 
@@ -277,6 +278,21 @@ powershell -ExecutionPolicy Bypass -File .\install-all.ps1 -Modules i18n -NoUi
 powershell -ExecutionPolicy Bypass -File .\install-all.ps1 -RuntimeDir "D:\AppsData\antigravity-suite" -AntigravityDir "D:\YourPath\Antigravity"
 ```
 
+### 📦 进阶：一键安装 Gemini 娘 v4.0 全量 106 动作高清包（可选）
+
+为保持主仓库轻量极速下载，套件默认已内置 **核心 18 款 720p 24fps 原生透明动画（~55 MB）**，涵盖待机、东张西望、鼠标拖拽、5 组点击回应、3 组移动步态、全部 6 态实时工作联动与吃 Token。如需解锁全部 **106 款完整动画**（额外增加 **18 项日常小动作 · 27 项玩耍娱乐 · 12 项美食 · 21 项中国传统与四季时节 · 6 档余额状态 · 3 组碎碎念 · 2 项彩蛋**，约 `356 MB`），安装完主套件后任选以下一种方式即可秒级热扩充：
+
+```powershell
+# 方式 A：一行命令从 GitHub Release 在线自动下载并安装全量 106 动作包（推荐）
+irm https://raw.githubusercontent.com/Chenxuan-Xie/antigravity-enhancement-suite/main/antigravity-gemini-pet/install-full-pack.ps1 | iex
+
+# 方式 B：已从 Releases 页面手动下载 gemini-pet-v4-106-hd-pack.zip 后离线安装
+powershell -ExecutionPolicy Bypass -File .\antigravity-gemini-pet\install-full-pack.ps1 -ZipPath "D:\Downloads\gemini-pet-v4-106-hd-pack.zip"
+```
+
+> [!TIP]
+> **零重启热生效**：扩展包解压至运行目录 `antigravity-gemini-pet/assets/webm/` 后，无需重启 Antigravity——桌宠会在 **45 秒内自动静默扫描**，或在桌宠右键菜单点击 **「🔄 重新扫描素材」** 立即刷新，全部 106 个动画将自动纳入分类面板与默认全量随机播放池！完整 106 动作清单详见 [`antigravity-gemini-pet/README.md`](./antigravity-gemini-pet/README.md)。
+
 > [!TIP]
 > **官方 v2.33.0+ 自动更新后的秒级无损恢复 & 原地升级保留偏好**：
 > - 安装器会接管桌面与开始菜单的 `Antigravity` 快捷方式（自动备份原快捷方式，卸载还原），每次启动动态继承系统代理并 1~2 秒无损注入，**完全不改动 `app.asar`**。官方自动更新后如临时回到原版界面，彻底退出后双击快捷方式重启一次即可自动恢复。
@@ -302,14 +318,14 @@ powershell -ExecutionPolicy Bypass -File .\install-all.ps1 -RuntimeDir "D:\AppsD
 | **`Alt + C`** | **🗜️ 历史工具块一键折叠** | 折叠/展开长对话中的历史工具执行卡片大幅提速滚动（不影响 Markdown 导出完整性） |
 | **`Alt + Z`** | **🧘 沉浸专注阅读** | 一键隐藏外层侧栏与干扰元素，专注长文精读与代码评审，点击顶部胶囊或再按 `Alt+Z` 还原 |
 
-### 🐾 Gemini 娘桌面伴侣 v3.0 专属交互
+### 🐾 Gemini 娘桌面伴侣 v4.0 专属交互
 
 | 操作方式 | 触发效果 |
 | :--- | :--- |
-| **自动感知对话与额度** | 实时联动思考态（托腮全息面板）、流式狂炫 Token（24fps WebM）、等待审批举 `!?` 牌、任务完成庆祝与账号剩余额度分档反应 |
-| **连戳彩蛋（1~5 连戳）** | 1–2 次触发摸头呼噜与星光爱心；连戳 3 次炸毛哈气（`hiss.wav`）；**连戳 5 次触发终极奥义「老吴撼地掌」**（金紫冲击波 + 震动 + `palm.wav`） |
-| **智能贴框 / 慢拖 / 快拖甩抛** | 默认精准停靠聊天框顶边，**粘贴图片/多行输入使输入框变高或侧栏伸缩时自动零延迟对齐**；轻拖沿输入框顶边微调仍保持自动高度跟随，拖离远处自由停驻，快速甩手触发重力抛掷与 Q 弹反弹（`land.wav`）；`Ctrl + 滚轮` 微调尺寸 |
-| **右键「🎲 自定义随机动作池」** | 逐项勾选/取消允许 Gemini 娘随机表演的动作（狂炫 Token / 反重力星辰滑行 / 吐司鞋垫 / 金锤 BONK / 举「区」牌 / 打盹 / 节日彩蛋 / 老吴撼地掌等），每项均带 `▶` 一键试演、频率调节、9 种公历/农历节日实时预览、轻量倒计时待办与 64–180px 尺寸滑块 |
+| **6 态实时工作联动 & 额度感知** | 自动感应思考中（`work_think`）、忙碌调用工具（`work_tool` 全息控制台 + 环绕扳手/齿轮）、清点归档（`work_result`）、等待审批（`work_wait`）、任务成功庆祝（`work_success`）、异常恢复（`work_error`）及 6 档账号余额动画 |
+| **5 组随机点击回应 + 连戳彩蛋** | 每次轻戳随机演绎开心跃动 / 害羞脸红 / 傲娇哼气 / 挠痒咯咯笑 / 元气挥手，配合 `nya.wav` / `hiss.wav` / `palm.wav` 定制音效与 60fps 反重力星辰粒子 |
+| **实测零裁切贴边 · 虚化启动页隐身** | 基于全量 106 支 720p 宽画幅动画实测 Alpha 右边界精准停靠，**`ResizeObserver` 实时贴合输入框顶边（粘贴图片增高同步上浮）**；软件刚启动处于虚化加载页时自动隐身，进入正式对话页后优雅淡入；`Ctrl + 滚轮` 实时调尺寸（64–180px） |
+| **默认全量随机池 · 跨端口后端持久化** | 开启 `randomAllAvailable` 后自动从所有已安装 `.webm` 中随机播放（10 槽防近期重复）；在 **「控制中心 → ⚙️ 桌宠设置」** 或右键菜单可按分类试演、一键关闭全部文字气泡，所有偏好实时落盘至 `/api/suite/pet-prefs`，跨重启切换随机端口永不重置 |
 
 ---
 
@@ -390,7 +406,7 @@ antigravity-enhancement-suite/
 │   ├── file-preview.cjs / side-preview.js       # 零外部依赖侧边栏万能文件预览
 │   └── install.cjs / update-runtime.cjs / launch.cjs / tests/
 ├── antigravity-claude-skin/             # Claude 双色书卷皮肤、2,890+ 自动同步汉化与无损引导
-├── antigravity-gemini-pet/              # 独立组件：粉金异瞳动漫「Gemini 娘」v3.0（24fps WebM / 14 帧立绘 / 9 节日 / 自定义随机池）
+├── antigravity-gemini-pet/              # 独立组件：粉金异瞳「Gemini 娘」v4.0（内置核心 18 款 + 一键扩展全量 106 款 720p 24fps 透明动画）
 ├── antigravity-account-switcher/        # 独立组件：Google 多账号无缝热切 v2 与 Gemini 优先配额
 ├── antigravity-model-switcher/          # 独立组件：第三方 API 中转桥接、批量导入与并发测速赛马
 └── antigravity-reverse-proxy/           # 独立组件：本地 API 反代网关（默认关闭 · 三协议 · 429 故障转移）
@@ -431,6 +447,6 @@ powershell -ExecutionPolicy Bypass -File .\uninstall-all.ps1
 
 - 简体中文基础词库参考并融合了 [Silas-02/antigravity-desktop-cn](https://github.com/Silas-02/antigravity-desktop-cn) 的开源词条贡献。
 - 多账号热切加固机制与本地可选反代协议设计借鉴了开源项目 [lbjlaq/Antigravity-Manager](https://github.com/lbjlaq/Antigravity-Manager) 的工程实践。
-- 粉金异瞳 Gemini 猫娘高清透明立绘、24fps VP9-Alpha 透明 WebM 动画、定制 WAV 音效与反重力星辰拖尾设计致谢 MIT 开源项目 [oliverpan0755/antigravity-pet](https://github.com/oliverpan0755/antigravity-pet)（社区二创形象，非官方，详见 [`antigravity-gemini-pet/THIRD_PARTY_LICENSES.md`](./antigravity-gemini-pet/THIRD_PARTY_LICENSES.md)）。
-- 双缓冲零闪烁渲染管线、公历/农历节日时段感知与桌面物理拖拽抛掷手感致谢 MIT 开源项目 [PC2005-cloud/dsh-pet](https://github.com/PC2005-cloud/dsh-pet)。
+- 粉金异瞳 Gemini 猫娘角色造型灵感、定制 WAV 音效与反重力星辰拖尾设计致谢 MIT 开源项目 [oliverpan0755/antigravity-pet](https://github.com/oliverpan0755/antigravity-pet)（社区二创形象，非官方，详见 [`antigravity-gemini-pet/THIRD_PARTY_LICENSES.md`](./antigravity-gemini-pet/THIRD_PARTY_LICENSES.md)）。
+- v4.0 全量 106 项动作分类体系、A/B 双缓冲零闪烁渲染管线、公历/农历节日时段感知与桌面物理拖拽抛掷手感致谢 MIT 开源项目 [PC2005-cloud/dsh-pet](https://github.com/PC2005-cloud/dsh-pet)。
 - 本项目采用 [MIT License](./LICENSE) 开源协议，欢迎 Star、提 Issue 或提交 PR 共建 Antigravity 生态！

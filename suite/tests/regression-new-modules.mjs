@@ -601,7 +601,7 @@ try {
 
     const actBlock = petSrc.match(/const\s+ACTIONS\s*=\s*\{[\s\S]*?\n\s*\};/);
     const actionKeys = actBlock ? [...actBlock[0].matchAll(/^\s{4}([a-zA-Z0-9_]+)\s*:\s*\{/gm)].map((m) => m[1]) : [];
-    check(actionKeys.length >= 20, `pet-widget.js defines >= 20 interactive actions (found ${actionKeys.length})`);
+    check(actionKeys.length >= 100, `pet-widget.js defines full 106-action dsh-pet catalog (found ${actionKeys.length})`);
 
     const festBlock = petSrc.match(/const\s+FESTIVALS\s*=\s*\{[\s\S]*?\n\s*\};/);
     const festKeys = festBlock ? [...festBlock[0].matchAll(/^\s{4}([a-zA-Z0-9_]+)\s*:\s*\{/gm)].map((m) => m[1]) : [];
@@ -640,34 +640,52 @@ try {
         petSrc.includes('writing') &&
         petSrc.includes('triggerWuPalm') &&
         petSrc.includes('dockToComposer') &&
+        petSrc.includes('agp-awaiting-page') &&
+        petSrc.includes('isFormalWorkspaceReady') &&
+        petSrc.includes('randomAllAvailable') &&
+        petSrc.includes('hydrateRemotePrefs') &&
+        petSrc.includes('hasLoadedWebms') &&
         !petSrc.includes('class="agp-quickbar"'),
-      'pet-widget.js exposes v3.1 API (Control Center embedded settings, no chat bottom quickbar, zero-bubble mode, 6-state work overlays, randomPool, sizePx, wu_palm, festivals, dock & cleanup)'
+      'pet-widget.js exposes v4.0 API (106-action catalog, randomAllAvailable, splash hide gate, remote prefs sync, wide 16:9 bbox right-dock, Control Center embedded settings & zero-residual cleanup)'
     );
 
-    // Verify MIT sprite/WebM/sound assets exist on disk
+    // Verify i18n engine protects model selector text node & control center uses hysteresis deadband
+    const i18nEngineSrc = fs.readFileSync(path.join(root, 'antigravity-claude-skin', 'i18n', 'engine-template.js'), 'utf8');
+    check(
+      i18nEngineSrc.includes("'model-selector-trigger'"),
+      'i18n engine skips model-selector-trigger so React model switching never freezes'
+    );
+    const ccSrc = fs.readFileSync(path.join(root, 'suite', 'control-center.js'), 'utf8');
+    check(
+      ccSrc.includes('HYSTERESIS_PX'),
+      'control-center.js applies hysteresis deadband to prevent composer pill bar oscillation'
+    );
+
+    // Verify v4.0 poster PNG, native 720p WebMs, 7 WAV sounds & MIT attribution exist on disk
     const spritesDir = path.join(root, 'antigravity-gemini-pet', 'assets', 'sprites');
     const webmDir = path.join(root, 'antigravity-gemini-pet', 'assets', 'webm');
     const soundsDir = path.join(root, 'antigravity-gemini-pet', 'assets', 'sounds');
+    const licenseTxt = fs.readFileSync(path.join(root, 'antigravity-gemini-pet', 'THIRD_PARTY_LICENSES.md'), 'utf8');
     check(
       fs.existsSync(path.join(spritesDir, 'idle.png')) &&
-        fs.existsSync(path.join(spritesDir, 'wu_palm.png')) &&
-        fs.existsSync(path.join(spritesDir, 'bonk.png')) &&
-        fs.readdirSync(spritesDir).filter((f) => f.endsWith('.png')).length >= 14 &&
+        fs.readdirSync(spritesDir).filter((f) => f.endsWith('.png')).length === 1 &&
         fs.existsSync(path.join(webmDir, 'idle.webm')) &&
         fs.existsSync(path.join(webmDir, 'eat_token.webm')) &&
         fs.readdirSync(soundsDir).filter((f) => f.endsWith('.wav')).length >= 7 &&
-        fs.existsSync(path.join(root, 'antigravity-gemini-pet', 'THIRD_PARTY_LICENSES.md')),
-      'antigravity-gemini-pet ships 14+ transparent anime PNG sprites, 24fps WebMs, 7 WAV sounds & MIT attribution'
+        licenseTxt.includes('PC2005-cloud/dsh-pet') &&
+        licenseTxt.includes('oliverpan0755/antigravity-pet'),
+      'antigravity-gemini-pet v4.0 ships clean frame-0 idle.png poster (legacy PNGs purged), native 24fps WebMs, 7 WAV sounds & dsh-pet/antigravity-pet MIT attribution'
     );
 
-    // Verify /api/suite/pet-assets backend handler (manifest, binary streaming, Range 206, traversal blocking & 403/501 gating)
+    // Verify /api/suite/pet-assets & /api/suite/pet-prefs backend handlers
     const { handleSuiteApi } = await import(pathToFileURL(path.join(root, 'suite', 'api.mjs')).href);
     const { Readable } = await import('node:stream');
-    const mockInvoke = async (method, urlPath, headers = {}) => {
-      const req = Readable.from([]);
+    const mockInvoke = async (method, urlPath, headers = {}, bodyObj = null) => {
+      const payload = bodyObj ? [Buffer.from(JSON.stringify(bodyObj))] : [];
+      const req = Readable.from(payload);
       req.method = method;
       req.url = urlPath;
-      req.headers = { host: '127.0.0.1:19823', ...headers };
+      req.headers = { host: '127.0.0.1:19823', ...(bodyObj ? { 'content-type': 'application/json' } : {}), ...headers };
       return await new Promise((resolve) => {
         const chunks = [];
         let statusCode = 200;
@@ -699,10 +717,28 @@ try {
     check(
       manifestRes.statusCode === 200 &&
         manifestJson.ok === true &&
-        Object.keys(manifestJson.assets.sprites || {}).length >= 14 &&
+        !!manifestJson.assets.sprites?.idle &&
         !!manifestJson.assets.webm?.idle &&
         !!manifestJson.assets.sounds?.palm,
-      '/api/suite/pet-assets returns full sprite/webm/sound manifest when geminiPet is enabled'
+      '/api/suite/pet-assets returns clean v4.0 sprite/webm/sound manifest when geminiPet is enabled'
+    );
+
+    // Verify /api/suite/pet-prefs persistence & sanitization across restarts
+    const savePrefsRes = await mockInvoke('POST', '/api/suite/pet-prefs', {}, {
+      prefs: { showBubbles: false, sizePx: 110, randomAllAvailable: true, unknownHackKey: 'drop-me' },
+    });
+    const savedPrefsJson = JSON.parse(savePrefsRes.body.toString('utf8'));
+    const readPrefsRes = await mockInvoke('GET', '/api/suite/pet-prefs');
+    const readPrefsJson = JSON.parse(readPrefsRes.body.toString('utf8'));
+    check(
+      savePrefsRes.statusCode === 200 &&
+        savedPrefsJson.ok === true &&
+        readPrefsRes.statusCode === 200 &&
+        readPrefsJson.prefs.showBubbles === false &&
+        readPrefsJson.prefs.sizePx === 110 &&
+        readPrefsJson.prefs.randomAllAvailable === true &&
+        readPrefsJson.prefs.unknownHackKey === undefined,
+      '/api/suite/pet-prefs persists allowlisted pet preferences across port restarts and strips unknown keys'
     );
 
     const pngRes = await mockInvoke('GET', '/api/suite/pet-assets/sprites/idle.png');

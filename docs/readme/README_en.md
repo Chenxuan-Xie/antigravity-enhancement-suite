@@ -11,6 +11,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/Antigravity-v2.22--v2.33%2B-D97757?style=for-the-badge" alt="Antigravity v2.22-v2.33+" />
   <img src="https://img.shields.io/badge/Modules-19%20Modular%20Components-B86B4B?style=for-the-badge" alt="19 Modular Components" />
+  <img src="https://img.shields.io/badge/Gemini%20Pet-v4.0%20%C2%B7%20106%20HD%20WebMs-7C3AED?style=for-the-badge" alt="Gemini Pet v4.0 · 106 HD WebMs" />
   <img src="https://img.shields.io/badge/app.asar-Zero%20Modification-6F5B4B?style=for-the-badge" alt="Zero app.asar modification" />
   <img src="https://img.shields.io/badge/Translations-2%2C890%2B-2E7D47?style=for-the-badge" alt="2,890+ translations" />
   <img src="https://img.shields.io/badge/Platform-Windows%2010%2F11-0078D6?style=for-the-badge" alt="Windows 10/11" />
@@ -50,12 +51,12 @@
 > [!NOTE]
 > Every high-DPI showcase and 20 fps animation below is rendered directly from production suite components in an isolated preview using 100% fictional accounts, emails, quotas, keys, usage metrics, and sample chats.
 
-### 🐾 Anime Chibi "Gemini-chan" Desktop Companion v3.1 (Context-Aware Props · Zero-Bubble Mode · 24fps Alpha WebM · 9 Festivals)
+### 🐾 Anime Chibi "Gemini-chan" Desktop Companion v4.0 (106 Native 720p 24fps Alpha WebMs · 1:1 `dsh-pet` Catalog)
 
 <p align="center">
-  <img src="../../assets/showcase-gemini-pet.png" width="100%" alt="Anime chibi heterochromia catgirl Gemini-chan v3.1: compact 96px light and dark auto-aligning composer docking, 6-state context-aware animated props, zero-bubble silent-text mode, customizable random action pool and 9 solar/lunar festival outfits" />
+  <img src="../../assets/showcase-gemini-pet.png" width="100%" alt="Anime chibi heterochromia catgirl Gemini-chan v4.0: 106 native 1280x720 24fps VP9-Alpha animations matted cleanly for both light parchment and dark charcoal themes, 6-state live work reactions, auto full-pool randomization, measured zero-clip right docking, and cross-restart backend persistence" />
   <br />
-  <sub>▲ <strong>🐾 Gemini-chan Companion v3.1 (<code>antigravity-gemini-pet</code>)</strong>: Faithfully rendered pink-gold heterochromia anime catgirl in a sleek <strong>96px</strong> default footprint (64–180px via slider or <code>Ctrl+Wheel</code>), with <strong>live <code>ResizeObserver</code> composer-rim tracking (auto-aligns when pasting images)</strong>, <strong>A/B double-buffered crossfade &amp; contact shadow</strong>, <strong>6-state live context-aware actions &amp; animated props</strong> (thinking clouds, full floating toolkit with wrench/screwdriver/twin gears/<code>&gt;_</code> terminal during tool calls, magnifying glass for search, holographic code card, neon keyboard during streaming, approval pulse), a <strong>Zero-Bubble Pure-Action Mode</strong> (hides all floating text boxes while animations &amp; props play normally), plus <strong>14 HD transparent sprites + 24fps VP9-Alpha WebMs + WAV SFX + 60fps anti-gravity starlight glide + 5-poke Earthshaker Palm + 9 festivals + per-action custom random pool</strong>.</sub>
+  <sub>▲ <strong>🐾 Gemini-chan Companion v4.0 (<code>antigravity-gemini-pet</code>)</strong>: Fully upgraded to <strong>106 native <code>1280×720 @ 24fps</code> VP9-Alpha animations</strong> (all legacy static PNGs &amp; flat SVG stickers retired), frame-matted and dual-theme QA-verified across Claude Warm Parchment &amp; Charcoal Dark. Ships with a fast <strong>Core 18 HD Pack (~55 MB)</strong> built right into the repo (idle, drag, turn, 5 clicks, 3 moves, all 6 live work states &amp; token munching) plus a <strong>one-command Full 106-Action HD Pack installer (+88 daily/play/food/21 seasonal/quota clips)</strong>, featuring <strong>auto full-pool randomization (10-slot anti-repeat)</strong>, <strong>106-clip bbox-calibrated zero-clip right docking</strong>, <strong>blurred splash-screen hide gate</strong>, and <strong><code>/api/suite/pet-prefs</code> cross-port persistence</strong>.</sub>
 </p>
 
 ### 📊 Token Usage Analytics (`Alt+T`) · 🧠 Context Health &amp; KV Cache Monitor (`Alt+H`)
@@ -189,7 +190,7 @@ All 19 modules are registered in [`suite/modules.cjs`](../../suite/modules.cjs).
 | :--- | :--- | :--- | :---: |
 | `skin` | **Claude Warm Dual Theme** | Warm Parchment Light (`#FAF9F5`), Warm Charcoal Dark (`#1F1E1D`), Follow System, offline `Source Serif 4` typography, and `51rem / 68rem / 92%` reading widths | `minimal` / `recommended` / `full` |
 | `i18n` | **Chinese Localization 2.0** | **2,890+ static entries + dynamic pattern engine** covering main UI, marketplace, settings, and native Electron menus; auto-syncs upstream dicts and restores English cleanly when toggled off | `minimal` / `recommended` / `full` |
-| `geminiPet` | **🐾 Gemini-chan Desktop Pet v3.1** | Standalone [`antigravity-gemini-pet/`](../../antigravity-gemini-pet/README.md): compact **96px** (64–180px) anime heterochromia catgirl with **auto-aligning composer `ResizeObserver` + 6-state context-aware animated props (thinking / toolkit / search / coding / typing / approval) + zero-bubble pure-action toggle + 14 HD sprites + 24fps alpha WebMs + starlight glide + 9 festivals + custom random pool** | `recommended` / `full` |
+| `geminiPet` | **🐾 Gemini-chan Desktop Pet v4.0** | Standalone [`antigravity-gemini-pet/`](../../antigravity-gemini-pet/README.md): **106 native `1280×720 @ 24fps` VP9-Alpha animations** (Core 18 built-in + one-click Full 106 HD Pack), **bbox-calibrated zero-clip composer docking + splash-screen hide gate + cross-port `/api/suite/pet-prefs` persistence + auto full-pool randomization + 6 live work states + 9 festivals** | `recommended` / `full` |
 | `accounts` | **Multi-Account Hot-Switch v2** | Dual keyring writes + standalone token sync + read-back verification + bounded `language_server.exe` respawn check + single-flight lock; Gemini-first quota capsule &amp; highest-quota recommender (installs plugin only if selected) | `recommended` / `full` |
 | `api` | **Third-Party API Relay &amp; Race** | OpenAI &amp; Anthropic relays right inside the native composer with 6 presets, shared provider keys, filtered batch import, per-model reasoning effort, and **parallel latency speed-racing** (installs plugin only if selected) | `recommended` / `full` |
 
@@ -275,6 +276,21 @@ powershell -ExecutionPolicy Bypass -File .\install-all.ps1 -Modules i18n -NoUi
 powershell -ExecutionPolicy Bypass -File .\install-all.ps1 -RuntimeDir "D:\AppsData\antigravity-suite" -AntigravityDir "D:\YourPath\Antigravity"
 ```
 
+### 📦 Optional Upgrade: One-Click Full 106-Action HD Pack (`~356 MB`)
+
+To keep clones and online installs snappy, the repository bundles the **Core 18 HD 720p 24fps Alpha WebMs (~55 MB)** covering idle, look-around, drag, all 5 click reactions, 3 movement gaits, all 6 live agent work states, and token munching. To unlock all **106 animations** (+88 daily, play, food, 21 traditional/seasonal festivals, quota tiers & whispers), run one command after installing the main suite:
+
+```powershell
+# Option A: Online one-click install from GitHub Releases (Recommended)
+irm https://raw.githubusercontent.com/Chenxuan-Xie/antigravity-enhancement-suite/main/antigravity-gemini-pet/install-full-pack.ps1 | iex
+
+# Option B: Offline install from a manually downloaded gemini-pet-v4-106-hd-pack.zip
+powershell -ExecutionPolicy Bypass -File .\antigravity-gemini-pet\install-full-pack.ps1 -ZipPath "D:\Downloads\gemini-pet-v4-106-hd-pack.zip"
+```
+
+> [!TIP]
+> **Zero-Restart Hot Discovery**: Once extracted to `antigravity-gemini-pet/assets/webm/`, Gemini-chan auto-detects all 106 clips within **45 seconds** (or click **"Rescan Assets"** in her context menu for immediate refresh) and automatically adds them to every category tab and the default full random pool. See [`antigravity-gemini-pet/README.md`](../../antigravity-gemini-pet/README.md) for the full breakdown.
+
 > [!TIP]
 > **Self-Update Recovery (v2.33.0+) &amp; Non-Destructive Upgrades**:
 > - The installer wraps Desktop and Start Menu `Antigravity` shortcuts (backing up originals for clean restore on uninstall), dynamically inheriting your Windows system proxy and injecting cleanly in 1–2s with **zero `app.asar` modification**. If an official self-update opens the stock UI, simply quit Antigravity and launch once via the shortcut.
@@ -300,14 +316,14 @@ powershell -ExecutionPolicy Bypass -File .\install-all.ps1 -RuntimeDir "D:\AppsD
 | **`Alt + C`** | **🗜️ Collapse Tool Blocks** | Fold/unfold verbose historical tool cards in long chats for smoother scrolling (without affecting Markdown exports) |
 | **`Alt + Z`** | **🧘 Zen Focus Mode** | Hide outer sidebars and chrome for distraction-free reading and code review; click exit pill or press `Alt+Z` again to restore |
 
-### 🐾 Gemini-chan Companion v3.0 Interactions
+### 🐾 Gemini-chan Companion v4.0 Interactions
 
 | Gesture / Trigger | Behavior |
 | :--- | :--- |
-| **Live Agent &amp; Quota Sync** | Reacts live to thinking (`think`), heavy token streaming (24fps `eat_token.webm`), approval waits (`!?` sign + `alert.wav`), completion celebration (`happy`), and real-time model quota tiers |
-| **1–5 Poke Combo Easter Egg** | Pokes 1–2 give headpats &amp; purr hearts (`nya.wav`); 3rd poke triggers angry hiss (`hiss.wav`); **5th poke unleashes the Earthshaker Palm (`wu_palm`)** with golden-purple shockwave, localized shake &amp; `palm.wav` |
-| **Smart Composer Track / Drag &amp; Throw** | Docks flush on the chat input top rim and **auto-tracks height &amp; width in real time via `ResizeObserver` whenever pasted images, multi-line prompts, or sidebar toggles resize the box**; gentle drag along the rim keeps auto-tracking, dragging away parks freely, fast flick triggers gravity bounce + Q-squash (`land.wav`); `Ctrl + Wheel` resizes on the fly |
-| **Right-Click "🎲 Random Pool"** | Individually check/uncheck every autonomous idle action (Munch Tokens, Starlight Glide, Toast Insole, Golden BONK, Hold Qu Sign, Nap, Festival Special, Earthshaker Palm, etc.), preview any action via `▶`, switch **9 solar/lunar festivals**, manage countdown reminders, and slide size between **64–180px** |
+| **6-State Live Agent &amp; Quota Sync** | Auto-plays native 720p 24fps animations for thinking (`work_think`), tool calling (`work_tool` holographic console + orbiting wrench/gears), archiving (`work_result`), approval waits (`work_wait`), completion celebration (`work_success`), error recovery (`work_error`), and 6 quota balance tiers |
+| **5 Click Reactions + Multi-Poke SFX** | Clicks cycle smoothly through Happy Jump, Shy Blush, Tsundere Hmph, Tickled Giggle, and Cheerful Wave with custom WAV SFX (`nya.wav` / `hiss.wav` / `palm.wav`) and 60fps starlight particles |
+| **Zero-Clip Docking &amp; Splash Hide Gate** | Calibrated via a 106-clip alpha bounding-box scan so wide 16:9 props stay unclipped while hugging the right composer edge (`ResizeObserver` tracks pasted images live); stays hidden while Antigravity's blurred startup splash is active and fades in once the workspace is ready; `Ctrl + Wheel` scales `64–180px` |
+| **Full Random Pool &amp; Backend Persistence** | `randomAllAvailable` randomly performs every installed `.webm` with a 10-slot anti-repeat ring buffer; customize categories, preview actions, or toggle Zero-Bubble Mode from Control Center (`⚙️ Pet Settings`) or right-click menu—persisted to `/api/suite/pet-prefs` so restarts on random localhost ports never reset your preferences |
 
 ---
 
@@ -388,7 +404,7 @@ antigravity-enhancement-suite/
 │   ├── file-preview.cjs / side-preview.js       # Zero-dep universal side-panel file preview
 │   └── install.cjs / update-runtime.cjs / launch.cjs / tests/
 ├── antigravity-claude-skin/             # Claude dual theme, 2,890+ auto-synced i18n & lossless hooks
-├── antigravity-gemini-pet/              # Standalone module: Anime "Gemini-chan" v3.0 (24fps WebM / 14 HD sprites / 9 festivals / random pool)
+├── antigravity-gemini-pet/              # Standalone module: Anime "Gemini-chan" v4.0 (Core 18 built-in + 106-action 720p 24fps HD Pack)
 ├── antigravity-account-switcher/        # Standalone module: Multi-Account Hot-Switch v2 & Gemini quotas
 ├── antigravity-model-switcher/          # Standalone module: Relay API bridge, batch import & speed racing
 └── antigravity-reverse-proxy/           # Standalone module: Opt-in local reverse proxy (default off)
@@ -429,6 +445,6 @@ This removes external launch hooks, optional scheduled tasks, suite-managed plug
 
 - Simplified Chinese localization builds on [Silas-02/antigravity-desktop-cn](https://github.com/Silas-02/antigravity-desktop-cn).
 - Multi-account hot-switch hardening and opt-in local reverse proxy design draw inspiration from [lbjlaq/Antigravity-Manager](https://github.com/lbjlaq/Antigravity-Manager).
-- Anime heterochromia Gemini catgirl HD sprites, 24fps VP9-Alpha WebM animations, custom WAV SFX, and anti-gravity starlight glide effects draw from MIT-licensed [oliverpan0755/antigravity-pet](https://github.com/oliverpan0755/antigravity-pet) (community fan art, non-official; see [`antigravity-gemini-pet/THIRD_PARTY_LICENSES.md`](../../antigravity-gemini-pet/THIRD_PARTY_LICENSES.md)).
-- Double-buffered flicker-free crossfade rendering, solar/lunar calendar context, and spring-physics feel draw inspiration from MIT-licensed [PC2005-cloud/dsh-pet](https://github.com/PC2005-cloud/dsh-pet).
+- Anime heterochromia Gemini catgirl design inspiration, custom WAV SFX, and anti-gravity starlight glide effects draw from MIT-licensed [oliverpan0755/antigravity-pet](https://github.com/oliverpan0755/antigravity-pet) (community fan art, non-official; see [`antigravity-gemini-pet/THIRD_PARTY_LICENSES.md`](../../antigravity-gemini-pet/THIRD_PARTY_LICENSES.md)).
+- The v4.0 106-action catalog architecture, A/B double-buffered flicker-free crossfade rendering, solar/lunar calendar context, and spring-physics feel draw inspiration from MIT-licensed [PC2005-cloud/dsh-pet](https://github.com/PC2005-cloud/dsh-pet).
 - Released under the [MIT License](../../LICENSE). Stars, issues, and PRs are always welcome!

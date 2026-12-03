@@ -919,15 +919,17 @@
   const composerBar = (() => {
     let resizeObs = null;
     let observedSlot = null;
+    let lastObservedSlotW = -1;
     let overflowMenu = null;
     let barSyncQueued = false;
     let lastState = { mode: 'full', overflowCount: 0, availWidth: 0 };
+    const HYSTERESIS_PX = 24;
     const DEFAULT_METRICS = {
-      ts: { fullW: 94, compactW: 72, priority: 3, kbd: '' },
-      ch: { fullW: 92, compactW: 78, priority: 2, kbd: 'Alt+H' },
-      pb: { fullW: 56, compactW: 46, priority: 4, kbd: 'Alt+B' },
+      ts: { fullW: 96, compactW: 72, priority: 3, kbd: '' },
+      ch: { fullW: 92, compactW: 54, priority: 2, kbd: 'Alt+H' },
+      pb: { fullW: 56, compactW: 42, priority: 4, kbd: 'Alt+B' },
       pv: { fullW: 80, compactW: 26, priority: 5, kbd: 'Alt+P' },
-      acc: { fullW: 132, compactW: 68, priority: 1, kbd: '' },
+      acc: { fullW: 132, compactW: 72, priority: 1, kbd: '' },
     };
 
     function findMainComposer() {
@@ -1106,8 +1108,8 @@
           if (r.width > 0) siblingUsed += Math.ceil(r.width) + 4;
         }
       }
-      const modelW = Math.ceil(ctx.triggerBtn.getBoundingClientRect().width || ctx.modelAnchor.getBoundingClientRect().width || 110);
-      const reserveModel = Math.max(88, Math.min(156, modelW));
+      // 固定预留模型选择器宽度（仅依赖外层槽宽，绝不读取被 flex 挤压后的实时 triggerBtn 宽度，根绝溢出↔展开振荡）
+      const reserveModel = slotW < 420 ? 90 : 124;
       return Math.max(0, slotW - siblingUsed - reserveModel - 16);
     }
 
@@ -1116,7 +1118,13 @@
       if (observedSlot === slotEl && resizeObs) return;
       try { resizeObs?.disconnect(); } catch {}
       observedSlot = slotEl;
-      resizeObs = new ResizeObserver(() => scheduleSync());
+      lastObservedSlotW = Math.round(slotEl.getBoundingClientRect().width || 0);
+      resizeObs = new ResizeObserver((entries) => {
+        const w = Math.round(entries?.[0]?.contentRect?.width ?? slotEl.getBoundingClientRect().width ?? 0);
+        if (lastObservedSlotW >= 0 && Math.abs(w - lastObservedSlotW) < 4) return;
+        lastObservedSlotW = w;
+        scheduleSync();
+      });
       try { resizeObs.observe(slotEl); } catch {}
     }
 
@@ -1150,21 +1158,13 @@
       for (const [kind, el] of [['ts', ts], ['ch', ch], ['pb', pb], ['pv', pv], ['acc', acc]]) {
         if (!el || !el.isConnected) continue;
         const def = DEFAULT_METRICS[kind];
-        const isCompactNow = ctx.flexRow.classList.contains('agy-cb-compact');
-        const isHiddenNow = el.dataset.agyOverflowHidden === 'true';
-        if (!isHiddenNow) {
-          const w = Math.ceil(el.getBoundingClientRect().width || 0);
-          if (w >= 18) {
-            if (isCompactNow) el._agyCompactW = w;
-            else el._agyFullW = w;
-          }
-        }
+        // 使用稳定基线宽（禁止被实时流式跳字或 flex 压缩反馈污染），杜绝胶囊边界来回跳动
         items.push({
           kind,
           el,
           priority: def.priority,
-          fullW: el._agyFullW || def.fullW,
-          compactW: Math.min(el._agyFullW || def.fullW, el._agyCompactW || def.compactW),
+          fullW: def.fullW,
+          compactW: def.compactW,
         });
       }
 
@@ -1182,15 +1182,20 @@
       const fullTotal = items.reduce((sum, it) => sum + it.fullW, 0) + gapCost;
       const compactTotal = items.reduce((sum, it) => sum + it.compactW, 0) + gapCost;
 
+      // 迟滞防抖（Hysteresis）：向更宽松档位恢复时需多出 +24px 余量，彻底杜绝边界抖动
+      const prevMode = lastState.mode || 'full';
+      const expandToFullMargin = prevMode === 'full' ? 0 : HYSTERESIS_PX;
+      const expandToCompactMargin = prevMode === 'overflow' ? HYSTERESIS_PX : 0;
+
       let mode = 'full';
       const hiddenItems = [];
-      if (fullTotal <= avail) {
+      if (fullTotal + expandToFullMargin <= avail) {
         mode = 'full';
-      } else if (compactTotal <= avail) {
+      } else if (compactTotal + expandToCompactMargin <= avail) {
         mode = 'compact';
       } else {
         mode = 'overflow';
-        const budgetForKept = Math.max(0, avail - 42); // 预留 ··· +N 溢出按钮宽度
+        const budgetForKept = Math.max(0, avail - 48); // 预留 ··· +N 溢出按钮稳定宽度
         const byPriority = [...items].sort((a, b) => a.priority - b.priority);
         const keptSet = new Set();
         let used = 0;
@@ -1199,6 +1204,8 @@
           if (used + cost <= budgetForKept) {
             keptSet.add(it);
             used += cost;
+          } else {
+            break;
           }
         }
         for (const it of items) {

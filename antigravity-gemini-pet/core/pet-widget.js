@@ -4,7 +4,7 @@
   const SKIP_I18N_ATTR = 'data-ag-localization-skip';
   const STORAGE_KEY = '__agy_gemini_pet_v3__';
   const LEGACY_STORAGE_KEY = '__agy_gemini_pet_v2__';
-  const VERSION = '3.0.0';
+  const VERSION = '4.0.0';
   const LOOPBACK_API = 'http://127.0.0.1:19823';
 
   // 默认精致紧凑尺寸（96px，贴合聊天输入框右上角不遮挡正文；支持 64-180px 自由缩放）
@@ -27,19 +27,8 @@
   const MAX_STEP_DT = 0.05;
   const FEET_RATIO = 490 / 512; // 全部 512x512 立绘统一鞋底基线 y=490
 
-  // 默认随机自主动作池（用户可在面板中逐项勾选/取消）
-  const DEFAULT_RANDOM_POOL = {
-    eat_token: true,
-    walk: true,
-    toast: true,
-    bonk: true,
-    sign_qu: true,
-    sleep: true,
-    happy: true,
-    think: true,
-    festival: true,
-    wu_palm: false, // 终极彩蛋默认不自动随机触发，避免打扰；支持 5 连戳 / 手动勾选 / 点播
-  };
+  // 默认随机自主动作池（v4 默认开启 randomAllAvailable 自动纳入全部已生成的 720p 真动画）
+  const DEFAULT_RANDOM_POOL = {};
 
   const DEFAULT_PREFS = {
     version: 3,
@@ -58,6 +47,7 @@
     quietMode: false,
     autoReact: true,
     randomEnabled: true,
+    randomAllAvailable: true, // true = 自动将全部已生成的真实动画纳入随机播放池（新增自动生效）
     roamEnabled: true,
     fixedMode: false,
     randomIntervalSec: 48,
@@ -166,173 +156,154 @@
     },
   };
 
-  // ---- 全套 22 种动作定义（覆盖 oliverpan0755/antigravity-pet 全动作 + 扩展互动与节日彩蛋） ----
-  const ACTIONS = {
-    idle: {
-      id: 'idle', sprite: 'idle', webm: 'idle', animClass: 'anim-idle',
-      zh: '日常待机', en: 'Idle', icon: '✦', randomEligible: false,
-      linesZh: ['今天也要一起写代码吗喵？', '检测到主人正在摸鱼……才怪，我在认真待机！', '把鼠标点我两下可以摸摸头哦~', '呼呼~ 要不要炫点 Token 补充能量？'],
-      linesEn: ['Ready to code together today? ✦', 'Standing by above your composer~', 'Click me gently for headpats!'],
-    },
-    think: {
-      id: 'think', sprite: 'think', webm: 'think', animClass: 'anim-think',
-      zh: '托腮思考', en: 'Thinking', icon: '🧠', randomEligible: true, durationMs: 4600,
-      descZh: '举起星光全息面板托腮推演逻辑', descEn: 'Pondering with a holographic starlight panel',
-      linesZh: ['大脑超频运转中…别催我呀！', '正在翻阅星光上下文面板，马上给你答案！', '喵呜…这个架构让我再推演一下…'],
-      linesEn: ['Overclocking starlight brain…', 'Inspecting context panel carefully…'],
-    },
-    wait: {
-      id: 'wait', sprite: 'wait', webm: 'wait', animClass: 'anim-wait',
-      zh: '举牌等确认', en: 'Waiting Approval', icon: '❗', randomEligible: false, sound: 'alert', durationMs: 5200,
-      linesZh: ['主人！这边有操作等你确认啦！', '举牌提醒：快去点一下允许或回复问题呀！', '卡在确认步骤了喵，主人快看 Antigravity！'],
-      linesEn: ['Heads up! Action awaiting your approval!', 'Holding up the !? sign—needs your input!'],
-    },
-    happy: {
-      id: 'happy', sprite: 'happy', webm: 'happy', animClass: 'anim-wait',
-      zh: '开心欢呼', en: 'Happy Cheer', icon: '🌟', randomEligible: true, sound: 'nya', durationMs: 3600,
-      descZh: '双手举高高眯眼大笑并撒落星光', descEn: 'Cheerful jump with sparkling stars',
-      linesZh: ['搞定啦！快夸夸我喵！✨', '耶！又一次零失误通关！', '任务完成~ 奖励自己一顿星光大餐！'],
-      linesEn: ['All done! Praise me nya~ ✨', 'Yay! Another clean run!'],
-    },
-    angry: {
-      id: 'angry', sprite: 'angry', webm: 'angry', animClass: 'anim-angry',
-      zh: '炸毛哈气', en: 'Hiss Angry', icon: '💢', randomEligible: false, sound: 'hiss', durationMs: 3000,
-      linesZh: ['哈——！不要乱戳猫耳啦！', '再戳我就咬你袖子了喵！！', '不许欺负粉金异瞳小猫咪！💢'],
-      linesEn: ['Hiss—! Hands off the cat ears!', 'Poke again and I might unleash the palm! 💢'],
-    },
-    drag: {
-      id: 'drag', sprite: 'drag', webm: 'drag', animClass: '',
-      zh: '拎起晃动', en: 'Being Dragged', icon: '🖐️', randomEligible: false,
-      linesZh: ['呜哇！被拎起来了！快放我下去！', '救命——失重了失重了！', '衣领要被拉长了啦 QAQ'],
-      linesEn: ['Whoa! Floating in zero gravity!', 'Put me down gently please~'],
-    },
-    sleep: {
-      id: 'sleep', sprite: 'sleep', webm: 'sleep', animClass: 'anim-sleep',
-      zh: '蜷缩打盹', en: 'Cozy Nap', icon: '💤', randomEligible: true, durationMs: 6500,
-      descZh: '卷起渐变大猫尾在角落呼呼小睡', descEn: 'Curled up napping on fluffy gradient tail',
-      linesZh: ['Zzz… 梦里全是无限免费额度…', '呼噜呼噜… 吐司鞋垫好软…', 'Zzz… 再打个五分钟小盹…'],
-      linesEn: ['Zzz… dreaming of infinite quota…', 'Purr… cozy catnap mode…'],
-    },
-    bonk: {
-      id: 'bonk', sprite: 'bonk', webm: 'bonk', animClass: 'anim-angry',
-      zh: '金锤 BONK', en: 'Golden BONK', icon: '🔨', randomEligible: true, sound: 'bonk', durationMs: 4200,
-      descZh: '社区名场面：天降黄金小锤子 BONK 敲头', descEn: 'Classic golden hammer BONK meme scene',
-      linesZh: ['呜哇！谁拿金锤子 BONK 我头！！', '好痛喵…脑袋要冒烟了…', '不许敲猫娘头，会变笨发动智障危机的！'],
-      linesEn: ['BONK! Who swung the golden hammer?!', 'Ow—stars spinning around my ears!'],
-    },
-    eat_token: {
-      id: 'eat_token', sprite: 'eat_token', webm: 'eat_token', animClass: 'anim-eat',
-      zh: '狂炫 Token', en: 'Munch Tokens', icon: '⭐', randomEligible: true, sound: 'nom', durationMs: 5200,
-      descZh: '24fps 透明动画：捧着星光 Token 咔哧咔哧炫', descEn: '24fps transparent WebM munching glowing starlight tokens',
-      linesZh: ['咔哧咔哧~ 今天的 Token 好香喵！✨', '正在狂炫星光上下文大餐，勿扰！', '嚼嚼嚼…再来十万 Token 也能吃下！'],
-      linesEn: ['Nom nom~ Crispy starlight tokens! ✨', 'Munching context snacks happily!'],
-    },
-    sign_qu: {
-      id: 'sign_qu', sprite: 'sign_qu', webm: 'sign_qu', animClass: 'anim-wait',
-      zh: '举「区」牌', en: 'Hold Qu Sign', icon: '🪧', randomEligible: true, durationMs: 4800,
-      descZh: '社区热梗：举起大字牌发问「大师，这个凶是什么意思啊？」', descEn: 'Meme scene holding up the sign questioning buggy code',
-      linesZh: ['大师，这个「凶」是什么意思啊？🐱', '举牌发问：这行报错到底是谁写的区代码！', '大师快帮我算一卦，今天能不能零 Bug！'],
-      linesEn: ['Master, what does this ominous sign mean? 🐱', 'Asking politely who wrote this bug!'],
-    },
-    toast: {
-      id: 'toast', sprite: 'toast', webm: 'toast', animClass: 'anim-wait',
-      zh: '吐司鞋垫', en: 'Toast Insole', icon: '🍞', randomEligible: true, durationMs: 4800,
-      descZh: '名场面整活：竖大拇指炫耀吐司面包鞋垫', descEn: 'Showing off soft breathable toast shoe insoles',
-      linesZh: ['夏天的鞋垫，要软，还得吸汗——比如两片吐司！👍', '天才发明！写代码饿了还能直接拿出来啃！', '这波工业设计猫娘给自己打满分喵~'],
-      linesEn: ['Soft & absorbent summer insoles: two slices of toast! 👍', 'Peak industrial design—snackable too!'],
-    },
-    walk: {
-      id: 'walk', sprite: 'walk', webm: 'walk', animClass: '',
-      zh: '反重力星辰滑行', en: 'Starlight Glide', icon: '🌌', randomEligible: true, durationMs: 4600,
-      descZh: '脚底亮起紫金双星轨道环，拖着星河彩带优雅巡游', descEn: 'Anti-gravity orbit halo & twin starlight comet ribbons glide',
-      linesZh: ['启动反重力星辰靴！在输入框上方巡逻一圈 🌌', '紫金轨道环就绪，拖着星河彩带滑行喵 ✨'],
-      linesEn: ['Anti-gravity orbit halo engaged—starlight patrol! 🌌', 'Gliding smoothly on twin stardust ribbons ✨'],
-    },
-    wu_palm: {
-      id: 'wu_palm', sprite: 'wu_palm', webm: 'wu_palm', animClass: 'anim-palm',
-      zh: '老吴撼地掌', en: 'Earthshaker Palm', icon: '💥', randomEligible: true, sound: 'palm', durationMs: 4200,
-      descZh: '五连戳终极奥义：金紫冲击波 + 震动重击（默认需手动勾选加入随机）', descEn: '5-poke ultimate shockwave strike (opt-in for random pool)',
-      linesZh: ['哈——！！吃我一记【老吴撼地掌】！！💥', '叫你连戳五下！！老吴撼地掌——碎屏警告！！⚡', '猫娘发威了喵！！哈——！老吴撼地掌！！💢💥'],
-      linesEn: ['HAA!! Feel the Earthshaker Palm shockwave!! 💥', '5-poke combo unleashed!! ⚡💥'],
-    },
-    festival: {
-      id: 'festival', sprite: 'happy', webm: 'happy', animClass: 'anim-wait',
-      zh: '节日专属彩蛋', en: 'Festival Special', icon: '🏮', randomEligible: true, sound: 'nya', durationMs: 5000,
-      descZh: '按当前日历/手动节日触发专属装扮粒子与祝福台词', descEn: 'Plays active holiday props, particles & seasonal greeting',
-      linesZh: ['星光节日彩蛋时间到！✨'],
-      linesEn: ['Seasonal starlight surprise! ✨'],
-    },
-    pat: {
-      id: 'pat', sprite: 'happy', webm: 'happy', animClass: 'anim-wait',
-      zh: '摸头呼噜', en: 'Headpat Purr', icon: '♥', randomEligible: false, sound: 'nya', durationMs: 2600,
-      linesZh: ['呼噜噜~ 最喜欢主人摸摸头了 ♥', '耳朵舒服得要晃起来啦 ✦'],
-      linesEn: ['Purrr~ Loves gentle headpats ♥', 'Ears wiggling happily ✦'],
-    },
-    feed: {
-      id: 'feed', sprite: 'eat_token', webm: 'eat_token', animClass: 'anim-eat',
-      zh: '投喂星光零食', en: 'Feed Starlight Snack', icon: '🐟', randomEligible: false, sound: 'nom', durationMs: 4800,
-      linesZh: ['啊呜！香脆星光小鱼干 + Token 双拼最棒啦 ✨', '谢谢投喂！猫娘能量满格！'],
-      linesEn: ['Nom nom! Crispy starlight snacks! ✨'],
-    },
-    play: {
-      id: 'play', sprite: 'walk', webm: 'walk', animClass: '',
-      zh: '追逐星辰光球', en: 'Chase Starlight', icon: '🧶', randomEligible: false, sound: 'nya', durationMs: 4200,
-      linesZh: ['抓住那颗极光毛线星球啦！喵呜~ ✨'],
-      linesEn: ['Caught the aurora star yarn ball! ✨'],
-    },
-    coffee: {
-      id: 'coffee', sprite: 'think', webm: 'think', animClass: 'anim-think',
-      zh: '咖啡陪伴', en: 'Coffee Break', icon: '☕', randomEligible: false, durationMs: 4200,
-      linesZh: ['端来一杯热气腾腾的星光拿铁，陪你慢慢调代码 ☕'],
-      linesEn: ['Warm starlight latte ready for your coding break ☕'],
-    },
-    cheer: {
-      id: 'cheer', sprite: 'happy', webm: 'happy', animClass: 'anim-wait',
-      zh: '撒花庆祝', en: 'Celebrate', icon: '🎉', randomEligible: false, sound: 'nya', durationMs: 3600,
-      linesZh: ['太棒啦！星光礼花为这次成功绽放 🎉✨'],
-      linesEn: ['Woohoo! Starlight confetti for the win 🎉✨'],
-    },
-    tool: {
-      id: 'tool', sprite: 'think', webm: 'think', animClass: 'anim-tool',
-      zh: '工具百宝箱运行', en: 'Toolkit Busy', icon: '🔧', randomEligible: false, durationMs: 4200,
-      linesZh: ['掏出扳手、螺丝刀与星光齿轮全力运行工具中！'],
-      linesEn: ['Wrench, screwdriver & gears spinning—running tools!'],
-    },
-    tool_search: {
-      id: 'tool_search', sprite: 'think', webm: 'think', animClass: 'anim-think',
-      zh: '星光检索查资料', en: 'Searching Docs', icon: '🔍', randomEligible: false, durationMs: 4200,
-      linesZh: ['举起星光放大镜翻阅文件与检索资料中…'],
-      linesEn: ['Scanning files and docs with starlight lens…'],
-    },
-    tool_code: {
-      id: 'tool_code', sprite: 'think', webm: 'think', animClass: 'anim-tool',
-      zh: '编辑读写代码', en: 'Editing Code', icon: '📝', randomEligible: false, durationMs: 4200,
-      linesZh: ['挥动星光笔修改代码与补丁文件中…'],
-      linesEn: ['Writing clean patches with starlight quill…'],
-    },
-    writing: {
-      id: 'writing', sprite: 'eat_token', webm: 'eat_token', animClass: 'anim-eat',
-      zh: '流式敲字输出', en: 'Streaming Reply', icon: '⌨️', randomEligible: false, durationMs: 4200,
-      linesZh: ['星光小键盘全速敲击回复中 ✨'],
-      linesEn: ['Typing out your reply on the starlight mini-keyboard ✨'],
-    },
-    alert: {
-      id: 'alert', sprite: 'bonk', webm: 'bonk', animClass: 'anim-angry',
-      zh: '异常提醒', en: 'Alert Notice', icon: '⚠️', randomEligible: false, sound: 'alert', durationMs: 4600,
-      linesZh: ['喵呜！检测到异常或低配额，主人快检查一下！'],
-      linesEn: ['Meow! Spotted an error or low quota—take a look!'],
-    },
-    peek: {
-      id: 'peek', sprite: 'idle', webm: 'idle', animClass: 'anim-idle',
-      zh: '探头偷看', en: 'Peek Out', icon: '👀', randomEligible: false, durationMs: 2600,
-      linesZh: ['悄悄探出猫耳看看主人写得顺不顺利~'],
-      linesEn: ['Peeking over the composer rim to cheer you on~'],
-    },
+  const ACTION_CATEGORIES = [
+    { id: 'all', zh: '全部', en: 'All', icon: '✦' },
+    { id: 'daily', zh: '小动作', en: 'Daily', icon: '✨' },
+    { id: 'play', zh: '玩耍', en: 'Play', icon: '🎮' },
+    { id: 'work', zh: '工作状态', en: 'Work', icon: '🔧' },
+    { id: 'clicks', zh: '点击互动', en: 'Clicks', icon: '♥' },
+    { id: 'moves', zh: '移动转向', en: 'Moves', icon: '🏃' },
+    { id: 'balance', zh: '余额', en: 'Balance', icon: '💰' },
+    { id: 'whisper', zh: '碎碎念', en: 'Whisper', icon: '💬' },
+    { id: 'eat', zh: '吃什么', en: 'Food', icon: '🍜' },
+    { id: 'season', zh: '时节', en: 'Seasons', icon: '🎆' },
+  ];
+
+  // 兼容旧调用别名 → 全部指向新生成 720p Flow 真透明动画
+  const ACTION_ALIASES = {
+    think: 'work_think',
+    tool: 'work_tool',
+    tool_search: 'work_result',
+    tool_code: 'act_code',
+    writing: 'act_note',
+    wait: 'work_wait',
+    happy: 'work_success',
+    angry: 'click_tsundere',
+    sleep: 'act_nap',
+    walk: 'move_step',
+    pat: 'click_happy',
+    feed: 'eat_token',
+    cheer: 'fireworks',
+    festival: 'fireworks',
+    alert: 'work_error',
+    bonk: 'work_error',
+    peek: 'click_wave',
+    wu_palm: 'play_pop_orb',
   };
 
-  const RANDOM_ACTION_IDS = Object.values(ACTIONS)
-    .filter((a) => a.randomEligible)
-    .map((a) => a.id);
+  // ---- 全量 106 动作目录（致敬 PC2005-cloud/dsh-pet，Gemini 娘原生 720p 24fps 真透明动画） ----
+  const ACTIONS = {
+    idle: { id: 'idle', sprite: 'idle', webm: 'idle', cat: 'core', zh: '待机呼吸休闲', en: 'Idle Breathing', icon: '✦', randomEligible: false, durationMs: 7900, linesZh: ['✦ 待机呼吸休闲'], linesEn: ['✦ Idle Breathing'] },
+    turn: { id: 'turn', sprite: 'idle', webm: 'turn', cat: 'moves', zh: '东张西望', en: 'Look Around', icon: '👀', randomEligible: true, durationMs: 7900, linesZh: ['👀 东张西望'], linesEn: ['👀 Look Around'] },
+    drag: { id: 'drag', sprite: 'idle', webm: 'drag', cat: 'core', zh: '被鼠标拖拽悬空反馈', en: 'Dragged Dangling', icon: '🖐️', randomEligible: false, durationMs: 7900, linesZh: ['🖐️ 被鼠标拖拽悬空反馈'], linesEn: ['🖐️ Dragged Dangling'] },
+    click_happy: { id: 'click_happy', sprite: 'idle', webm: 'click_happy', cat: 'clicks', zh: '点击回应-开心跃动', en: 'Happy Jump', icon: '♥', randomEligible: true, durationMs: 7900, sound: 'nya', linesZh: ['♥ 点击回应-开心跃动'], linesEn: ['♥ Happy Jump'] },
+    click_shy: { id: 'click_shy', sprite: 'idle', webm: 'click_shy', cat: 'clicks', zh: '点击回应-害羞惊讶', en: 'Shy Blush', icon: '😳', randomEligible: true, durationMs: 7900, linesZh: ['😳 点击回应-害羞惊讶'], linesEn: ['😳 Shy Blush'] },
+    click_tsundere: { id: 'click_tsundere', sprite: 'idle', webm: 'click_tsundere', cat: 'clicks', zh: '点击回应-傲娇生气', en: 'Tsundere Hmph', icon: '💢', randomEligible: true, durationMs: 7900, sound: 'hiss', linesZh: ['💢 点击回应-傲娇生气'], linesEn: ['💢 Tsundere Hmph'] },
+    click_tickle: { id: 'click_tickle', sprite: 'idle', webm: 'click_tickle', cat: 'clicks', zh: '点击回应-挠痒咯咯笑', en: 'Tickled Giggle', icon: '😆', randomEligible: true, durationMs: 7900, linesZh: ['😆 点击回应-挠痒咯咯笑'], linesEn: ['😆 Tickled Giggle'] },
+    click_wave: { id: 'click_wave', sprite: 'idle', webm: 'click_wave', cat: 'clicks', zh: '点击回应-元气挥手', en: 'Cheerful Wave', icon: '👋', randomEligible: true, durationMs: 7900, sound: 'nya', linesZh: ['👋 点击回应-元气挥手'], linesEn: ['👋 Cheerful Wave'] },
+    move_crab: { id: 'move_crab', sprite: 'idle', webm: 'move_crab', cat: 'moves', zh: '螃蟹走路', en: 'Crab Walk', icon: '🦀', randomEligible: true, durationMs: 7900, linesZh: ['🦀 螃蟹走路'], linesEn: ['🦀 Crab Walk'] },
+    move_step: { id: 'move_step', sprite: 'idle', webm: 'move_step', cat: 'moves', zh: '原地漂浮踏步', en: 'Bouncy Step', icon: '👣', randomEligible: true, durationMs: 7900, linesZh: ['👣 原地漂浮踏步'], linesEn: ['👣 Bouncy Step'] },
+    move_run: { id: 'move_run', sprite: 'idle', webm: 'move_run', cat: 'moves', zh: '原地左转奔跑', en: 'Sprint & Stumble', icon: '🏃', randomEligible: true, durationMs: 7900, linesZh: ['🏃 原地左转奔跑'], linesEn: ['🏃 Sprint & Stumble'] },
+    work_think: { id: 'work_think', sprite: 'idle', webm: 'work_think', cat: 'work', zh: '工作状态-思考冒泡', en: 'Work Thinking', icon: '🧠', randomEligible: true, durationMs: 7900, linesZh: ['🧠 工作状态-思考冒泡'], linesEn: ['🧠 Work Thinking'] },
+    work_tool: { id: 'work_tool', sprite: 'idle', webm: 'work_tool', cat: 'work', zh: '工作状态-忙碌点按', en: 'Work Tooling', icon: '🔧', randomEligible: true, durationMs: 7900, linesZh: ['🔧 工作状态-忙碌点按'], linesEn: ['🔧 Work Tooling'] },
+    fireworks: { id: 'fireworks', sprite: 'idle', webm: 'fireworks', cat: 'season', zh: '放烟花', en: 'Fireworks', icon: '🎆', randomEligible: true, durationMs: 7900, sound: 'nya', linesZh: ['🎆 放烟花'], linesEn: ['🎆 Fireworks'] },
+    eat_token: { id: 'eat_token', sprite: 'idle', webm: 'eat_token', cat: 'eat', zh: '吃Token', en: 'Munch Tokens', icon: '⭐', randomEligible: true, durationMs: 7900, sound: 'nom', linesZh: ['⭐ 吃Token'], linesEn: ['⭐ Munch Tokens'] },
+    work_result: { id: 'work_result', sprite: 'idle', webm: 'work_result', cat: 'work', zh: '工作状态-清点归档', en: 'Work Archiving', icon: '📋', randomEligible: true, durationMs: 7900, linesZh: ['📋 工作状态-清点归档'], linesEn: ['📋 Work Archiving'] },
+    work_wait: { id: 'work_wait', sprite: 'idle', webm: 'work_wait', cat: 'work', zh: '工作状态-原地踱步张望', en: 'Work Waiting', icon: '⏳', randomEligible: true, durationMs: 7900, sound: 'alert', linesZh: ['⏳ 工作状态-原地踱步张望'], linesEn: ['⏳ Work Waiting'] },
+    work_success: { id: 'work_success', sprite: 'idle', webm: 'work_success', cat: 'work', zh: '工作状态-雀跃庆祝', en: 'Work Success', icon: '🏆', randomEligible: true, durationMs: 7900, sound: 'nya', linesZh: ['🏆 工作状态-雀跃庆祝'], linesEn: ['🏆 Work Success'] },
+    work_error: { id: 'work_error', sprite: 'idle', webm: 'work_error', cat: 'work', zh: '工作状态-垂头叹气冒汗', en: 'Work Error', icon: '🌧️', randomEligible: true, durationMs: 7900, sound: 'alert', linesZh: ['🌧️ 工作状态-垂头叹气冒汗'], linesEn: ['🌧️ Work Error'] },
+    bal_full: { id: 'bal_full', sprite: 'idle', webm: 'bal_full', cat: 'balance', zh: '余额-钱袋满溢', en: 'Balance Overflowing', icon: '💰', randomEligible: true, durationMs: 7900, linesZh: ['💰 余额-钱袋满溢'], linesEn: ['💰 Balance Overflowing'] },
+    bal_jingling: { id: 'bal_jingling', sprite: 'idle', webm: 'bal_jingling', cat: 'balance', zh: '余额-金袋叮当', en: 'Balance Jingling', icon: '🪙', randomEligible: true, durationMs: 7900, linesZh: ['🪙 余额-金袋叮当'], linesEn: ['🪙 Balance Jingling'] },
+    bal_normal: { id: 'bal_normal', sprite: 'idle', webm: 'bal_normal', cat: 'balance', zh: '余额-钱袋如常', en: 'Balance Steady', icon: '👛', randomEligible: true, durationMs: 7900, linesZh: ['👛 余额-钱袋如常'], linesEn: ['👛 Balance Steady'] },
+    bal_frown: { id: 'bal_frown', sprite: 'idle', webm: 'bal_frown', cat: 'balance', zh: '余额-数金皱眉', en: 'Balance Counting', icon: '🤨', randomEligible: true, durationMs: 7900, linesZh: ['🤨 余额-数金皱眉'], linesEn: ['🤨 Balance Counting'] },
+    bal_empty: { id: 'bal_empty', sprite: 'idle', webm: 'bal_empty', cat: 'balance', zh: '余额-袋空如洗', en: 'Balance Almost Empty', icon: '💨', randomEligible: true, durationMs: 7900, linesZh: ['💨 余额-袋空如洗'], linesEn: ['💨 Balance Almost Empty'] },
+    bal_zero: { id: 'bal_zero', sprite: 'idle', webm: 'bal_zero', cat: 'balance', zh: '余额-分文不剩', en: 'Balance Zero', icon: '👻', randomEligible: true, durationMs: 7900, linesZh: ['👻 余额-分文不剩'], linesEn: ['👻 Balance Zero'] },
+    whisper_wipe: { id: 'whisper_wipe', sprite: 'idle', webm: 'whisper_wipe', cat: 'whisper', zh: '碎碎念-擦桌碎碎念', en: 'Whisper Wiping', icon: '🧹', randomEligible: true, durationMs: 7900, linesZh: ['🧹 碎碎念-擦桌碎碎念'], linesEn: ['🧹 Whisper Wiping'] },
+    whisper_daydream: { id: 'whisper_daydream', sprite: 'idle', webm: 'whisper_daydream', cat: 'whisper', zh: '碎碎念-发呆碎碎念', en: 'Whisper Daydreaming', icon: '☁️', randomEligible: true, durationMs: 7900, linesZh: ['☁️ 碎碎念-发呆碎碎念'], linesEn: ['☁️ Whisper Daydreaming'] },
+    whisper_screen: { id: 'whisper_screen', sprite: 'idle', webm: 'whisper_screen', cat: 'whisper', zh: '碎碎念-对屏碎碎念', en: 'Whisper To Screen', icon: '🗣️', randomEligible: true, durationMs: 7900, linesZh: ['🗣️ 碎碎念-对屏碎碎念'], linesEn: ['🗣️ Whisper To Screen'] },
+    act_hum: { id: 'act_hum', sprite: 'idle', webm: 'act_hum', cat: 'daily', zh: '悠闲哼歌', en: 'Relaxed Humming', icon: '🎵', randomEligible: true, durationMs: 7900, linesZh: ['🎵 悠闲哼歌'], linesEn: ['🎵 Relaxed Humming'] },
+    act_stretch: { id: 'act_stretch', sprite: 'idle', webm: 'act_stretch', cat: 'daily', zh: '超大伸懒腰', en: 'Big Stretch', icon: '🙆', randomEligible: true, durationMs: 7900, linesZh: ['🙆 超大伸懒腰'], linesEn: ['🙆 Big Stretch'] },
+    act_knock: { id: 'act_knock', sprite: 'idle', webm: 'act_knock', cat: 'daily', zh: '原地敲击桌面互动', en: 'Knock Screen', icon: '✊', randomEligible: true, durationMs: 7900, linesZh: ['✊ 原地敲击桌面互动'], linesEn: ['✊ Knock Screen'] },
+    act_squish: { id: 'act_squish', sprite: 'idle', webm: 'act_squish', cat: 'daily', zh: '原地重力下蹲压缩', en: 'Squish Bounce', icon: '🍡', randomEligible: true, durationMs: 7900, linesZh: ['🍡 原地重力下蹲压缩'], linesEn: ['🍡 Squish Bounce'] },
+    act_yawn: { id: 'act_yawn', sprite: 'idle', webm: 'act_yawn', cat: 'daily', zh: '哈欠连天', en: 'Sleepy Yawn', icon: '🥱', randomEligible: true, durationMs: 7900, linesZh: ['🥱 哈欠连天'], linesEn: ['🥱 Sleepy Yawn'] },
+    act_nap: { id: 'act_nap', sprite: 'idle', webm: 'act_nap', cat: 'daily', zh: '原地小憩沉眠', en: 'Cozy Catnap', icon: '💤', randomEligible: true, durationMs: 7900, linesZh: ['💤 原地小憩沉眠'], linesEn: ['💤 Cozy Catnap'] },
+    act_curtsy: { id: 'act_curtsy', sprite: 'idle', webm: 'act_curtsy', cat: 'daily', zh: '星光礼裙屈膝礼', en: 'Starlight Curtsy', icon: '🎀', randomEligible: true, durationMs: 7900, linesZh: ['🎀 星光礼裙屈膝礼'], linesEn: ['🎀 Starlight Curtsy'] },
+    act_startled: { id: 'act_startled', sprite: 'idle', webm: 'act_startled', cat: 'daily', zh: '被吓一跳', en: 'Startled Jump', icon: '❗', randomEligible: true, durationMs: 7900, linesZh: ['❗ 被吓一跳'], linesEn: ['❗ Startled Jump'] },
+    act_spin: { id: 'act_spin', sprite: 'idle', webm: 'act_spin', cat: 'daily', zh: '小幅度原地360度旋转展示', en: '360 Twirl Showcase', icon: '🌀', randomEligible: true, durationMs: 7900, linesZh: ['🌀 小幅度原地360度旋转展示'], linesEn: ['🌀 360 Twirl Showcase'] },
+    act_sneak_snack: { id: 'act_sneak_snack', sprite: 'idle', webm: 'act_sneak_snack', cat: 'daily', zh: '偷吃零食被抓住', en: 'Caught Snacking', icon: '🍪', randomEligible: true, durationMs: 7900, linesZh: ['🍪 偷吃零食被抓住'], linesEn: ['🍪 Caught Snacking'] },
+    act_tail_pat: { id: 'act_tail_pat', sprite: 'idle', webm: 'act_tail_pat', cat: 'daily', zh: '蓬松猫尾拍地玩耍', en: 'Fluffy Tail Thump', icon: '🐾', randomEligible: true, durationMs: 7900, linesZh: ['🐾 蓬松猫尾拍地玩耍'], linesEn: ['🐾 Fluffy Tail Thump'] },
+    act_doze_wake: { id: 'act_doze_wake', sprite: 'idle', webm: 'act_doze_wake', cat: 'daily', zh: '打瞌睡被惊醒', en: 'Dozing Startled Awake', icon: '⚡', randomEligible: true, durationMs: 7900, linesZh: ['⚡ 打瞌睡被惊醒'], linesEn: ['⚡ Dozing Startled Awake'] },
+    act_mirror: { id: 'act_mirror', sprite: 'idle', webm: 'act_mirror', cat: 'daily', zh: '照镜子', en: 'Hand Mirror', icon: '🪞', randomEligible: true, durationMs: 7900, linesZh: ['🪞 照镜子'], linesEn: ['🪞 Hand Mirror'] },
+    act_outfit_try: { id: 'act_outfit_try', sprite: 'idle', webm: 'act_outfit_try', cat: 'daily', zh: '整体换装试色', en: 'Starlight Outfit Shimmer', icon: '👗', randomEligible: true, durationMs: 7900, linesZh: ['👗 整体换装试色'], linesEn: ['👗 Starlight Outfit Shimmer'] },
+    act_note: { id: 'act_note', sprite: 'idle', webm: 'act_note', cat: 'daily', zh: '轻快记录', en: 'Quick Notes', icon: '📝', randomEligible: true, durationMs: 7900, linesZh: ['📝 轻快记录'], linesEn: ['📝 Quick Notes'] },
+    act_code: { id: 'act_code', sprite: 'idle', webm: 'act_code', cat: 'daily', zh: '写代码', en: 'Coding Hologram', icon: '💻', randomEligible: true, durationMs: 7900, linesZh: ['💻 写代码'], linesEn: ['💻 Coding Hologram'] },
+    act_fan: { id: 'act_fan', sprite: 'idle', webm: 'act_fan', cat: 'daily', zh: '摇扇纳凉', en: 'Cooling Folding Fan', icon: '🪭', randomEligible: true, durationMs: 7900, linesZh: ['🪭 摇扇纳凉'], linesEn: ['🪭 Cooling Folding Fan'] },
+    act_brush_teeth: { id: 'act_brush_teeth', sprite: 'idle', webm: 'act_brush_teeth', cat: 'daily', zh: '晨间刷牙', en: 'Morning Toothbrush', icon: '🪥', randomEligible: true, durationMs: 7900, linesZh: ['🪥 晨间刷牙'], linesEn: ['🪥 Morning Toothbrush'] },
+    play_cube: { id: 'play_cube', sprite: 'idle', webm: 'play_cube', cat: 'play', zh: '原地专心玩魔方', en: 'Rubik Cube', icon: '🧊', randomEligible: true, durationMs: 7900, linesZh: ['🧊 原地专心玩魔方'], linesEn: ['🧊 Rubik Cube'] },
+    play_car: { id: 'play_car', sprite: 'idle', webm: 'play_car', cat: 'play', zh: '原地蹲下玩玩具汽车', en: 'Toy Car Play', icon: '🏎️', randomEligible: true, durationMs: 7900, linesZh: ['🏎️ 原地蹲下玩玩具汽车'], linesEn: ['🏎️ Toy Car Play'] },
+    play_bubbles: { id: 'play_bubbles', sprite: 'idle', webm: 'play_bubbles', cat: 'play', zh: '星光泡泡魔法', en: 'Starlight Bubbles', icon: '🫧', randomEligible: true, durationMs: 7900, linesZh: ['🫧 星光泡泡魔法'], linesEn: ['🫧 Starlight Bubbles'] },
+    play_pop_orb: { id: 'play_pop_orb', sprite: 'idle', webm: 'play_pop_orb', cat: 'play', zh: '原地跳跃抓碎头顶物品', en: 'Jump Pop Star Orb', icon: '⭐', randomEligible: true, durationMs: 7900, linesZh: ['⭐ 原地跳跃抓碎头顶物品'], linesEn: ['⭐ Jump Pop Star Orb'] },
+    play_gamer_rage: { id: 'play_gamer_rage', sprite: 'idle', webm: 'play_gamer_rage', cat: 'play', zh: '玩游戏气急败坏', en: 'Gamer Rage Cute', icon: '🎮', randomEligible: true, durationMs: 7900, linesZh: ['🎮 玩游戏气急败坏'], linesEn: ['🎮 Gamer Rage Cute'] },
+    play_watergun: { id: 'play_watergun', sprite: 'idle', webm: 'play_watergun', cat: 'play', zh: '玩水枪', en: 'Water Squirt Gun', icon: '🔫', randomEligible: true, durationMs: 7900, linesZh: ['🔫 玩水枪'], linesEn: ['🔫 Water Squirt Gun'] },
+    play_violin: { id: 'play_violin', sprite: 'idle', webm: 'play_violin', cat: 'play', zh: '小提琴演奏', en: 'Violin Recital', icon: '🎻', randomEligible: true, durationMs: 7900, linesZh: ['🎻 小提琴演奏'], linesEn: ['🎻 Violin Recital'] },
+    play_gemini_stars: { id: 'play_gemini_stars', sprite: 'idle', webm: 'play_gemini_stars', cat: 'play', zh: '双子星召唤术', en: 'Twin Star Summon', icon: '🌠', randomEligible: true, durationMs: 7900, linesZh: ['🌠 双子星召唤术'], linesEn: ['🌠 Twin Star Summon'] },
+    play_waltz: { id: 'play_waltz', sprite: 'idle', webm: 'play_waltz', cat: 'play', zh: '优雅星光华尔兹', en: 'Starlight Waltz', icon: '💃', randomEligible: true, durationMs: 7900, linesZh: ['💃 优雅星光华尔兹'], linesEn: ['💃 Starlight Waltz'] },
+    play_swing_dance: { id: 'play_swing_dance', sprite: 'idle', webm: 'play_swing_dance', cat: 'play', zh: '轻快摇摆舞', en: 'Upbeat Swing Dance', icon: '🕺', randomEligible: true, durationMs: 7900, linesZh: ['🕺 轻快摇摆舞'], linesEn: ['🕺 Upbeat Swing Dance'] },
+    play_idol_dance: { id: 'play_idol_dance', sprite: 'idle', webm: 'play_idol_dance', cat: 'play', zh: '可爱宅舞', en: 'Cute Idol Dance', icon: '🎤', randomEligible: true, durationMs: 7900, linesZh: ['🎤 可爱宅舞'], linesEn: ['🎤 Cute Idol Dance'] },
+    play_balloon: { id: 'play_balloon', sprite: 'idle', webm: 'play_balloon', cat: 'play', zh: '吹气球', en: 'Blowing Balloon', icon: '🎈', randomEligible: true, durationMs: 7900, linesZh: ['🎈 吹气球'], linesEn: ['🎈 Blowing Balloon'] },
+    play_animals: { id: 'play_animals', sprite: 'idle', webm: 'play_animals', cat: 'play', zh: '动物环绕', en: 'Cute Critters Around', icon: '🐰', randomEligible: true, durationMs: 7900, linesZh: ['🐰 动物环绕'], linesEn: ['🐰 Cute Critters Around'] },
+    play_kite: { id: 'play_kite', sprite: 'idle', webm: 'play_kite', cat: 'play', zh: '放风筝', en: 'Flying Star Kite', icon: '🪁', randomEligible: true, durationMs: 7900, linesZh: ['🪁 放风筝'], linesEn: ['🪁 Flying Star Kite'] },
+    play_gift: { id: 'play_gift', sprite: 'idle', webm: 'play_gift', cat: 'play', zh: '拆礼物', en: 'Unwrapping Gift', icon: '🎁', randomEligible: true, durationMs: 7900, linesZh: ['🎁 拆礼物'], linesEn: ['🎁 Unwrapping Gift'] },
+    play_dove: { id: 'play_dove', sprite: 'idle', webm: 'play_dove', cat: 'play', zh: '变鸽子', en: 'Magician Dove Trick', icon: '🕊️', randomEligible: true, durationMs: 7900, linesZh: ['🕊️ 变鸽子'], linesEn: ['🕊️ Magician Dove Trick'] },
+    play_cards: { id: 'play_cards', sprite: 'idle', webm: 'play_cards', cat: 'play', zh: '扑克魔术', en: 'Playing Card Magic', icon: '🃏', randomEligible: true, durationMs: 7900, linesZh: ['🃏 扑克魔术'], linesEn: ['🃏 Playing Card Magic'] },
+    play_top: { id: 'play_top', sprite: 'idle', webm: 'play_top', cat: 'play', zh: '抽陀螺', en: 'Spinning Top', icon: '🪀', randomEligible: true, durationMs: 7900, linesZh: ['🪀 抽陀螺'], linesEn: ['🪀 Spinning Top'] },
+    play_flute: { id: 'play_flute', sprite: 'idle', webm: 'play_flute', cat: 'play', zh: '吹笛子', en: 'Crystal Flute', icon: '🪈', randomEligible: true, durationMs: 7900, linesZh: ['🪈 吹笛子'], linesEn: ['🪈 Crystal Flute'] },
+    play_butterflies: { id: 'play_butterflies', sprite: 'idle', webm: 'play_butterflies', cat: 'play', zh: '蝴蝶蜜蜂环绕头顶开花', en: 'Butterflies & Blossoms', icon: '🦋', randomEligible: true, durationMs: 7900, linesZh: ['🦋 蝴蝶蜜蜂环绕头顶开花'], linesEn: ['🦋 Butterflies & Blossoms'] },
+    play_pet_cat: { id: 'play_pet_cat', sprite: 'idle', webm: 'play_pet_cat', cat: 'play', zh: '撸猫', en: 'Petting Kitty', icon: '🐱', randomEligible: true, durationMs: 7900, linesZh: ['🐱 撸猫'], linesEn: ['🐱 Petting Kitty'] },
+    play_magic_flower: { id: 'play_magic_flower', sprite: 'idle', webm: 'play_magic_flower', cat: 'play', zh: '凭空生花', en: 'Conjuring Star Flowers', icon: '🌸', randomEligible: true, durationMs: 7900, linesZh: ['🌸 凭空生花'], linesEn: ['🌸 Conjuring Star Flowers'] },
+    play_rocking_horse: { id: 'play_rocking_horse', sprite: 'idle', webm: 'play_rocking_horse', cat: 'play', zh: '骑木马', en: 'Rocking Horse', icon: '🐴', randomEligible: true, durationMs: 7900, linesZh: ['🐴 骑木马'], linesEn: ['🐴 Rocking Horse'] },
+    play_juggle: { id: 'play_juggle', sprite: 'idle', webm: 'play_juggle', cat: 'play', zh: '三球抛接', en: 'Juggling Three Balls', icon: '🤹', randomEligible: true, durationMs: 7900, linesZh: ['🤹 三球抛接'], linesEn: ['🤹 Juggling Three Balls'] },
+    play_shuttlecock: { id: 'play_shuttlecock', sprite: 'idle', webm: 'play_shuttlecock', cat: 'play', zh: '踢毽子', en: 'Kicking Shuttlecock', icon: '🪶', randomEligible: true, durationMs: 7900, linesZh: ['🪶 踢毽子'], linesEn: ['🪶 Kicking Shuttlecock'] },
+    play_gomoku: { id: 'play_gomoku', sprite: 'idle', webm: 'play_gomoku', cat: 'play', zh: '下五子棋', en: 'Board Game Strategy', icon: '⚫', randomEligible: true, durationMs: 7900, linesZh: ['⚫ 下五子棋'], linesEn: ['⚫ Board Game Strategy'] },
+    play_swing: { id: 'play_swing', sprite: 'idle', webm: 'play_swing', cat: 'play', zh: '荡秋千', en: 'Starlight Swing', icon: '🌙', randomEligible: true, durationMs: 7900, linesZh: ['🌙 荡秋千'], linesEn: ['🌙 Starlight Swing'] },
+    eat_rice: { id: 'eat_rice', sprite: 'idle', webm: 'eat_rice', cat: 'eat', zh: '吃白饭', en: 'Eating Rice Bowl', icon: '🍚', randomEligible: true, durationMs: 7900, sound: 'nom', linesZh: ['🍚 吃白饭'], linesEn: ['🍚 Eating Rice Bowl'] },
+    eat_snack: { id: 'eat_snack', sprite: 'idle', webm: 'eat_snack', cat: 'eat', zh: '大口吃零食', en: 'Munching Chips', icon: '🍿', randomEligible: true, durationMs: 7900, sound: 'nom', linesZh: ['🍿 大口吃零食'], linesEn: ['🍿 Munching Chips'] },
+    eat_breakfast: { id: 'eat_breakfast', sprite: 'idle', webm: 'eat_breakfast', cat: 'eat', zh: '吃早餐', en: 'Eating Breakfast', icon: '🍳', randomEligible: true, durationMs: 7900, linesZh: ['🍳 吃早餐'], linesEn: ['🍳 Eating Breakfast'] },
+    eat_lunch: { id: 'eat_lunch', sprite: 'idle', webm: 'eat_lunch', cat: 'eat', zh: '吃午餐', en: 'Eating Bento Lunch', icon: '🍱', randomEligible: true, durationMs: 7900, linesZh: ['🍱 吃午餐'], linesEn: ['🍱 Eating Bento Lunch'] },
+    eat_dinner: { id: 'eat_dinner', sprite: 'idle', webm: 'eat_dinner', cat: 'eat', zh: '吃晚餐', en: 'Eating Cozy Dinner', icon: '🍛', randomEligible: true, durationMs: 7900, linesZh: ['🍛 吃晚餐'], linesEn: ['🍛 Eating Cozy Dinner'] },
+    eat_icecream: { id: 'eat_icecream', sprite: 'idle', webm: 'eat_icecream', cat: 'eat', zh: '吃冰淇淋融化', en: 'Melting Ice Cream', icon: '🍦', randomEligible: true, durationMs: 7900, linesZh: ['🍦 吃冰淇淋融化'], linesEn: ['🍦 Melting Ice Cream'] },
+    eat_crab: { id: 'eat_crab', sprite: 'idle', webm: 'eat_crab', cat: 'eat', zh: '吃大闸蟹', en: 'Eating Golden Crab', icon: '🦀', randomEligible: true, durationMs: 7900, linesZh: ['🦀 吃大闸蟹'], linesEn: ['🦀 Eating Golden Crab'] },
+    eat_tanghulu: { id: 'eat_tanghulu', sprite: 'idle', webm: 'eat_tanghulu', cat: 'eat', zh: '吃糖葫芦', en: 'Eating Tanghulu', icon: '🍡', randomEligible: true, durationMs: 7900, linesZh: ['🍡 吃糖葫芦'], linesEn: ['🍡 Eating Tanghulu'] },
+    eat_noodles: { id: 'eat_noodles', sprite: 'idle', webm: 'eat_noodles', cat: 'eat', zh: '吃长寿面', en: 'Slurping Longevity Noodles', icon: '🍜', randomEligible: true, durationMs: 7900, linesZh: ['🍜 吃长寿面'], linesEn: ['🍜 Slurping Longevity Noodles'] },
+    eat_watermelon: { id: 'eat_watermelon', sprite: 'idle', webm: 'eat_watermelon', cat: 'eat', zh: '吃西瓜', en: 'Eating Golden Watermelon', icon: '🍉', randomEligible: true, durationMs: 7900, linesZh: ['🍉 吃西瓜'], linesEn: ['🍉 Eating Golden Watermelon'] },
+    eat_hotpot: { id: 'eat_hotpot', sprite: 'idle', webm: 'eat_hotpot', cat: 'eat', zh: '涮火锅', en: 'Enjoying Hotpot', icon: '🍲', randomEligible: true, durationMs: 7900, linesZh: ['🍲 涮火锅'], linesEn: ['🍲 Enjoying Hotpot'] },
+    sea_leaves: { id: 'sea_leaves', sprite: 'idle', webm: 'sea_leaves', cat: 'season', zh: '被落叶淹没', en: 'Autumn Leaves Shower', icon: '🍁', randomEligible: true, durationMs: 7900, linesZh: ['🍁 被落叶淹没'], linesEn: ['🍁 Autumn Leaves Shower'] },
+    sea_mooncake: { id: 'sea_mooncake', sprite: 'idle', webm: 'sea_mooncake', cat: 'season', zh: '中秋赏月吃月饼', en: 'Mid-Autumn Mooncake', icon: '🥮', randomEligible: true, durationMs: 7900, linesZh: ['🥮 中秋赏月吃月饼'], linesEn: ['🥮 Mid-Autumn Mooncake'] },
+    sea_snowman: { id: 'sea_snowman', sprite: 'idle', webm: 'sea_snowman', cat: 'season', zh: '堆雪人', en: 'Building Snowman', icon: '⛄', randomEligible: true, durationMs: 7900, linesZh: ['⛄ 堆雪人'], linesEn: ['⛄ Building Snowman'] },
+    sea_zongzi: { id: 'sea_zongzi', sprite: 'idle', webm: 'sea_zongzi', cat: 'season', zh: '吃粽子', en: 'Eating Dragon Boat Zongzi', icon: '🥟', randomEligible: true, durationMs: 7900, linesZh: ['🥟 吃粽子'], linesEn: ['🥟 Eating Dragon Boat Zongzi'] },
+    sea_niangao: { id: 'sea_niangao', sprite: 'idle', webm: 'sea_niangao', cat: 'season', zh: '吃年糕', en: 'Eating New Year Cake', icon: '🍘', randomEligible: true, durationMs: 7900, linesZh: ['🍘 吃年糕'], linesEn: ['🍘 Eating New Year Cake'] },
+    sea_qingtuan: { id: 'sea_qingtuan', sprite: 'idle', webm: 'sea_qingtuan', cat: 'season', zh: '吃青团', en: 'Eating Spring Mochi', icon: '🍡', randomEligible: true, durationMs: 7900, linesZh: ['🍡 吃青团'], linesEn: ['🍡 Eating Spring Mochi'] },
+    sea_laba: { id: 'sea_laba', sprite: 'idle', webm: 'sea_laba', cat: 'season', zh: '吃腊八粥', en: 'Eating Laba Porridge', icon: '🥣', randomEligible: true, durationMs: 7900, linesZh: ['🥣 吃腊八粥'], linesEn: ['🥣 Eating Laba Porridge'] },
+    sea_chongyang: { id: 'sea_chongyang', sprite: 'idle', webm: 'sea_chongyang', cat: 'season', zh: '吃重阳糕', en: 'Eating Double Ninth Cake', icon: '🍰', randomEligible: true, durationMs: 7900, linesZh: ['🍰 吃重阳糕'], linesEn: ['🍰 Eating Double Ninth Cake'] },
+    sea_hongbao: { id: 'sea_hongbao', sprite: 'idle', webm: 'sea_hongbao', cat: 'season', zh: '收红包', en: 'Receiving Red Envelope', icon: '🧧', randomEligible: true, durationMs: 7900, linesZh: ['🧧 收红包'], linesEn: ['🧧 Receiving Red Envelope'] },
+    sea_fu: { id: 'sea_fu', sprite: 'idle', webm: 'sea_fu', cat: 'season', zh: '写福字', en: 'Writing Calligraphy Fu', icon: '🖌️', randomEligible: true, durationMs: 7900, linesZh: ['🖌️ 写福字'], linesEn: ['🖌️ Writing Calligraphy Fu'] },
+    sea_qixi: { id: 'sea_qixi', sprite: 'idle', webm: 'sea_qixi', cat: 'season', zh: '穿针乞巧', en: 'Qixi Threading Needle', icon: '🪡', randomEligible: true, durationMs: 7900, linesZh: ['🪡 穿针乞巧'], linesEn: ['🪡 Qixi Threading Needle'] },
+    sea_lion_dance: { id: 'sea_lion_dance', sprite: 'idle', webm: 'sea_lion_dance', cat: 'season', zh: '舞狮头', en: 'Cute Lion Dance', icon: '🦁', randomEligible: true, durationMs: 7900, linesZh: ['🦁 舞狮头'], linesEn: ['🦁 Cute Lion Dance'] },
+    sea_pumpkin: { id: 'sea_pumpkin', sprite: 'idle', webm: 'sea_pumpkin', cat: 'season', zh: '讨糖南瓜灯', en: 'Halloween Pumpkin', icon: '🎃', randomEligible: true, durationMs: 7900, linesZh: ['🎃 讨糖南瓜灯'], linesEn: ['🎃 Halloween Pumpkin'] },
+    sea_chrysanthemum: { id: 'sea_chrysanthemum', sprite: 'idle', webm: 'sea_chrysanthemum', cat: 'season', zh: '插茱萸赏菊', en: 'Autumn Chrysanthemum', icon: '🌼', randomEligible: true, durationMs: 7900, linesZh: ['🌼 插茱萸赏菊'], linesEn: ['🌼 Autumn Chrysanthemum'] },
+    sea_river_lantern: { id: 'sea_river_lantern', sprite: 'idle', webm: 'sea_river_lantern', cat: 'season', zh: '放河灯', en: 'Floating Lotus Lantern', icon: '🪷', randomEligible: true, durationMs: 7900, linesZh: ['🪷 放河灯'], linesEn: ['🪷 Floating Lotus Lantern'] },
+    sea_ghost: { id: 'sea_ghost', sprite: 'idle', webm: 'sea_ghost', cat: 'season', zh: '萌化小幽灵', en: 'Cute Chibi Ghost', icon: '👻', randomEligible: true, durationMs: 7900, linesZh: ['👻 萌化小幽灵'], linesEn: ['👻 Cute Chibi Ghost'] },
+    sea_christmas: { id: 'sea_christmas', sprite: 'idle', webm: 'sea_christmas', cat: 'season', zh: '装点圣诞树', en: 'Decorating Starlight Tree', icon: '🎄', randomEligible: true, durationMs: 7900, linesZh: ['🎄 装点圣诞树'], linesEn: ['🎄 Decorating Starlight Tree'] },
+    sea_sky_lantern: { id: 'sea_sky_lantern', sprite: 'idle', webm: 'sea_sky_lantern', cat: 'season', zh: '放孔明灯', en: 'Releasing Sky Lantern', icon: '🏮', randomEligible: true, durationMs: 7900, linesZh: ['🏮 放孔明灯'], linesEn: ['🏮 Releasing Sky Lantern'] },
+    sea_tangyuan: { id: 'sea_tangyuan', sprite: 'idle', webm: 'sea_tangyuan', cat: 'season', zh: '吃汤圆', en: 'Eating Sweet Tangyuan', icon: '🥣', randomEligible: true, durationMs: 7900, linesZh: ['🥣 吃汤圆'], linesEn: ['🥣 Eating Sweet Tangyuan'] },
+    sea_dumpling: { id: 'sea_dumpling', sprite: 'idle', webm: 'sea_dumpling', cat: 'season', zh: '吃饺子', en: 'Eating Steaming Dumplings', icon: '🥟', randomEligible: true, durationMs: 7900, linesZh: ['🥟 吃饺子'], linesEn: ['🥟 Eating Steaming Dumplings'] },
+    txt_what_eat: { id: 'txt_what_eat', sprite: 'idle', webm: 'txt_what_eat', cat: 'daily', zh: '是啊，吃什么', en: 'Hmm What To Eat', icon: '🍽️', randomEligible: true, durationMs: 7900, linesZh: ['🍽️ 是啊，吃什么'], linesEn: ['🍽️ Hmm What To Eat'] },
+    txt_deep_think: { id: 'txt_deep_think', sprite: 'idle', webm: 'txt_deep_think', cat: 'daily', zh: '深度思考碎碎念', en: 'Deep Think Spiral', icon: '🌌', randomEligible: true, durationMs: 7900, linesZh: ['🌌 深度思考碎碎念'], linesEn: ['🌌 Deep Think Spiral'] },
+  };
+
+  const RANDOM_ACTION_IDS = Object.values(ACTIONS).filter((a) => a.randomEligible).map((a) => a.id);
+  const CLICK_ACTION_IDS = Object.values(ACTIONS).filter((a) => a.cat === 'clicks').map((a) => a.id);
+  const MOVE_ACTION_IDS = ['move_step', 'move_crab', 'move_run'];
 
   // ---- 零依赖公历 + ICU 中国农历节日自动检测（融合 dsh-pet time-context 优先级） ----
   let cachedLunarFmt;
@@ -404,6 +375,9 @@
   let workState = 'idle'; // 'idle' | 'think' | 'wait'
   let sleeping = false;
   let activeMenuTab = 'random'; // 'random' | 'actions' | 'settings'
+  let activeCatFilter = 'all';
+  let roamActionId = 'move_step';
+  const recentRandomIds = [];
   let menuOpen = false;
   let todoBoxOpen = false;
 
@@ -557,10 +531,64 @@
     return { ...DEFAULT_PREFS, randomPool: { ...DEFAULT_RANDOM_POOL }, todos: [] };
   }
 
+  let remotePrefsTimer = null;
+
+  function getPrefsApiUrl() {
+    if (typeof window.__agyPetAssetBase === 'string' && window.__agyPetAssetBase.trim()) {
+      return window.__agyPetAssetBase.replace(/\/pet-assets\/?$/, '/pet-prefs');
+    }
+    return `${LOOPBACK_API}/api/suite/pet-prefs`;
+  }
+
+  function pushRemotePrefs() {
+    if (disposed) return;
+    clearTimeout(remotePrefsTimer);
+    remotePrefsTimer = setTimeout(() => {
+      if (disposed) return;
+      try {
+        fetch(getPrefsApiUrl(), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ prefs }),
+        }).catch(() => {});
+      } catch {}
+    }, 240);
+  }
+
+  async function hydrateRemotePrefs() {
+    if (disposed) return false;
+    try {
+      const res = await fetch(getPrefsApiUrl());
+      if (!res.ok) return false;
+      const data = await res.json();
+      if (disposed || !data?.ok || !data.prefs || typeof data.prefs !== 'object' || Object.keys(data.prefs).length === 0) {
+        return false;
+      }
+      const remote = data.prefs;
+      const mergedPool = { ...DEFAULT_RANDOM_POOL, ...(prefs.randomPool || {}), ...(remote.randomPool || {}) };
+      prefs = {
+        ...prefs,
+        ...remote,
+        sizePx: clampSize(remote.sizePx ?? prefs.sizePx ?? DEFAULT_SIZE_PX),
+        randomPool: mergedPool,
+        todos: Array.isArray(remote.todos) ? remote.todos.slice(0, 12) : (prefs.todos || []),
+      };
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(prefs)); } catch {}
+      syncBubbleToggleUi();
+      syncPositionForResize();
+      syncVisualMedia(false);
+      refreshAllControlPanels();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   function savePrefs() {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(prefs));
     } catch {}
+    pushRemotePrefs();
   }
 
   function getActiveFestivalId() {
@@ -617,19 +645,19 @@
           sounds: data.assets.sounds || {},
         };
         assetsReady = Object.keys(assetManifest.sprites).length > 0 || Object.keys(assetManifest.webm).length > 0;
-        // 优先预热待机、眨眼、思考与狂炫 Token 素材，首帧零白闪
+        // 优先预热待机与高频工作态 720p WebM
         const warmup = [
           assetManifest.sprites.idle,
-          assetManifest.sprites.idle_blink,
-          assetManifest.sprites.think,
-          assetManifest.sprites.happy,
-          prefs.useWebm ? assetManifest.webm.idle : '',
-          prefs.useWebm ? assetManifest.webm.eat_token : '',
+          assetManifest.webm.idle,
+          assetManifest.webm.work_think,
+          assetManifest.webm.work_tool,
         ].filter(Boolean);
         await Promise.all(warmup.map((u) => fetchAssetBlobUrl(u)));
         if (!disposed) {
           shownMediaKey = '';
           syncVisualMedia(true);
+          syncPositionForResize();
+          refreshAllControlPanels();
           if (showToast) {
             const sc = Object.keys(assetManifest.sprites).length;
             const wc = Object.keys(assetManifest.webm).length;
@@ -906,7 +934,7 @@
 
   // ---- 场景专属动态道具叠层（纯视觉零文字：思考云泡 / 满手工具百宝箱 / 搜索放大镜 / 写代码光笔 / 流式小键盘 / 审批脉冲环） ----
   function buildWorkOverlaySvg(actionId) {
-    if (actionId === 'think') {
+    if (actionId === 'think' || actionId === 'work_think') {
       return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" class="agp-work-svg">
         <g class="agp-float-slow">
           <circle cx="95" cy="34" r="3" fill="#e9d5ff" stroke="#7c3aed" stroke-width="1.1"/>
@@ -920,7 +948,7 @@
         </g>
       </svg>`;
     }
-    if (actionId === 'tool') {
+    if (actionId === 'tool' || actionId === 'work_tool') {
       // 拿一堆工具：旋转紫金双齿轮 + 挥舞扳手 + 浮空螺丝刀 + 发光终端小窗 + 飞舞火星
       return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" class="agp-work-svg">
         <!-- 左手边：挥舞的小扳手 + 螺丝刀 -->
@@ -1030,12 +1058,12 @@
         </g>
       </svg>`;
     }
-    if (actionId === 'wait') {
+    if (actionId === 'wait' || actionId === 'work_wait') {
       return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" class="agp-work-svg">
         <circle cx="60" cy="60" r="46" fill="none" stroke="#f59e0b" stroke-width="2" stroke-dasharray="6 5" opacity="0.72" class="agp-spin-cw" style="transform-origin:60px 60px"/>
       </svg>`;
     }
-    if (actionId === 'alert') {
+    if (actionId === 'alert' || actionId === 'work_error') {
       return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" class="agp-work-svg">
         <g transform="translate(88, 12)">
           <g class="agp-float-slow">
@@ -1050,10 +1078,13 @@
 
   // ---- 样式注入（双主题自适应 + dsh-pet A/B 双缓冲平滑过渡 + 立体阴影质感 + 统一 z-index 9920-9940） ----
   function injectStyles() {
-    if (document.getElementById('agy-gemini-pet-style')) return;
-    styleEl = document.createElement('style');
-    styleEl.id = 'agy-gemini-pet-style';
-    styleEl.setAttribute(SKIP_I18N_ATTR, 'true');
+    styleEl = document.getElementById('agy-gemini-pet-style');
+    const isNew = !styleEl;
+    if (isNew) {
+      styleEl = document.createElement('style');
+      styleEl.id = 'agy-gemini-pet-style';
+      styleEl.setAttribute(SKIP_I18N_ATTR, 'true');
+    }
     styleEl.textContent = `
       #agy-gemini-pet-fx {
         position: fixed;
@@ -1082,6 +1113,11 @@
       #agy-gemini-pet-root.dragging { cursor: grabbing; }
       #agy-gemini-pet-root.dnd-mode { opacity: 0.56; }
       #agy-gemini-pet-root.tucked .agp-stage { opacity: 0.72; }
+      #agy-gemini-pet-root.agp-awaiting-page {
+        opacity: 0 !important;
+        visibility: hidden !important;
+        pointer-events: none !important;
+      }
 
       #agy-gemini-pet-root .agp-stage {
         position: relative;
@@ -1089,6 +1125,7 @@
         height: 100%;
         pointer-events: auto;
         transform-origin: center bottom;
+        overflow: visible;
       }
 
       /* 真实物理接地投影：贴合输入框顶边，随浮空/跳跃动态缩放淡出 */
@@ -1153,6 +1190,17 @@
         transform: translateZ(0);
       }
       #agy-gemini-pet-root .agp-media.is-active { display: block; }
+      /* 16:9 宽画幅 Flow 24fps 视频等比对齐：人物身高与鞋底基线精准重合 1:1 舞台，两侧与头顶特效无裁切溢出且不拦截点击 */
+      #agy-gemini-pet-root .agp-media.is-wide-16x9 {
+        inset: auto;
+        width: 239.3%;
+        height: 134.6%;
+        left: -69.65%;
+        top: -18.7%;
+        max-width: none;
+        object-fit: contain;
+        pointer-events: none;
+      }
 
       #agy-gemini-pet-root .agp-fallback {
         position: absolute;
@@ -1721,15 +1769,39 @@
   }
 
   // ---- A/B 双缓冲渲染切换（复刻 dsh-pet 零闪烁质感核心） ----
+  function resolveActionId(rawId) {
+    if (!rawId) return 'idle';
+    const mapped = ACTION_ALIASES[rawId] || rawId;
+    if (ACTIONS[mapped] && (!assetsReady || assetManifest.webm[ACTIONS[mapped].webm])) return mapped;
+    if (ACTIONS[mapped]) return mapped;
+    return 'idle';
+  }
+
+  function hasActionWebm(id) {
+    const a = ACTIONS[id];
+    if (!a) return false;
+    return !!assetManifest.webm[a.webm || a.id];
+  }
+
+  function getAvailableActionIds(catFilter = 'all', includeCore = false) {
+    return Object.keys(ACTIONS).filter((id) => {
+      const a = ACTIONS[id];
+      if (!includeCore && (id === 'idle' || id === 'drag')) return false;
+      if (assetsReady && !hasActionWebm(id)) return false;
+      if (catFilter && catFilter !== 'all' && a.cat !== catFilter) return false;
+      return true;
+    });
+  }
+
   function resolveVisualAction() {
     const now = Date.now();
     let desired = 'idle';
-    if (sleeping) desired = 'sleep';
-    else if (overrideAction && now < overrideUntil) desired = overrideAction;
+    if (sleeping) desired = resolveActionId('act_nap');
+    else if (overrideAction && now < overrideUntil) desired = resolveActionId(overrideAction);
     else if (isDragging) desired = 'drag';
-    else if (workState !== 'idle') desired = workState;
+    else if (workState !== 'idle') desired = resolveActionId(workState);
     else if (isFalling && Math.abs(vy) > 130) desired = 'drag';
-    else if (roamMode === 'walk') desired = 'walk';
+    else if (roamMode === 'walk') desired = resolveActionId(roamActionId);
     else desired = 'idle';
 
     // 省电静帧或无待机 WebM 时自然眨眼
@@ -1760,10 +1832,11 @@
     const animClass = plan.preferWebm ? '' : (actDef.animClass || '');
     visualEl.className = `agp-visual${animClass ? ' ' + animClass : ''}`;
 
-    // 同步场景专属动态道具叠层（思考云泡 / 拿一堆工具 / 检索放大镜 / 代码光笔 / 流式小键盘等）
-    if (workOverlayEl && shownWorkOverlay !== plan.actionId) {
-      shownWorkOverlay = plan.actionId;
-      workOverlayEl.innerHTML = buildWorkOverlaySvg(plan.actionId);
+    // 若已启用真 24fps 动画视频（自带原生特效道具），不再叠画旧版扁平 SVG 贴纸
+    const desiredWorkOverlay = plan.preferWebm ? '' : plan.actionId;
+    if (workOverlayEl && shownWorkOverlay !== desiredWorkOverlay) {
+      shownWorkOverlay = desiredWorkOverlay;
+      workOverlayEl.innerHTML = desiredWorkOverlay ? buildWorkOverlaySvg(desiredWorkOverlay) : '';
     }
 
     const webmRel = plan.preferWebm ? assetManifest.webm[plan.webmKey] : '';
@@ -1788,8 +1861,18 @@
     const prevSlot = slotEls[activeSlot];
     if (!nextSlot) return;
 
+    const syncVideoAspect = (video) => {
+      if (!video) return;
+      const vw = video.videoWidth || 0;
+      const vh = video.videoHeight || 0;
+      if (vw > 0 && vh > 0) {
+        video.classList.toggle('is-wide-16x9', vw > vh * 1.3);
+      }
+    };
+
     const commitSwap = () => {
       if (disposed || mediaKey !== shownMediaKey) return;
+      if (webmRel) syncVideoAspect(nextSlot.video);
       nextSlot.wrap.classList.add('is-front');
       if (prevSlot && prevSlot !== nextSlot) {
         prevSlot.wrap.classList.remove('is-front');
@@ -1813,6 +1896,7 @@
         nextSlot.video.load();
       }
       const tryPlay = () => {
+        syncVideoAspect(nextSlot.video);
         nextSlot.video.play().then(commitSwap).catch(commitSwap);
       };
       if (nextSlot.video.readyState >= 2) tryPlay();
@@ -2247,10 +2331,19 @@
     return findComposerTarget()?.rect || null;
   }
 
+  function hasLoadedWebms() {
+    return !!(prefs.useWebm && Object.keys(assetManifest.webm || {}).length > 0);
+  }
+
   function defaultComposerOffsetRight(sz = prefs.sizePx) {
-    // 512x512 透明立绘右侧约有 21.5% 透明留白：
-    // - 关闭文字气泡（不要字）：负偏移补偿透明留白，角色实体尽量贴紧输入框最右角，最大化阅读空间
-    // - 开启文字气泡（默认要字）：保留安全右边距并配合气泡防裁切钳位，在不遮挡对话与气泡字的前提下尽量靠右
+    // 基于全量 106 个 1280×720 透明 WebM 实测右边界包络校准：
+    // 闭气泡模式预留 0.42*sz 输入框内缩（叠加视口右沿 0.58*sz 安全区），兼顾全量道具零裁切与尽量靠右；
+    // 开气泡模式预留 0.62*sz 为文字气泡留出额外缓冲，并保持关闭气泡时明显右移贴角。
+    if (hasLoadedWebms()) {
+      return prefs.showBubbles === false
+        ? Math.max(24, Math.round(sz * 0.42))
+        : Math.max(44, Math.round(sz * 0.62));
+    }
     if (prefs.showBubbles === false) {
       return -Math.round(sz * 0.16);
     }
@@ -2312,8 +2405,11 @@
   function clampCoords(nx, ny) {
     const sz = prefs.sizePx;
     const pad = 6;
-    // 无文字气泡时允许利用透明画布右侧留白贴近窗口右边缘；有文字气泡时保留右边安全间距防止气泡与状态徽章被遮挡
-    const rightAllow = prefs.showBubbles === false ? Math.round(sz * 0.12) : -8;
+    // 宽画幅 16:9 实测 95%+ 实体道具最大右溢出 <= 0.58*sz（work_tool 仅 0.25*sz）：
+    // 视口右沿保留 0.58*sz 防裁切安全区，贴边满宽模式下亦不截断工具/画笔/气球等道具
+    const rightAllow = hasLoadedWebms()
+      ? -Math.round(sz * 0.58)
+      : (prefs.showBubbles === false ? Math.round(sz * 0.12) : -8);
     const maxX = Math.max(pad, window.innerWidth - sz + rightAllow);
     const maxY = Math.max(pad, window.innerHeight - sz - pad);
     return {
@@ -2363,7 +2459,41 @@
     }
   }
 
+  function isFormalWorkspaceReady() {
+    const target = findComposerTarget();
+    const cr = target?.rect;
+    if (!cr || cr.width < 120 || cr.height < 24) return false;
+    const el = target.boxEl || target.cardEl;
+    if (!el || !el.isConnected) return false;
+    let cur = el;
+    while (cur && cur !== document.documentElement) {
+      const cs = getComputedStyle(cur);
+      if (cs.visibility === 'hidden' || Number(cs.opacity) < 0.85) return false;
+      if (cs.filter && /blur\(/i.test(cs.filter)) return false;
+      cur = cur.parentElement;
+    }
+    for (const node of document.body?.children || []) {
+      if (!node || node.id?.startsWith('agy-') || node.contains(el)) continue;
+      const cs = getComputedStyle(node);
+      if (cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) < 0.1) continue;
+      const bf = cs.backdropFilter || cs.webkitBackdropFilter || '';
+      if (cs.position === 'fixed' && /blur\(/i.test(bf)) {
+        const r = node.getBoundingClientRect();
+        if (r.width >= window.innerWidth * 0.85 && r.height >= window.innerHeight * 0.85) return false;
+      }
+    }
+    return true;
+  }
+
+  function syncPageReadyVisibility() {
+    if (!rootEl) return false;
+    const ready = isFormalWorkspaceReady();
+    rootEl.classList.toggle('agp-awaiting-page', !ready);
+    return ready;
+  }
+
   function syncPositionForResize() {
+    syncPageReadyVisibility();
     if (isDragging || isFalling) return;
     if (prefs.positionMode === 'composer') {
       ensureComposerObserver();
@@ -2551,27 +2681,29 @@
     }
   }
 
-  // ---- 动作触发、五连戳老吴撼地掌、随机动作池调度 ----
+  // ---- 动作触发、点击多动作随机回应、全量已有动画随机播放调度 ----
   function playAction(actionId, opts = {}) {
     if (disposed) return false;
-    const id = ACTIONS[actionId] ? actionId : 'idle';
-    const act = ACTIONS[id];
-    const durationMs = Number(opts.durationMs) || act.durationMs || 4200;
+    const id = resolveActionId(actionId);
+    const act = ACTIONS[id] || ACTIONS.idle;
+    const durationMs = Number(opts.durationMs) || act.durationMs || 7900;
 
-    if (id === 'sleep') {
-      sleeping = true;
-      overrideAction = null;
+    if (id === 'act_nap') {
+      sleeping = false;
       roamMode = 'idle';
+      overrideAction = id;
+      overrideUntil = Date.now() + durationMs;
       setStatusPill('Zzz', false);
     } else {
       sleeping = false;
       setStatusPill('', false);
-      if (id === 'walk') {
+      if (MOVE_ACTION_IDS.includes(id)) {
         if (prefs.fixedMode && !opts.forceGlide) {
-          overrideAction = 'happy';
-          overrideUntil = Date.now() + 2600;
+          overrideAction = id;
+          overrideUntil = Date.now() + durationMs;
         } else {
           overrideAction = null;
+          roamActionId = id;
           roamMode = 'walk';
           roamAnchorX = x;
           roamDir = x > window.innerWidth * 0.5 ? -1 : 1;
@@ -2589,53 +2721,21 @@
       }
     }
 
-    if (id === 'wu_palm') {
-      squashX = 1.3;
-      squashY = 0.74;
-      shakeOriginX = x;
-      shakeOriginY = y;
-      shakeUntil = Date.now() + 480;
-      spawnShockwave(x + prefs.sizePx * 0.5, y + prefs.sizePx * 0.54);
-      spawnParticles(['💥', '⚡', '💢', '✦'], 10);
-    } else if (id === 'happy' || id === 'cheer' || id === 'pat' || id === 'festival') {
-      squashX = 1.16;
-      squashY = 0.86;
-      const festIcon = FESTIVALS[getActiveFestivalId()]?.icon || '✦';
-      spawnParticles(id === 'festival' ? [festIcon, '✨', '✦'] : ['✦', '★', '♥'], 6);
-      ensureLoop();
-    } else if (id === 'bonk') {
-      squashX = 1.24;
-      squashY = 0.76;
-      spawnParticles(['💫', '🔨', '✦'], 6);
-      ensureLoop();
-    } else if (id === 'eat_token' || id === 'feed') {
-      prefs.feeds = (Number(prefs.feeds) || 0) + (id === 'feed' ? 1 : 0);
-      if (id === 'feed') {
-        prefs.affinity = (Number(prefs.affinity) || 0) + 2;
-        savePrefs();
-      }
-      spawnParticles(['⭐', '✦', '✨'], 5);
+    if (id === 'eat_token') {
+      prefs.feeds = (Number(prefs.feeds) || 0) + 1;
+      prefs.affinity = (Number(prefs.affinity) || 0) + 1;
+      savePrefs();
     }
 
     if (act.sound && !opts.silentSound) playSound(act.sound);
     const msg = opts.bubbleText !== undefined ? opts.bubbleText : pickLine(id);
-    if (msg) showBubble(msg, Math.min(5600, Math.max(2800, durationMs)), id === 'wu_palm' || id === 'wait' || id === 'alert');
+    if (msg) showBubble(msg, Math.min(5600, Math.max(2800, durationMs)), id === 'work_wait' || id === 'work_error');
     syncVisualMedia();
     return true;
   }
 
   function handlePoke() {
     const now = Date.now();
-    if (sleeping) {
-      sleeping = false;
-      setStatusPill('', false);
-      squashX = 1.16;
-      squashY = 0.85;
-      ensureLoop();
-      playAction('happy', { bubbleText: t('唔姆…被主人叫醒啦！满血复活 ✦', 'Woke up refreshed! Ready to help ✦'), durationMs: 2400 });
-      return;
-    }
-
     if (now - lastPokeAt < 2300) pokeCount += 1;
     else pokeCount = 1;
     lastPokeAt = now;
@@ -2644,34 +2744,29 @@
     prefs.affinity = (Number(prefs.affinity) || 0) + 1;
     savePrefs();
 
-    squashX = 1.22;
-    squashY = 0.8;
+    squashX = 1.14;
+    squashY = 0.88;
     ensureLoop();
 
-    if (pokeCount >= 5) {
+    const availClicks = CLICK_ACTION_IDS.filter((cid) => hasActionWebm(cid));
+    let chosen = 'click_happy';
+    if (pokeCount >= 4 && hasActionWebm('click_tsundere')) {
+      chosen = 'click_tsundere';
       pokeCount = 0;
-      playAction('wu_palm');
-    } else if (pokeCount === 4) {
-      playAction('angry', {
-        bubbleText: t('再戳一下…我真的要使出【老吴撼地掌】了喵！！💢', 'One more poke and I unleash the Earthshaker Palm!! 💢'),
-        durationMs: 2600,
-      });
-    } else if (pokeCount === 3) {
-      playAction('angry', { durationMs: 2800 });
-    } else {
-      playAction('pat', {
-        bubbleText: workState === 'idle' ? pickLine('pat') : pickLine(workState),
-        durationMs: 2200,
-      });
+    } else if (availClicks.length) {
+      chosen = availClicks[Math.floor(Math.random() * availClicks.length)];
     }
+    playAction(chosen);
     refreshAllControlPanels();
   }
 
   function getEnabledRandomActions() {
-    return RANDOM_ACTION_IDS.filter((id) => {
-      if (!prefs.randomPool?.[id]) return false;
-      if (id === 'walk' && (!prefs.roamEnabled || prefs.fixedMode)) return false;
-      return true;
+    const avail = getAvailableActionIds('all', false);
+    return avail.filter((id) => {
+      if (MOVE_ACTION_IDS.includes(id) && (!prefs.roamEnabled || prefs.fixedMode)) return false;
+      if (prefs.randomAllAvailable !== false) return true;
+      // 自定义模式下：未显式设为 false 的新动作默认开启
+      return prefs.randomPool?.[id] !== false;
     });
   }
 
@@ -2681,7 +2776,12 @@
       if (force) showBubble(t('请先在随机动作池里勾选至少 1 个动作喵~', 'Select at least one action in the Random Pool first~'), 3000);
       return null;
     }
-    const picked = pool[Math.floor(Math.random() * pool.length)];
+    // 防连续重复：优先避开最近播放过的 10 个动作
+    const fresh = pool.filter((id) => !recentRandomIds.includes(id));
+    const candidates = fresh.length ? fresh : pool;
+    const picked = candidates[Math.floor(Math.random() * candidates.length)];
+    recentRandomIds.push(picked);
+    if (recentRandomIds.length > Math.min(10, Math.max(1, pool.length - 1))) recentRandomIds.shift();
     playAction(picked);
     return picked;
   }
@@ -2690,7 +2790,7 @@
   function applyFestivalVisual(announce = false) {
     const fid = getActiveFestivalId();
     if (festivalOverlayEl) {
-      festivalOverlayEl.innerHTML = buildFestivalOverlaySvg(fid);
+      festivalOverlayEl.innerHTML = '';
     }
     if (announce) {
       const f = FESTIVALS[fid] || FESTIVALS.none;
@@ -2728,23 +2828,35 @@
       }
       lastQuotaInfo = { remainingPct: minPct, updatedAt: Date.now() };
       let tier = 'normal';
-      let act = 'happy';
-      let msg = t(`📊 当前模型剩余额度 ${minPct}%，状态良好~`, `📊 Model quota at ${minPct}% — looking good~`);
+      let act = 'bal_normal';
+      let msg = t(`📊 当前模型剩余额度 ${minPct}%，状态平稳~`, `📊 Quota at ${minPct}% — steady~`);
       let isAlert = false;
-      if (minPct >= 70) {
+      if (minPct >= 80) {
         tier = 'rich';
-        act = 'eat_token';
-        msg = t(`✨ 额度满满（剩余 ${minPct}%），放开狂炫 Token 喵~`, `✨ Quota rich (${minPct}%) — munch tokens freely~`);
-      } else if (minPct < 10) {
-        tier = 'empty';
-        act = 'bonk';
-        isAlert = true;
-        msg = t(`💦 额度告急！仅剩 ${minPct}%，猫娘要饿晕啦 QAQ`, `💦 Quota critical (${minPct}%)! Switch account soon!`);
-      } else if (minPct < 25) {
+        act = 'bal_full';
+        msg = t(`💰 额度满溢（剩余 ${minPct}%），敞开用喵~`, `💰 Quota overflowing (${minPct}%)!`);
+      } else if (minPct >= 60) {
+        tier = 'good';
+        act = 'bal_jingling';
+        msg = t(`🪙 金袋叮当（剩余 ${minPct}%），充裕得很~`, `🪙 Quota healthy (${minPct}%)~`);
+      } else if (minPct >= 40) {
+        tier = 'normal';
+        act = 'bal_normal';
+      } else if (minPct >= 20) {
         tier = 'low';
-        act = 'wait';
+        act = 'bal_frown';
         isAlert = true;
-        msg = t(`⚠️ 额度偏低（仅剩 ${minPct}%），省着点用或切个号喵！`, `⚠️ Quota low (${minPct}%) — consider switching account!`);
+        msg = t(`🤨 额度偏低（仅剩 ${minPct}%），省着点用或切号喵！`, `🤨 Quota getting low (${minPct}%)!`);
+      } else if (minPct > 0) {
+        tier = 'empty';
+        act = 'bal_empty';
+        isAlert = true;
+        msg = t(`💨 袋空如洗！仅剩 ${minPct}%，建议切号啦！`, `💨 Quota almost empty (${minPct}%)!`);
+      } else {
+        tier = 'empty';
+        act = 'bal_zero';
+        isAlert = true;
+        msg = t(`👻 分文不剩（0%），快切换账号补充能量！`, `👻 Quota depleted (0%)!`);
       }
       if (manual || (tier !== lastQuotaTier && (tier === 'low' || tier === 'empty'))) {
         lastQuotaTier = tier;
@@ -2833,31 +2945,46 @@
 
   function renderStudioTabInto(body, tabName, rerender) {
     if (!body) return;
+    const totalReady = getAvailableActionIds('all', false).length;
+
+    const buildCatChips = () => {
+      return ACTION_CATEGORIES.map((cat) => {
+        const cnt = getAvailableActionIds(cat.id, false).length;
+        if (cat.id !== 'all' && cnt === 0) return '';
+        return `<button type="button" class="agp-chip ${activeCatFilter === cat.id ? 'active' : ''}" data-cat-filter="${cat.id}">${cat.icon} ${escHtml(isZh() ? cat.zh : cat.en)} (${cnt})</button>`;
+      }).join('');
+    };
+
     if (tabName === 'random') {
       const enabledCount = getEnabledRandomActions().length;
-      const rows = RANDOM_ACTION_IDS.map((id) => {
+      const shownIds = getAvailableActionIds(activeCatFilter, false);
+      const isAllMode = prefs.randomAllAvailable !== false;
+      const rows = shownIds.map((id) => {
         const a = ACTIONS[id];
-        const checked = !!prefs.randomPool?.[id];
+        const checked = isAllMode || prefs.randomPool?.[id] !== false;
         return `
           <div class="agp-pool-item">
             <label>
-              <input type="checkbox" data-pool-id="${id}" ${checked ? 'checked' : ''} />
+              <input type="checkbox" data-pool-id="${id}" ${checked ? 'checked' : ''} ${isAllMode ? 'disabled' : ''} />
               <span class="agp-pool-text">
                 <span class="agp-pool-name">${a.icon} ${escHtml(isZh() ? a.zh : a.en)}</span>
-                <span class="agp-pool-desc">${escHtml(isZh() ? (a.descZh || '') : (a.descEn || ''))}</span>
               </span>
             </label>
-            <button type="button" class="agp-try-btn" data-try-action="${id}" title="${escHtml(t('立即试演此动作', 'Preview action'))}">▶</button>
+            <button type="button" class="agp-try-btn" data-try-action="${id}" title="${escHtml(t('立即播放此动画', 'Play animation'))}">▶</button>
           </div>`;
       }).join('');
 
       body.innerHTML = `
         <div class="agp-switch-row">
-          <span>🎲 ${escHtml(t(`启用随机自主动作（已选 ${enabledCount} 项）`, `Random idle actions (${enabledCount} active)`))}</span>
+          <span>🎲 ${escHtml(t(`启用随机自主动作（当前随机池 ${enabledCount} 个）`, `Random idle actions (${enabledCount} in pool)`))}</span>
           <input type="checkbox" data-agp-opt="random" ${prefs.randomEnabled ? 'checked' : ''} />
         </div>
         <div class="agp-switch-row">
-          <span>🌌 ${escHtml(t('允许反重力星辰自由滑行', 'Allow anti-gravity starlight glide'))}</span>
+          <span>✨ ${escHtml(t(`随机播放全部已有动作（共 ${totalReady} 个真 720p 动画，新增自动纳入）`, `Randomly play ALL available (${totalReady} HD clips)`))}</span>
+          <input type="checkbox" data-agp-opt="randomAll" ${isAllMode ? 'checked' : ''} />
+        </div>
+        <div class="agp-switch-row">
+          <span>🏃 ${escHtml(t('允许移动与巡游类动作', 'Allow roam & move animations'))}</span>
           <input type="checkbox" data-agp-opt="roam" ${prefs.roamEnabled && !prefs.fixedMode ? 'checked' : ''} />
         </div>
         <div class="agp-m-row">
@@ -2871,17 +2998,21 @@
           </div>
         </div>
         <div class="agp-m-chip-bar">
-          <button type="button" class="agp-chip" data-pool-preset="all">${escHtml(t('全选', 'All'))}</button>
-          <button type="button" class="agp-chip" data-pool-preset="calm">${escHtml(t('仅安静动作', 'Calm Only'))}</button>
-          <button type="button" class="agp-chip" data-pool-preset="meme">${escHtml(t('社区整活', 'Meme Pack'))}</button>
-          <button type="button" class="agp-chip active" data-pool-preset="roll">✨ ${escHtml(t('立刻随机来一个', 'Roll Now'))}</button>
+          <button type="button" class="agp-chip active" data-pool-preset="roll">✨ ${escHtml(t('立刻随机播放一个', 'Roll Random Now'))}</button>
+          ${!isAllMode ? `<button type="button" class="agp-chip" data-pool-preset="all">${escHtml(t('全选当前分类', 'Check Shown'))}</button><button type="button" class="agp-chip" data-pool-preset="none">${escHtml(t('取消当前分类', 'Uncheck Shown'))}</button>` : ''}
         </div>
-        <div class="agp-pool-list">${rows}</div>
+        <div class="agp-m-chip-bar">${buildCatChips()}</div>
+        <div class="agp-pool-list" style="max-height:220px;overflow:auto;">${rows || `<div style="opacity:.6;font-size:11px;padding:6px;">${escHtml(t('正在扫描已有 720p 动画素材…', 'Scanning 720p animations…'))}</div>`}</div>
       `;
 
       body.querySelector('[data-agp-opt="random"]')?.addEventListener('change', (e) => {
         prefs.randomEnabled = !!e.target.checked;
         savePrefs();
+      });
+      body.querySelector('[data-agp-opt="randomAll"]')?.addEventListener('change', (e) => {
+        prefs.randomAllAvailable = !!e.target.checked;
+        savePrefs();
+        rerender();
       });
       body.querySelector('[data-agp-opt="roam"]')?.addEventListener('change', (e) => {
         prefs.roamEnabled = !!e.target.checked;
@@ -2898,6 +3029,12 @@
           rerender();
         });
       });
+      body.querySelectorAll('[data-cat-filter]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          activeCatFilter = btn.dataset.catFilter || 'all';
+          rerender();
+        });
+      });
       body.querySelectorAll('[data-pool-preset]').forEach((btn) => {
         btn.addEventListener('click', () => {
           const mode = btn.dataset.poolPreset;
@@ -2905,15 +3042,7 @@
             triggerRandomAction(true);
             return;
           }
-          if (mode === 'all') {
-            for (const id of RANDOM_ACTION_IDS) prefs.randomPool[id] = true;
-          } else if (mode === 'calm') {
-            const calm = new Set(['eat_token', 'sleep', 'think', 'happy', 'festival']);
-            for (const id of RANDOM_ACTION_IDS) prefs.randomPool[id] = calm.has(id);
-          } else if (mode === 'meme') {
-            const meme = new Set(['eat_token', 'toast', 'bonk', 'sign_qu', 'wu_palm', 'walk']);
-            for (const id of RANDOM_ACTION_IDS) prefs.randomPool[id] = meme.has(id);
-          }
+          for (const id of shownIds) prefs.randomPool[id] = mode === 'all';
           savePrefs();
           rerender();
         });
@@ -2922,11 +3051,7 @@
         cb.addEventListener('change', () => {
           prefs.randomPool[cb.dataset.poolId] = !!cb.checked;
           savePrefs();
-          const titleSpan = body.querySelector('.agp-switch-row span');
-          if (titleSpan) {
-            const c = getEnabledRandomActions().length;
-            titleSpan.textContent = `🎲 ${t(`启用随机自主动作（已选 ${c} 项）`, `Random idle actions (${c} active)`)}`;
-          }
+          rerender();
         });
       });
       body.querySelectorAll('[data-try-action]').forEach((btn) => {
@@ -2936,11 +3061,11 @@
     }
 
     if (tabName === 'actions') {
-      const activeFest = getActiveFestivalId();
-      const festChips = [
-        `<button type="button" class="agp-chip ${prefs.festivalMode === 'auto' ? 'active' : ''}" data-fest="auto">📅 ${escHtml(t(`自动(${FESTIVALS[detectAutoFestival()]?.zh || '日常'})`, 'Auto'))}</button>`,
-        ...Object.values(FESTIVALS).map((f) => `<button type="button" class="agp-chip ${prefs.festivalMode === f.id ? 'active' : ''}" data-fest="${f.id}">${f.icon} ${escHtml(isZh() ? f.zh : f.en)}</button>`),
-      ].join('');
+      const shownIds = getAvailableActionIds(activeCatFilter, false);
+      const gridBtns = shownIds.map((id) => {
+        const a = ACTIONS[id];
+        return `<button type="button" class="agp-action-btn" data-play-id="${id}" title="${escHtml(isZh() ? a.zh : a.en)}">${a.icon} ${escHtml(isZh() ? a.zh : a.en)}</button>`;
+      }).join('');
 
       const todoRows = (prefs.todos || []).map((item) => `
         <div class="agp-todo-item" data-todo-del="${escHtml(item.id)}" title="${escHtml(t('点击完成并移除', 'Click to complete'))}">
@@ -2949,30 +3074,17 @@
         </div>`).join('');
 
       body.innerHTML = `
-        <div class="agp-m-section-label">${escHtml(t('🧰 场景联动动作即时试演（思考 / 拿工具 / 敲字）', '🧰 Live State Action Preview'))}</div>
+        <div class="agp-m-section-label">${escHtml(t(`🎬 全量新拍 720p 真动画点播（已就绪 ${totalReady} / 104 个）`, `🎬 Live 720p Animations (${totalReady} ready)`))}</div>
+        <div class="agp-m-chip-bar">${buildCatChips()}</div>
+        <div class="agp-btn-grid" style="max-height:220px;overflow:auto;">${gridBtns}</div>
+
+        <div class="agp-m-section-label">${escHtml(t('快捷功能', 'Quick Tools'))}</div>
         <div class="agp-m-chip-bar">
-          <button type="button" class="agp-chip" data-act="think">🧠 ${escHtml(t('思考态', 'Think'))}</button>
-          <button type="button" class="agp-chip" data-act="tool">🔧 ${escHtml(t('拿一堆工具', 'Toolkit'))}</button>
-          <button type="button" class="agp-chip" data-act="tool_search">🔍 ${escHtml(t('检索资料', 'Search'))}</button>
-          <button type="button" class="agp-chip" data-act="tool_code">📝 ${escHtml(t('改代码', 'Code'))}</button>
-          <button type="button" class="agp-chip" data-act="writing">⌨️ ${escHtml(t('流式打字', 'Typing'))}</button>
-          <button type="button" class="agp-chip" data-act="wait">❗ ${escHtml(t('等审批', 'Approve'))}</button>
+          <button type="button" class="agp-chip" data-util="roll">🎲 ${escHtml(t('随机来一个', 'Roll'))}</button>
+          <button type="button" class="agp-chip" data-util="quota">💰 ${escHtml(t('查额度动画', 'Quota'))}</button>
+          <button type="button" class="agp-chip" data-util="dock">📌 ${escHtml(t('贴回输入框', 'Dock'))}</button>
+          <button type="button" class="agp-chip" data-util="rescan">🔄 ${escHtml(t('刷新新视频', 'Rescan'))}</button>
         </div>
-
-        <div class="agp-m-section-label">${escHtml(t('快捷互动与名场面点播', 'Quick Interactions'))}</div>
-        <div class="agp-btn-grid">
-          <button type="button" class="agp-action-btn" data-act="pat">♥ ${escHtml(t('摸头呼噜', 'Headpat'))}</button>
-          <button type="button" class="agp-action-btn" data-act="feed">⭐ ${escHtml(t('投喂 Token', 'Feed Token'))}</button>
-          <button type="button" class="agp-action-btn" data-act="walk">🌌 ${escHtml(t('星辰滑行', 'Star Glide'))}</button>
-          <button type="button" class="agp-action-btn" data-act="wu_palm">💥 ${escHtml(t('老吴撼地掌', 'Earthshaker'))}</button>
-          <button type="button" class="agp-action-btn" data-act="quota">📊 ${escHtml(t('查看当前额度', 'Check Quota'))}</button>
-          <button type="button" class="agp-action-btn" data-act="sleep">💤 ${escHtml(sleeping ? t('叫醒猫娘', 'Wake Up') : t('呼呼睡觉', 'Nap'))}</button>
-          <button type="button" class="agp-action-btn" data-act="dock">📌 ${escHtml(t('贴回输入框右上角', 'Dock Composer'))}</button>
-          <button type="button" class="agp-action-btn" data-act="festival">🎉 ${escHtml(t(`演绎节日彩蛋(${FESTIVALS[activeFest]?.icon || '✦'})`, 'Play Holiday'))}</button>
-        </div>
-
-        <div class="agp-m-section-label">${escHtml(t('公历 / 农历节日装扮（随时可预览）', 'Solar & Lunar Festivals'))}</div>
-        <div class="agp-m-chip-bar">${festChips}</div>
 
         <div class="agp-m-section-label">${escHtml(t('轻量倒计时待办（如：25m 喝水）', 'Quick Reminder Todo'))}</div>
         <form class="agp-todo-form" data-agp-form="todo">
@@ -2982,30 +3094,24 @@
         ${todoRows ? `<div class="agp-todo-list">${todoRows}</div>` : ''}
       `;
 
-      body.querySelectorAll('[data-act]').forEach((btn) => {
+      body.querySelectorAll('[data-cat-filter]').forEach((btn) => {
         btn.addEventListener('click', () => {
-          const act = btn.dataset.act;
-          if (act === 'quota') checkQuota(true);
-          else if (act === 'dock') dockToComposer(true);
-          else if (act === 'sleep') {
-            if (sleeping) {
-              sleeping = false;
-              setStatusPill('', false);
-              playAction('happy', { bubbleText: t('早安！满血复活啦 ✦', 'Good morning! Back at 100% ✦'), durationMs: 2400 });
-            } else {
-              playAction('sleep');
-            }
-            rerender();
-          } else {
-            playAction(act, { forceGlide: true });
-          }
+          activeCatFilter = btn.dataset.catFilter || 'all';
+          rerender();
         });
       });
-
-      body.querySelectorAll('[data-fest]').forEach((btn) => {
-        btn.addEventListener('click', () => setFestival(btn.dataset.fest, true));
+      body.querySelectorAll('[data-play-id]').forEach((btn) => {
+        btn.addEventListener('click', () => playAction(btn.dataset.playId, { forceGlide: true }));
       });
-
+      body.querySelectorAll('[data-util]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const u = btn.dataset.util;
+          if (u === 'roll') triggerRandomAction(true);
+          else if (u === 'quota') checkQuota(true);
+          else if (u === 'dock') dockToComposer(true);
+          else if (u === 'rescan') scanAssets(true);
+        });
+      });
       body.querySelector('[data-agp-form="todo"]')?.addEventListener('submit', (e) => {
         e.preventDefault();
         const inp = body.querySelector('[data-agp-opt="todo-input"]');
@@ -3017,13 +3123,12 @@
         playSound('nya');
         rerender();
       });
-
       body.querySelectorAll('[data-todo-del]').forEach((el) => {
         el.addEventListener('click', () => {
           const id = el.dataset.todoDel;
           prefs.todos = (prefs.todos || []).filter((item) => item.id !== id);
           savePrefs();
-          playAction('happy', { bubbleText: t('✅ 完成一项待办！主人真棒喵~', '✅ Todo completed! Great job~'), durationMs: 2600 });
+          playAction('work_success', { bubbleText: t('✅ 完成一项待办！主人真棒喵~', '✅ Todo completed! Great job~'), durationMs: 4200 });
           rerender();
         });
       });
@@ -3139,16 +3244,16 @@
     embeddedHostEl.innerHTML = `
       <div class="agp-embed-panel ${isDarkTheme() ? 'is-dark' : ''}">
         <div class="agp-embed-quickstrip">
-          <button type="button" class="agp-chip" data-eq="pat">♥ ${escHtml(t('摸头', 'Pet'))}</button>
-          <button type="button" class="agp-chip" data-eq="feed">⭐ ${escHtml(t('炫 Token', 'Feed'))}</button>
-          <button type="button" class="agp-chip" data-eq="roll">🎲 ${escHtml(t('随机动作', 'Roll'))}</button>
-          <button type="button" class="agp-chip" data-eq="wu_palm">💥 ${escHtml(t('老吴撼地掌', 'Palm'))}</button>
+          <button type="button" class="agp-chip" data-eq="pat">♥ ${escHtml(t('随机互动', 'Interact'))}</button>
+          <button type="button" class="agp-chip" data-eq="feed">⭐ ${escHtml(t('吃 Token', 'Tokens'))}</button>
+          <button type="button" class="agp-chip" data-eq="roll">🎲 ${escHtml(t('随机全库', 'Roll All'))}</button>
+          <button type="button" class="agp-chip" data-eq="fireworks">🎆 ${escHtml(t('放烟花', 'Fireworks'))}</button>
           <button type="button" class="agp-chip" data-eq="dock">📌 ${escHtml(t('贴回输入框', 'Dock'))}</button>
         </div>
         <div class="agp-m-tabs">
           <button type="button" class="agp-m-tab ${embeddedTab === 'settings' ? 'active' : ''}" data-etab="settings">📏 ${escHtml(t('尺寸与气泡', 'Size & Bubbles'))}</button>
           <button type="button" class="agp-m-tab ${embeddedTab === 'random' ? 'active' : ''}" data-etab="random">🎲 ${escHtml(t('随机动作池', 'Random Pool'))}</button>
-          <button type="button" class="agp-m-tab ${embeddedTab === 'actions' ? 'active' : ''}" data-etab="actions">🏮 ${escHtml(t('互动与节日', 'Festivals'))}</button>
+          <button type="button" class="agp-m-tab ${embeddedTab === 'actions' ? 'active' : ''}" data-etab="actions">🎬 ${escHtml(t('动作点播', 'Actions'))}</button>
         </div>
         <div class="agp-m-body"></div>
       </div>
@@ -3159,7 +3264,7 @@
         if (cmd === 'pat') handlePoke();
         else if (cmd === 'feed') playAction('feed');
         else if (cmd === 'roll') triggerRandomAction(true);
-        else if (cmd === 'wu_palm') playAction('wu_palm');
+        else if (cmd === 'fireworks') playAction('fireworks');
         else if (cmd === 'dock') dockToComposer(true);
       });
     });
@@ -3515,6 +3620,7 @@
     rootEl.setAttribute('data-pet-version', VERSION);
     rootEl.classList.toggle('is-dark', isDarkTheme());
     rootEl.classList.toggle('dnd-mode', !!prefs.dndMode);
+    rootEl.classList.add('agp-awaiting-page');
     rootEl.style.setProperty('--agp-bubble-alpha', String(prefs.bubbleOpacity ?? 0.86));
 
     rootEl.innerHTML = `
@@ -3548,11 +3654,26 @@
     bubbleEl = rootEl.querySelector('.agp-bubble');
     statusPillEl = rootEl.querySelector('.agp-status-pill');
     syncBubbleToggleUi();
-    slotEls = [...rootEl.querySelectorAll('.agp-slot')].map((wrap) => ({
-      wrap,
-      img: wrap.querySelector('img'),
-      video: wrap.querySelector('video'),
-    }));
+    slotEls = [...rootEl.querySelectorAll('.agp-slot')].map((wrap) => {
+      const video = wrap.querySelector('video');
+      if (video) {
+        const updateWide = () => {
+          const vw = video.videoWidth || 0;
+          const vh = video.videoHeight || 0;
+          if (vw > 0 && vh > 0) video.classList.toggle('is-wide-16x9', vw > vh * 1.3);
+        };
+        video.addEventListener('loadedmetadata', updateWide);
+        video.addEventListener('loadeddata', updateWide);
+        video.addEventListener('canplay', updateWide);
+        video.addEventListener('playing', updateWide);
+        video.addEventListener('resize', updateWide);
+      }
+      return {
+        wrap,
+        img: wrap.querySelector('img'),
+        video,
+      };
+    });
 
     // 浮层自定义菜单
     menuEl = document.createElement('div');
@@ -3784,11 +3905,13 @@
         syncVisualMedia();
       }
       // 静帧自然眨眼刷新
+      const pageReady = syncPageReadyVisibility();
       if (!sleeping && !overrideAction && workState === 'idle' && roamMode === 'idle' && !isDragging) {
         syncVisualMedia();
       }
       // 按用户自定义随机池调度自主小动作
       if (
+        pageReady &&
         prefs.randomEnabled &&
         !prefs.dndMode &&
         !sleeping &&
@@ -3813,8 +3936,15 @@
     }, 300000);
     cleanups.push(() => clearInterval(quotaPollTimer));
 
-    // 异步拉取本地 MIT 高清立绘与 24fps 透明 WebM 清单
+    // 异步恢复套件后端持久化的用户偏好（跨随机端口重启不丢失气泡/尺寸/位置设置）
+    hydrateRemotePrefs();
+
+    // 异步拉取本地 720p 24fps 透明 WebM 清单，并每 45 秒静默检测新生成视频自动纳入随机池与菜单
     scanAssets(false);
+    const assetPollTimer = setInterval(() => {
+      if (!disposed) scanAssets(false);
+    }, 45000);
+    cleanups.push(() => clearInterval(assetPollTimer));
   }
 
   // ---- 对外公开控制 API & 零残留卸载钩子 ----
@@ -3859,6 +3989,8 @@
       festivalMode: prefs.festivalMode,
       positionMode: prefs.positionMode,
       randomEnabled: prefs.randomEnabled,
+      randomAllAvailable: prefs.randomAllAvailable !== false,
+      availableWebmCount: Object.keys(assetManifest.webm || {}).length,
       randomPool: { ...prefs.randomPool },
       roamEnabled: prefs.roamEnabled,
       useWebm: prefs.useWebm,
@@ -3879,6 +4011,8 @@
     composerResizeObserver = null;
     observedComposerEls = [];
     clearTimeout(bubbleTimer);
+    clearTimeout(remotePrefsTimer);
+    remotePrefsTimer = null;
     while (cleanups.length) {
       try { cleanups.pop()?.(); } catch {}
     }

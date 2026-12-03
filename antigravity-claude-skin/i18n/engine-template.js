@@ -43,7 +43,7 @@ function buildRendererScript(dictJson, entriesJson) {
     const BLOCKED_CLASSES = ['monaco-editor', 'editor-container', 'terminal', 'output-view', 'debug-console', 'code-view', 'artifact-container', 'suggest-widget'];
     const BLOCKED_TAGS = ['SCRIPT', 'STYLE', 'CODE', 'PRE', 'INPUT', 'TEXTAREA', 'SVG', 'CANVAS', 'SYMBOL', 'PATH'];
     const AUTO_TRANSLATE_PROTECTED_TAGS = new Set(['CODE', 'PRE', 'INPUT', 'TEXTAREA']);
-    const BLOCKED_TEST_IDS = new Set(['user-input-step']);
+    const BLOCKED_TEST_IDS = new Set(['user-input-step', 'model-selector-trigger']);
     const SKIP_TRANSLATION_ATTR = 'data-ag-localization-skip';
 
     let lastOrigPruneAt = 0;

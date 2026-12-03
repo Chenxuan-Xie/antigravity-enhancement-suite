@@ -55,6 +55,7 @@ try{
       payload={ok:true,report:{version:1,checkedAt:new Date().toISOString(),durationMs:320,score:98,grade:{zh:'极佳',en:'Excellent'},dimensions:[{id:'systemProxy',status:'healthy',score:20,maxScore:20,title:{zh:'系统代理配置',en:'System Proxy'},summary:{zh:'回环排除正常',en:'Loopback bypass ok'},metrics:{effectiveProxyUrl:'http://127.0.0.1:7897',source:'registry',loopbackBypassOk:true}},{id:'cloudcodeTls',status:'healthy',score:20,maxScore:20,title:{zh:'CloudCode TLS 探测',en:'CloudCode TLS'},summary:{zh:'代理握手 18ms',en:'Proxy TLS 18ms'},metrics:{host:'daily-cloudcode-pa.googleapis.com',activeRoute:'proxy',direct:mkProbe(),proxy:mkProbe()}},{id:'geminiTls',status:'healthy',score:20,maxScore:20,title:{zh:'Gemini API TLS 探测',en:'Gemini API TLS'},summary:{zh:'代理握手 18ms',en:'Proxy TLS 18ms'},metrics:{host:'generativelanguage.googleapis.com',activeRoute:'proxy',direct:mkProbe(),proxy:mkProbe()}},{id:'daemon19823',status:'healthy',score:15,maxScore:15,title:{zh:'本机套件守护',en:'Local Daemon'},summary:{zh:'127.0.0.1:19823 在线',en:'127.0.0.1:19823 online'},metrics:{port:19823,reachable:true,latencyMs:2,pid:1234,inproc:false,activeRequests:0}},{id:'reverseProxy19824',status:'standby',score:10,maxScore:10,title:{zh:'本地反代状态',en:'Reverse Proxy'},summary:{zh:'默认关闭',en:'Default off'},metrics:{port:19824,configuredEnabled:false,listening:false,selectedAccountsCount:0}},{id:'languageServer',status:'healthy',score:15,maxScore:15,title:{zh:'Language Server 进程',en:'Language Server'},summary:{zh:'内存正常 420 MB',en:'Healthy RAM 420 MB'},metrics:{processCount:1,totalMemoryMB:420,peakMemoryMB:420,proxyConnections:2,directHttpsConnections:0,totalConnections:2,antigravityProcessCount:4,antigravityTotalMemoryMB:680}}],recommendations:[{severity:'healthy',zh:'所有 6 项检测均正常通过。',en:'All 6 checks passed.'}],textReport:'Score: 98/100'}};
     }
     else if(value.includes('/api/suite/modules')){payload={ok:true,catalog:{categories:[],modules:[],presets:{}}};}
+    else if(value.includes('/api/suite/pet-prefs')){payload={ok:true,prefs:{}};}
     else if(value.includes('/api/models/discover')){discoverCalls++;payload.models=['model-a','model-b','model-c'];payload.endpointUrl='https://fixture.test/v1/models';}
     else if(value.includes('/api/models/import')){imported=body;savedModels=(body.modelIds||[]).map((id,idx)=>({id:'mdl-'+idx,name:idx===0?'Slow Node':'Fast Node',modelId:id,protocol:'openai',baseUrl:'https://fixture.test/v1',apiKeyMasked:'sk-***',lastTestOk:null,lastTestLatencyMs:null}));payload.models=savedModels;payload.state={models:savedModels,activeMode,activeModelId,providers};}
     else if(value.includes('/api/models/test')){const m=savedModels.find(x=>x.id===body.id);const ms=m?.modelId==='model-c'?125:680;if(m){m.lastTestOk=true;m.lastTestLatencyMs=ms;}payload.result={ok:true,latencyMs:ms,resolvedProtocol:'openai',endpointUrl:'https://fixture.test/v1/chat/completions',replyPreview:'OK'};}
@@ -391,13 +392,13 @@ try{
     assert(!!d.getElementById('agy-reverse-proxy-style')&&w.getComputedStyle(d.getElementById('agy-reverse-proxy-backdrop')).position==='fixed'&&d.querySelectorAll('#agy-proxy-pool-list input.suite-pool-check').length===2&&d.querySelector('#agy-reverse-proxy-modal')?.textContent.includes('sk-agy-local-'),'updated bundle reinjection keeps reverse proxy stylesheet, fixed overlay layout, API key, and authorized account pool intact');
     w.__agyReverseProxy.closeModal();await pause(20);
     // ── Phase 3A: Full E2E Regression for All Newly Added Modules ──
-    // (a) Studio Anime Gemini Pet v3 (geminiPet): compact 96px dock, 22 actions, 9 festivals, custom randomPool, menu side-avoidance, 0-residual cleanup
+    // (a) Studio Anime Gemini Pet v4 (geminiPet): compact 96px dock, 106 actions, 9 festivals, randomAllAvailable + custom randomPool, splash hide gate, menu side-avoidance, 0-residual cleanup
     assert(!!w.__agyGeminiPet&&!!d.getElementById('agy-gemini-pet-root')&&d.getElementById('agy-gemini-pet-root').getAttribute('data-ag-localization-skip')==='true','Gemini companion pet mounts docked above composer with localization-skip guard');
-    assert(w.__agyGeminiPet.getState().sizePx===96&&w.__agyGeminiPet.getActions().length>=20&&w.__agyGeminiPet.getFestivals().length>=9,'Gemini companion pet defaults to compact 96px and exposes 20+ rich actions and 9+ seasonal festival modes');
-    w.__agyGeminiPet.setRandomPool({wu_palm:true,bonk:false});
+    assert(w.__agyGeminiPet.getState().sizePx===96&&w.__agyGeminiPet.getActions().length>=100&&w.__agyGeminiPet.getState().randomAllAvailable===true&&w.__agyGeminiPet.getFestivals().length>=9,'Gemini companion pet v4 defaults to compact 96px, exposes full 106-action catalog with randomAllAvailable enabled, and 9 seasonal festival modes');
+    w.__agyGeminiPet.setRandomPool({play_cube:true,eat_token:false});
     const petPool=w.__agyGeminiPet.getRandomPool();
-    assert(petPool.wu_palm===true&&petPool.bonk===false,'Gemini companion pet persists user-selected random action pool toggles');
-    w.__agyGeminiPet.setRandomPool({wu_palm:false,bonk:true});
+    assert(petPool.play_cube===true&&petPool.eat_token===false,'Gemini companion pet persists user-selected random action pool toggles');
+    w.__agyGeminiPet.setRandomPool({play_cube:false,eat_token:true});
     w.__agyGeminiPet.setSizePx(72);await pause(15);
     assert(w.__agyGeminiPet.getState().sizePx===72,'Gemini companion pet supports live compact size adjustment');
     w.__agyGeminiPet.setSizePx(96);
@@ -405,6 +406,13 @@ try{
     const compBox=d.querySelector('[data-testid="agent-input-box"]');
     compBox.style.cssText='position:fixed;left:180px;right:180px;bottom:40px;min-height:90px;display:flex;flex-direction:column;';
     w.__agyGeminiPet.dockToComposer(false);await pause(40);
+    // Verify startup blurred splash-screen hide gate (false -> true while blurred -> false once cleared)
+    assert(!d.getElementById('agy-gemini-pet-root').classList.contains('agp-awaiting-page'),'Gemini pet is visible when formal workspace composer is ready');
+    const blurSplash=d.createElement('div');blurSplash.id='fixture-blur-splash';blurSplash.style.cssText='position:fixed;inset:0;width:100vw;height:100vh;backdrop-filter:blur(12px);background:rgba(255,255,255,0.4);z-index:50;';
+    d.body.appendChild(blurSplash);await pause(420);
+    assert(d.getElementById('agy-gemini-pet-root').classList.contains('agp-awaiting-page'),'Gemini pet hides automatically during blurred startup splash overlay');
+    blurSplash.remove();await pause(420);
+    assert(!d.getElementById('agy-gemini-pet-root').classList.contains('agp-awaiting-page'),'Gemini pet fades back in automatically once formal workspace is visible');
     const yBeforeImg=d.getElementById('agy-gemini-pet-root').getBoundingClientRect().top;
     const pasteTray=d.createElement('div');pasteTray.id='fixture-pasted-image-tray';pasteTray.style.cssText='height:180px;width:100%;flex:none;';
     compBox.prepend(pasteTray);await pause(80);
