@@ -448,10 +448,26 @@ try{
     assert(w.__agyGeminiPet.getState().activeFestival==='dragonboat','Gemini companion pet switches to extended dragonboat theme cleanly');
     w.__agyGeminiPet.setFestival('christmas');await pause(20);
     assert(w.__agyGeminiPet.getState().activeFestival==='christmas','Gemini companion pet switches to christmas theme cleanly');
-    w.__agyGeminiPet.openMenu('random');await pause(30);
+    assert(!d.querySelector('#agy-gemini-pet-root .agp-quickbar'),'Gemini pet keeps chat uncluttered with no bottom hover quickbar below her feet');
+    // Verify all adjustments live cleanly inside Control Center via embedded pet settings drawer
+    w.__agySuite.openCenter();await pause(30);
+    d.querySelector('#agy-suite-open-pet').click();await pause(30);
+    const petDrawer=d.querySelector('#agy-suite-center #agy-suite-pet-drawer');
+    assert(!!petDrawer&&!!d.querySelector('#agy-suite-center')&&!d.querySelector('#agy-gemini-pet-menu.open'),'clicking Pet Settings in Control Center opens embedded pet settings drawer inside Control Center without cluttering chat');
+    const drawerBubblesCb=petDrawer.querySelector('[data-agp-opt="bubbles"]');
+    assert(!!drawerBubblesCb&&drawerBubblesCb.checked===true,'embedded Control Center pet drawer exposes live text-bubble toggle');
+    drawerBubblesCb.click();await pause(20);
+    assert(w.__agyGeminiPet.getState().showBubbles===false,'toggling text bubbles inside Control Center pet drawer updates pet live');
+    petDrawer.querySelector('[data-agp-opt="bubbles"]').click();await pause(20);
+    assert(w.__agyGeminiPet.getState().showBubbles===true,'re-enabling text bubbles inside Control Center pet drawer restores bubbles live');
+    petDrawer.querySelector('[data-etab="random"]').click();await pause(20);
+    assert(petDrawer.querySelectorAll('input[data-pool-id]').length>=9,'embedded Control Center pet drawer renders customizable random action pool');
+    w.__agySuite.closeCenter();await pause(20);
+    // Verify right-click context menu on Gemini pet is still preserved
+    d.getElementById('agy-gemini-pet-root').dispatchEvent(new w.MouseEvent('contextmenu',{bubbles:true,cancelable:true}));await pause(30);
     const petEl=d.getElementById('agy-gemini-pet-root'),petMenu=d.getElementById('agy-gemini-pet-menu');
     const petRect=petEl?.getBoundingClientRect(),menuRect=petMenu?.getBoundingClientRect();
-    assert(!!petMenu&&menuRect.width>0&&petMenu.querySelectorAll('input[data-pool-id]').length>=9&&(menuRect.right<=petRect.left+6||menuRect.left>=petRect.right-6||menuRect.bottom<=petRect.top+6),'Gemini pet context menu shows customizable random action pool and avoids occluding the character');
+    assert(!!petMenu&&petMenu.classList.contains('open')&&menuRect.width>0&&(menuRect.right<=petRect.left+6||menuRect.left>=petRect.right-6||menuRect.bottom<=petRect.top+6),'right-clicking Gemini pet still opens context menu without occluding the character');
     w.__agyGeminiPet.closeMenu();
     await w.__agySuite.save({geminiPet:false});await pause(40);
     assert(!w.__agyGeminiPet&&!d.getElementById('agy-gemini-pet-root')&&!d.getElementById('agy-gemini-pet-fx')&&!d.getElementById('agy-gemini-pet-style'),'disabling geminiPet leaves zero residual DOM, FX canvas, style, or global state');

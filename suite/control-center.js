@@ -49,7 +49,7 @@
     i18n: ['中文菜单、插件市场、设置页与动态句式汉化', 'Chinese menus, marketplace, settings and dynamic interface copy'],
     accounts: ['凭据双写校验热切账号，Gemini 优先配额洞察', 'Switch accounts safely with verified credentials and Gemini-first quotas'],
     api: ['接入第三方中转服务商、批量导入与并发测速赛马', 'Connect custom relay providers, batch import models and speed-race nodes'],
-    geminiPet: ['输入框右上方精致 96px 粉金异瞳动漫猫娘，支持 24fps 透明动画、节日装扮与自定义随机动作池', 'Compact 96px anime chibi Gemini catgirl with 24fps alpha WebM, festivals & customizable random action pool'],
+    geminiPet: ['输入框右上角粉金异瞳动漫猫娘（24fps 动画 / 场景联动道具 / 9 节日），点右侧「桌宠设置」统一调整或右键呼出', 'Anime chibi Gemini catgirl (24fps WebM, live work props & 9 festivals); click Pet Settings or right-click pet'],
     reverseProxy: ['独立反代组件 (antigravity-reverse-proxy)：自选已授权账号入池，提供 OpenAI/Anthropic/Gemini 本机接口', 'Standalone module (antigravity-reverse-proxy): select authorized accounts for local OpenAI/Anthropic/Gemini proxy'],
     outline: ['按 Alt+O 调出对话轮次目录、代码 Diff、重点星标与书卷导出', 'Press Alt+O for turn outline, code diffs, bookmarks & Markdown/HTML export'],
     showOutlinePill: ['在对话侧边常驻显示轮次悬浮按钮（悬浮球右上角 × 可一键隐藏）', 'Floating turn badge on conversation edge (click × on badge to hide anytime)'],
@@ -150,6 +150,7 @@
     #agy-suite-center .suite-feature[data-uninstalled="true"],#agy-suite-center .suite-row[data-uninstalled="true"]{opacity:.52;cursor:default}
     #agy-suite-center .suite-feature-pet{grid-column:1 / -1;border-color:rgba(217,119,87,.3);background:rgba(217,119,87,.04)}
     #agy-suite-center .suite-feature-pet:hover{border-color:rgba(217,119,87,.46)}
+    #agy-suite-pet-drawer{grid-column:1 / -1;margin-top:-2px}
     #agy-suite-center .suite-feature-wide{grid-column:1 / -1;border-color:rgba(197,87,69,.28);background:rgba(197,87,69,.035)}
     #agy-suite-center .suite-feature-wide:hover{border-color:rgba(197,87,69,.44)}
     #agy-suite-center .suite-risk-inline{display:block;margin-top:4px;font-size:11px;line-height:1.45;color:#A63626;font-weight:500}
@@ -405,7 +406,54 @@
     }
   }
 
+  let petDrawerOpen = false;
+
+  function syncPetDrawer(forceMount = false) {
+    const center = document.getElementById('agy-suite-center');
+    const petRow = center?.querySelector('.suite-feature-pet');
+    const toggleBtn = center?.querySelector('#agy-suite-open-pet');
+    const canShow =
+      petDrawerOpen &&
+      !!petRow &&
+      isModuleInstalled('geminiPet', settings) &&
+      isSwitchChecked('geminiPet', settings?.geminiPet);
+
+    const nextBtnLabel = canShow
+      ? text('🔼 收起设置', '🔼 Hide')
+      : text('⚙️ 桌宠设置', '⚙️ Pet Settings');
+    if (toggleBtn && toggleBtn.textContent !== nextBtnLabel) {
+      toggleBtn.textContent = nextBtnLabel;
+    }
+
+    const existing = center?.querySelector('#agy-suite-pet-drawer');
+    if (!canShow) {
+      if (existing) {
+        window.__agyGeminiPet?.unmountSettingsPanel?.();
+        existing.remove();
+      }
+      if (!isSwitchChecked('geminiPet', settings?.geminiPet)) petDrawerOpen = false;
+      return;
+    }
+
+    let drawer = existing;
+    if (!drawer) {
+      drawer = document.createElement('div');
+      drawer.id = 'agy-suite-pet-drawer';
+      drawer.setAttribute('data-ag-localization-skip', 'true');
+      petRow.after(drawer);
+      forceMount = true;
+    }
+    if (forceMount || !drawer.childElementCount) {
+      if (!window.__agyGeminiPet && window.__agySuiteModules?.geminiPet) {
+        window.__agySuiteModules.geminiPet();
+      }
+      window.__agyGeminiPet?.mountSettingsPanel?.(drawer, 'settings');
+    }
+  }
+
   function closeCenter() {
+    petDrawerOpen = false;
+    window.__agyGeminiPet?.unmountSettingsPanel?.();
     document.getElementById('agy-suite-backdrop')?.remove();
     returnFocus?.focus?.();
     returnFocus = null;
@@ -469,11 +517,11 @@
     if (key === 'geminiPet') {
       return {
         id: 'agy-suite-open-pet',
-        cn: '🎨 动作/节日',
-        en: '🎨 Actions',
+        cn: '⚙️ 桌宠设置',
+        en: '⚙️ Pet Settings',
         run: () => {
-          closeCenter();
-          window.__agyGeminiPet?.openMenu?.();
+          petDrawerOpen = !petDrawerOpen;
+          syncPetDrawer(true);
         },
       };
     }
@@ -604,6 +652,7 @@
       const message = statusMessage || text('设置自动保存到本机 · 按需开关即时生效', 'Settings save automatically on this device');
       if (status && status.textContent !== message) status.textContent = message;
       if (status) status.dataset.error = String(statusError);
+      syncPetDrawer(false);
       return;
     }
 
@@ -824,6 +873,7 @@
     const status = document.createElement('p');
     status.setAttribute('role', 'status');
     center.appendChild(status);
+    syncPetDrawer(true);
     renderCenter(false);
     if (focused) center.querySelector('[data-setting="' + focused + '"]')?.focus();
   }

@@ -1,4 +1,4 @@
-(()=>{if(window.__agyRendererBundleId==="3ef9f75aaff0a68b1732de356e4ad17eb9224221b0ddc4080ec66c6b61da5bac"&&window.__agySuite)return;if(window.__AGY_MODEL_SWITCHER?.getState().isSendingCustomChat)return;
+(()=>{if(window.__agyRendererBundleId==="f77fc714659ada2efcce148ce4d886109ea33908170998d9b38d604e011eabde"&&window.__agySuite)return;if(window.__AGY_MODEL_SWITCHER?.getState().isSendingCustomChat)return;
 window.__agySuiteModules={i18n:function(){
 '__ANTIGRAVITY_CHINESE_LOCALIZATION_START__';
 (() => {
@@ -10549,10 +10549,11 @@ window.__agySuiteModules.geminiPet=function(){
   let wasDomGenerating = false;
   let fallbackSvgEl = null;
   let bubbleEl = null;
-  let quickbarEl = null;
   let statusPillEl = null;
   let particlesLayerEl = null;
   let menuEl = null;
+  let embeddedHostEl = null;
+  let embeddedTab = 'settings';
   let observer = null;
   let composerResizeObserver = null;
   let observedComposerEls = [];
@@ -11338,7 +11339,6 @@ window.__agySuiteModules.geminiPet=function(){
       #agy-gemini-pet-root .agp-lens-scan { animation: agpLensScan 1.8s ease-in-out infinite; }
       #agy-gemini-pet-root.bubbles-off .agp-bubble,
       #agy-gemini-pet-root.bubbles-off .agp-status-pill { display: none !important; }
-      #agy-gemini-pet-root .agp-qbtn.is-off { opacity: 0.48; }
 
       /* 状态徽章 */
       #agy-gemini-pet-root .agp-status-pill {
@@ -11370,9 +11370,9 @@ window.__agySuiteModules.geminiPet=function(){
       /* 紫水晶磨砂对话气泡（浅/深双主题优雅自适应，锚定头顶并动态防右边界裁切） */
       #agy-gemini-pet-root .agp-bubble {
         position: absolute;
-        left: 50%;
+        left: calc(50% + var(--agp-bubble-shift-x, 0px));
         bottom: calc(100% + 10px);
-        transform: translateX(calc(-50% + var(--agp-bubble-shift-x, 0px))) translateY(6px) scale(0.94);
+        transform: translateX(-50%) translateY(6px) scale(0.94);
         width: max-content;
         min-width: 92px;
         max-width: 224px;
@@ -11421,66 +11421,66 @@ window.__agySuiteModules.geminiPet=function(){
       }
       #agy-gemini-pet-root .agp-bubble.show {
         opacity: 1;
-        transform: translateX(calc(-50% + var(--agp-bubble-shift-x, 0px))) translateY(0) scale(1);
+        transform: translateX(-50%) translateY(0) scale(1);
       }
       #agy-gemini-pet-root .agp-bubble.is-alert {
         border-color: rgba(235, 166, 74, 0.82);
         box-shadow: 0 6px 20px rgba(217, 119, 6, 0.24);
       }
 
-      /* 精致悬停微工具条（移至底部或偏侧，绝不遮挡头顶气泡） */
-      #agy-gemini-pet-root .agp-quickbar {
-        position: absolute;
-        left: 50%;
-        top: calc(100% + 2px);
-        transform: translateX(-50%) translateY(-4px);
-        display: flex;
-        align-items: center;
-        gap: 3px;
-        padding: 3px 5px;
-        border-radius: 999px;
-        background: rgba(255, 253, 250, 0.94);
-        border: 1px solid rgba(154, 122, 232, 0.34);
-        box-shadow: 0 4px 12px rgba(38, 22, 74, 0.14);
-        backdrop-filter: blur(8px);
-        opacity: 0;
-        pointer-events: none;
-        transition: opacity 0.16s ease, transform 0.16s ease;
-        z-index: 8;
-        white-space: nowrap;
+      /* 增强套件控制中心嵌入式桌宠设置面板 */
+      .agp-embed-panel {
+        border-radius: 12px;
+        border: 1px solid rgba(148, 118, 224, 0.24);
+        background: rgba(148, 118, 224, 0.04);
+        overflow: hidden;
       }
-      #agy-gemini-pet-root.is-dark .agp-quickbar {
-        background: rgba(34, 26, 62, 0.92);
-        border-color: rgba(196, 172, 255, 0.42);
-        box-shadow: 0 4px 14px rgba(0, 0, 0, 0.42);
+      .agp-embed-panel * { box-sizing: border-box; }
+      .agp-embed-panel .agp-m-tabs {
+        padding: 7px 10px;
       }
-      #agy-gemini-pet-root:hover .agp-quickbar,
-      #agy-gemini-pet-root .agp-quickbar:hover {
-        opacity: 1;
-        pointer-events: auto;
-        transform: translateX(-50%) translateY(0);
+      .agp-embed-panel.is-dark .agp-m-tab.active {
+        color: #e2d4ff;
+        background: rgba(167, 139, 250, 0.22);
       }
-      #agy-gemini-pet-root.dragging .agp-quickbar { opacity: 0 !important; pointer-events: none !important; }
-      #agy-gemini-pet-root .agp-qbtn {
-        width: 22px;
+      .agp-embed-panel .agp-m-body {
+        max-height: none;
+        overflow: visible;
+        padding: 10px 12px 12px;
+      }
+      .agp-embed-panel .agp-pool-list {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 6px;
+      }
+      .agp-embed-panel .agp-pool-item input[type="checkbox"] {
+        appearance: auto !important;
+        -webkit-appearance: checkbox !important;
+        width: 15px !important;
+        height: 15px !important;
+        border-radius: 4px !important;
+        background: transparent !important;
+        accent-color: #7c3aed;
+      }
+      .agp-embed-panel .agp-pool-item input[type="checkbox"]::after {
+        display: none !important;
+        content: none !important;
+      }
+      .agp-embed-panel .agp-switch-row {
+        padding: 7px 10px;
+      }
+      .agp-embed-panel .agp-switch-row input[type="checkbox"] {
+        width: 38px;
         height: 22px;
-        border: none;
-        border-radius: 50%;
-        background: transparent;
-        color: #4b3d6e;
-        font-size: 12px;
-        line-height: 1;
-        cursor: pointer;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        padding: 0;
-        transition: background 0.14s ease, transform 0.12s ease;
       }
-      #agy-gemini-pet-root.is-dark .agp-qbtn { color: #ede5ff; }
-      #agy-gemini-pet-root .agp-qbtn:hover {
-        background: rgba(148, 114, 240, 0.18);
-        transform: scale(1.12);
+      .agp-embed-quickstrip {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        padding: 8px 10px 0;
+      }
+      @media (max-width: 600px) {
+        .agp-embed-panel .agp-pool-list { grid-template-columns: 1fr; }
       }
 
       /* 飘浮表情粒子层 */
@@ -11928,12 +11928,12 @@ window.__agySuiteModules.geminiPet=function(){
     if (disposed || !bubbleEl || !rootEl || prefs.showBubbles === false) return;
     const sz = prefs.sizePx;
     const cr = prefs.positionMode === 'composer' ? findComposerRect() : null;
-    // 右边界受聊天输入框右沿与视口右沿双重约束，确保气泡文字绝不被右侧栏或窗口边缘遮挡裁切
+    // 右边界严格收在聊天框右圆角之内与视口右沿之内，避免紧挨侧栏分隔线造成字符裁切
     const safeRight = cr
-      ? Math.min(window.innerWidth - 10, cr.right + 10)
-      : window.innerWidth - 10;
+      ? Math.min(window.innerWidth - 12, cr.right - 2)
+      : window.innerWidth - 12;
     const safeLeft = cr
-      ? Math.max(10, cr.left - 6)
+      ? Math.max(10, cr.left + 4)
       : 10;
     const bw = Math.min(252, Math.max(96, bubbleEl.offsetWidth || 184));
     const centerX = x + sz * 0.5;
@@ -11958,6 +11958,7 @@ window.__agySuiteModules.geminiPet=function(){
     bubbleEl.classList.toggle('is-alert', !!isAlert);
     positionBubbleSafe();
     bubbleEl.classList.add('show');
+    requestAnimationFrame(() => positionBubbleSafe());
     clearTimeout(bubbleTimer);
     bubbleTimer = setTimeout(() => {
       if (bubbleEl) bubbleEl.classList.remove('show');
@@ -11984,14 +11985,6 @@ window.__agySuiteModules.geminiPet=function(){
       bubbleEl?.classList.remove('show');
       statusPillEl?.classList.remove('show');
     }
-    const qBtn = quickbarEl?.querySelector('[data-qb="bubbles"]');
-    if (qBtn) {
-      qBtn.textContent = on ? '💬' : '🔇';
-      qBtn.classList.toggle('is-off', !on);
-      qBtn.title = on
-        ? t('隐藏文字气泡（动作照做不弹文字框）', 'Hide text bubbles (keep all actions)')
-        : t('当前已隐藏文字框 · 点击恢复显示文字气泡', 'Text bubbles hidden · Click to show');
-    }
   }
 
   function setBubblesEnabled(enabled) {
@@ -12003,7 +11996,7 @@ window.__agySuiteModules.geminiPet=function(){
       syncPositionForResize();
     }
     if (prefs.showBubbles !== false) positionBubbleSafe();
-    if (menuOpen) renderMenuBody();
+    refreshAllControlPanels();
     return prefs.showBubbles;
   }
 
@@ -12750,7 +12743,7 @@ window.__agySuiteModules.geminiPet=function(){
         durationMs: 2200,
       });
     }
-    if (menuOpen) renderMenuBody();
+    refreshAllControlPanels();
   }
 
   function getEnabledRandomActions() {
@@ -12790,7 +12783,7 @@ window.__agySuiteModules.geminiPet=function(){
     prefs.festivalMode = next;
     savePrefs();
     applyFestivalVisual(announce);
-    if (menuOpen) renderMenuBody();
+    refreshAllControlPanels();
   }
 
   // ---- 额度与 Antigravity 运行态联动 ----
@@ -12888,7 +12881,7 @@ window.__agySuiteModules.geminiPet=function(){
     }
     if (dirty) {
       savePrefs();
-      if (menuOpen) renderMenuBody();
+      refreshAllControlPanels();
     }
   }
 
@@ -12917,20 +12910,9 @@ window.__agySuiteModules.geminiPet=function(){
       .replace(/"/g, '&quot;');
   }
 
-  function renderMenuBody() {
-    if (!menuEl) return;
-    menuEl.classList.toggle('is-dark', isDarkTheme());
-    const affEl = menuEl.querySelector('.agp-m-aff');
-    if (affEl) affEl.textContent = `♥ ${prefs.affinity || 0}`;
-
-    menuEl.querySelectorAll('.agp-m-tab').forEach((btn) => {
-      btn.classList.toggle('active', btn.dataset.tab === activeMenuTab);
-    });
-
-    const body = menuEl.querySelector('.agp-m-body');
+  function renderStudioTabInto(body, tabName, rerender) {
     if (!body) return;
-
-    if (activeMenuTab === 'random') {
+    if (tabName === 'random') {
       const enabledCount = getEnabledRandomActions().length;
       const rows = RANDOM_ACTION_IDS.map((id) => {
         const a = ACTIONS[id];
@@ -12951,11 +12933,11 @@ window.__agySuiteModules.geminiPet=function(){
       body.innerHTML = `
         <div class="agp-switch-row">
           <span>🎲 ${escHtml(t(`启用随机自主动作（已选 ${enabledCount} 项）`, `Random idle actions (${enabledCount} active)`))}</span>
-          <input type="checkbox" id="agp-opt-random" ${prefs.randomEnabled ? 'checked' : ''} />
+          <input type="checkbox" data-agp-opt="random" ${prefs.randomEnabled ? 'checked' : ''} />
         </div>
         <div class="agp-switch-row">
           <span>🌌 ${escHtml(t('允许反重力星辰自由滑行', 'Allow anti-gravity starlight glide'))}</span>
-          <input type="checkbox" id="agp-opt-roam" ${prefs.roamEnabled && !prefs.fixedMode ? 'checked' : ''} />
+          <input type="checkbox" data-agp-opt="roam" ${prefs.roamEnabled && !prefs.fixedMode ? 'checked' : ''} />
         </div>
         <div class="agp-m-row">
           <span class="agp-m-section-label">${escHtml(t('随机触发频率', 'Interval'))}</span>
@@ -12976,23 +12958,23 @@ window.__agySuiteModules.geminiPet=function(){
         <div class="agp-pool-list">${rows}</div>
       `;
 
-      body.querySelector('#agp-opt-random')?.addEventListener('change', (e) => {
+      body.querySelector('[data-agp-opt="random"]')?.addEventListener('change', (e) => {
         prefs.randomEnabled = !!e.target.checked;
         savePrefs();
       });
-      body.querySelector('#agp-opt-roam')?.addEventListener('change', (e) => {
+      body.querySelector('[data-agp-opt="roam"]')?.addEventListener('change', (e) => {
         prefs.roamEnabled = !!e.target.checked;
         prefs.fixedMode = !e.target.checked;
         if (!prefs.roamEnabled) roamMode = 'idle';
         savePrefs();
-        renderMenuBody();
+        rerender();
       });
       body.querySelectorAll('[data-interval]').forEach((btn) => {
         btn.addEventListener('click', () => {
           prefs.randomIntervalSec = Number(btn.dataset.interval) || 48;
           nextRandomAt = Date.now() + prefs.randomIntervalSec * 1000;
           savePrefs();
-          renderMenuBody();
+          rerender();
         });
       });
       body.querySelectorAll('[data-pool-preset]').forEach((btn) => {
@@ -13012,7 +12994,7 @@ window.__agySuiteModules.geminiPet=function(){
             for (const id of RANDOM_ACTION_IDS) prefs.randomPool[id] = meme.has(id);
           }
           savePrefs();
-          renderMenuBody();
+          rerender();
         });
       });
       body.querySelectorAll('input[data-pool-id]').forEach((cb) => {
@@ -13032,7 +13014,7 @@ window.__agySuiteModules.geminiPet=function(){
       return;
     }
 
-    if (activeMenuTab === 'actions') {
+    if (tabName === 'actions') {
       const activeFest = getActiveFestivalId();
       const festChips = [
         `<button type="button" class="agp-chip ${prefs.festivalMode === 'auto' ? 'active' : ''}" data-fest="auto">📅 ${escHtml(t(`自动(${FESTIVALS[detectAutoFestival()]?.zh || '日常'})`, 'Auto'))}</button>`,
@@ -13072,8 +13054,8 @@ window.__agySuiteModules.geminiPet=function(){
         <div class="agp-m-chip-bar">${festChips}</div>
 
         <div class="agp-m-section-label">${escHtml(t('轻量倒计时待办（如：25m 喝水）', 'Quick Reminder Todo'))}</div>
-        <form class="agp-todo-form" id="agp-todo-form">
-          <input type="text" class="agp-todo-input" id="agp-todo-input" placeholder="${escHtml(t('输入 25m 喝水 或 直接记待办…', 'e.g. 25m Stretch or task…'))}" />
+        <form class="agp-todo-form" data-agp-form="todo">
+          <input type="text" class="agp-todo-input" data-agp-opt="todo-input" placeholder="${escHtml(t('输入 25m 喝水 或 直接记待办…', 'e.g. 25m Stretch or task…'))}" />
           <button type="submit" class="agp-try-btn">${escHtml(t('添加', 'Add'))}</button>
         </form>
         ${todoRows ? `<div class="agp-todo-list">${todoRows}</div>` : ''}
@@ -13092,7 +13074,7 @@ window.__agySuiteModules.geminiPet=function(){
             } else {
               playAction('sleep');
             }
-            renderMenuBody();
+            rerender();
           } else {
             playAction(act, { forceGlide: true });
           }
@@ -13103,16 +13085,16 @@ window.__agySuiteModules.geminiPet=function(){
         btn.addEventListener('click', () => setFestival(btn.dataset.fest, true));
       });
 
-      body.querySelector('#agp-todo-form')?.addEventListener('submit', (e) => {
+      body.querySelector('[data-agp-form="todo"]')?.addEventListener('submit', (e) => {
         e.preventDefault();
-        const inp = body.querySelector('#agp-todo-input');
+        const inp = body.querySelector('[data-agp-opt="todo-input"]');
         const parsed = parseTodoInput(inp?.value || '');
         if (!parsed) return;
         prefs.todos = [parsed, ...(prefs.todos || [])].slice(0, 10);
         savePrefs();
         showBubble(t(`📌 已记下待办：${parsed.text}`, `📌 Saved reminder: ${parsed.text}`), 3400);
         playSound('nya');
-        renderMenuBody();
+        rerender();
       });
 
       body.querySelectorAll('[data-todo-del]').forEach((el) => {
@@ -13121,20 +13103,20 @@ window.__agySuiteModules.geminiPet=function(){
           prefs.todos = (prefs.todos || []).filter((item) => item.id !== id);
           savePrefs();
           playAction('happy', { bubbleText: t('✅ 完成一项待办！主人真棒喵~', '✅ Todo completed! Great job~'), durationMs: 2600 });
-          renderMenuBody();
+          rerender();
         });
       });
       return;
     }
 
-    // Tab 3: 尺寸、动画与声音质感设置
+    // Tab 3: 尺寸、文字气泡、动画与声音质感设置
     body.innerHTML = `
       <div class="agp-range-box">
         <div class="agp-m-row">
           <span>📏 ${escHtml(t('人物大小', 'Pet Size'))}</span>
-          <strong id="agp-size-val">${prefs.sizePx} px</strong>
+          <strong data-agp-val="size">${prefs.sizePx} px</strong>
         </div>
-        <input type="range" id="agp-opt-size" min="${MIN_SIZE_PX}" max="${MAX_SIZE_PX}" step="2" value="${prefs.sizePx}" />
+        <input type="range" data-agp-opt="size" min="${MIN_SIZE_PX}" max="${MAX_SIZE_PX}" step="2" value="${prefs.sizePx}" />
         <div class="agp-m-chip-bar">
           ${[
             ['mini', t('迷你 72', 'Mini 72')],
@@ -13146,89 +13128,161 @@ window.__agySuiteModules.geminiPet=function(){
       </div>
 
       <div class="agp-switch-row">
-        <span>💬 ${escHtml(t('显示文字气泡框（关闭后动作照做不挡内容）', 'Show text bubbles (off = animations only)'))}</span>
-        <input type="checkbox" id="agp-opt-bubbles" ${prefs.showBubbles !== false ? 'checked' : ''} />
+        <span>💬 ${escHtml(t('显示文字气泡框（关闭后自动贴右、动作照做不挡内容）', 'Show text bubbles (off = hug right, animations only)'))}</span>
+        <input type="checkbox" data-agp-opt="bubbles" ${prefs.showBubbles !== false ? 'checked' : ''} />
       </div>
 
       <div class="agp-switch-row">
         <span>🎬 ${escHtml(t('24fps 透明 WebM 流畅动画', '24fps Transparent WebM'))}</span>
-        <input type="checkbox" id="agp-opt-webm" ${prefs.useWebm ? 'checked' : ''} />
+        <input type="checkbox" data-agp-opt="webm" ${prefs.useWebm ? 'checked' : ''} />
       </div>
 
       <div class="agp-switch-row">
         <span>🔊 ${escHtml(t('定制萌音 WAV 音效', 'Custom WAV Sound FX'))}</span>
-        <input type="checkbox" id="agp-opt-sound" ${prefs.soundEnabled ? 'checked' : ''} />
+        <input type="checkbox" data-agp-opt="sound" ${prefs.soundEnabled ? 'checked' : ''} />
       </div>
 
       <div class="agp-range-box">
         <div class="agp-m-row">
           <span>🔉 ${escHtml(t('音效音量', 'Sound Volume'))}</span>
-          <strong id="agp-vol-val">${Math.round((prefs.soundVolume ?? 0.32) * 100)}%</strong>
+          <strong data-agp-val="vol">${Math.round((prefs.soundVolume ?? 0.32) * 100)}%</strong>
         </div>
-        <input type="range" id="agp-opt-vol" min="5" max="100" step="5" value="${Math.round((prefs.soundVolume ?? 0.32) * 100)}" />
+        <input type="range" data-agp-opt="vol" min="5" max="100" step="5" value="${Math.round((prefs.soundVolume ?? 0.32) * 100)}" />
       </div>
 
       <div class="agp-switch-row">
-        <span>⚡ ${escHtml(t('思考 / 审批 / 额度实时联动', 'Live Agent & Quota Sync'))}</span>
-        <input type="checkbox" id="agp-opt-react" ${prefs.autoReact ? 'checked' : ''} />
+        <span>⚡ ${escHtml(t('思考 / 工具 / 审批 / 额度实时联动', 'Live Agent & Quota Sync'))}</span>
+        <input type="checkbox" data-agp-opt="react" ${prefs.autoReact ? 'checked' : ''} />
       </div>
 
       <div class="agp-switch-row">
         <span>🌙 ${escHtml(t('专注免打扰（半透明静音）', 'Focus DND (Dim & Mute)'))}</span>
-        <input type="checkbox" id="agp-opt-dnd" ${prefs.dndMode ? 'checked' : ''} />
+        <input type="checkbox" data-agp-opt="dnd" ${prefs.dndMode ? 'checked' : ''} />
       </div>
 
-      <button type="button" class="agp-action-btn" id="agp-opt-rescan" style="text-align:center">🔄 ${escHtml(t('重新扫描立绘与自定义 .webm 素材', 'Rescan Sprites & Custom .webm'))}</button>
+      <button type="button" class="agp-action-btn" data-agp-opt="rescan" style="text-align:center">🔄 ${escHtml(t('重新扫描立绘与自定义 .webm 素材', 'Rescan Sprites & Custom .webm'))}</button>
     `;
 
-    const sizeInput = body.querySelector('#agp-opt-size');
-    const sizeVal = body.querySelector('#agp-size-val');
+    const sizeInput = body.querySelector('[data-agp-opt="size"]');
+    const sizeVal = body.querySelector('[data-agp-val="size"]');
     sizeInput?.addEventListener('input', () => {
       setSizePx(Number(sizeInput.value));
       if (sizeVal) sizeVal.textContent = `${prefs.sizePx} px`;
     });
-    sizeInput?.addEventListener('change', () => renderMenuBody());
+    sizeInput?.addEventListener('change', () => rerender());
 
     body.querySelectorAll('[data-size-preset]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const key = btn.dataset.sizePreset;
         setSizePx(SIZE_PRESETS[key] || DEFAULT_SIZE_PX, key);
-        renderMenuBody();
+        rerender();
       });
     });
 
-    body.querySelector('#agp-opt-bubbles')?.addEventListener('change', (e) => {
+    body.querySelector('[data-agp-opt="bubbles"]')?.addEventListener('change', (e) => {
       setBubblesEnabled(!!e.target.checked);
     });
-    body.querySelector('#agp-opt-webm')?.addEventListener('change', (e) => {
+    body.querySelector('[data-agp-opt="webm"]')?.addEventListener('change', (e) => {
       prefs.useWebm = !!e.target.checked;
       savePrefs();
       shownMediaKey = '';
       syncVisualMedia(true);
     });
-    body.querySelector('#agp-opt-sound')?.addEventListener('change', (e) => {
+    body.querySelector('[data-agp-opt="sound"]')?.addEventListener('change', (e) => {
       prefs.soundEnabled = !!e.target.checked;
       savePrefs();
       if (prefs.soundEnabled) playSound('nya');
     });
-    const volInput = body.querySelector('#agp-opt-vol');
-    const volVal = body.querySelector('#agp-vol-val');
+    const volInput = body.querySelector('[data-agp-opt="vol"]');
+    const volVal = body.querySelector('[data-agp-val="vol"]');
     volInput?.addEventListener('input', () => {
       prefs.soundVolume = Math.max(0.05, Math.min(1, Number(volInput.value) / 100));
       if (volVal) volVal.textContent = `${Math.round(prefs.soundVolume * 100)}%`;
       savePrefs();
     });
-    body.querySelector('#agp-opt-react')?.addEventListener('change', (e) => {
+    body.querySelector('[data-agp-opt="react"]')?.addEventListener('change', (e) => {
       prefs.autoReact = !!e.target.checked;
       savePrefs();
     });
-    body.querySelector('#agp-opt-dnd')?.addEventListener('change', (e) => {
+    body.querySelector('[data-agp-opt="dnd"]')?.addEventListener('change', (e) => {
       prefs.dndMode = !!e.target.checked;
       rootEl?.classList.toggle('dnd-mode', prefs.dndMode);
       if (prefs.dndMode && bubbleEl) bubbleEl.classList.remove('show');
       savePrefs();
     });
-    body.querySelector('#agp-opt-rescan')?.addEventListener('click', () => scanAssets(true));
+    body.querySelector('[data-agp-opt="rescan"]')?.addEventListener('click', () => scanAssets(true));
+  }
+
+  function renderEmbeddedPanel() {
+    if (!embeddedHostEl || !embeddedHostEl.isConnected) return;
+    embeddedHostEl.innerHTML = `
+      <div class="agp-embed-panel ${isDarkTheme() ? 'is-dark' : ''}">
+        <div class="agp-embed-quickstrip">
+          <button type="button" class="agp-chip" data-eq="pat">♥ ${escHtml(t('摸头', 'Pet'))}</button>
+          <button type="button" class="agp-chip" data-eq="feed">⭐ ${escHtml(t('炫 Token', 'Feed'))}</button>
+          <button type="button" class="agp-chip" data-eq="roll">🎲 ${escHtml(t('随机动作', 'Roll'))}</button>
+          <button type="button" class="agp-chip" data-eq="wu_palm">💥 ${escHtml(t('老吴撼地掌', 'Palm'))}</button>
+          <button type="button" class="agp-chip" data-eq="dock">📌 ${escHtml(t('贴回输入框', 'Dock'))}</button>
+        </div>
+        <div class="agp-m-tabs">
+          <button type="button" class="agp-m-tab ${embeddedTab === 'settings' ? 'active' : ''}" data-etab="settings">📏 ${escHtml(t('尺寸与气泡', 'Size & Bubbles'))}</button>
+          <button type="button" class="agp-m-tab ${embeddedTab === 'random' ? 'active' : ''}" data-etab="random">🎲 ${escHtml(t('随机动作池', 'Random Pool'))}</button>
+          <button type="button" class="agp-m-tab ${embeddedTab === 'actions' ? 'active' : ''}" data-etab="actions">🏮 ${escHtml(t('互动与节日', 'Festivals'))}</button>
+        </div>
+        <div class="agp-m-body"></div>
+      </div>
+    `;
+    embeddedHostEl.querySelectorAll('[data-eq]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const cmd = btn.dataset.eq;
+        if (cmd === 'pat') handlePoke();
+        else if (cmd === 'feed') playAction('feed');
+        else if (cmd === 'roll') triggerRandomAction(true);
+        else if (cmd === 'wu_palm') playAction('wu_palm');
+        else if (cmd === 'dock') dockToComposer(true);
+      });
+    });
+    embeddedHostEl.querySelectorAll('[data-etab]').forEach((tabBtn) => {
+      tabBtn.addEventListener('click', () => {
+        embeddedTab = tabBtn.dataset.etab || 'settings';
+        renderEmbeddedPanel();
+      });
+    });
+    renderStudioTabInto(embeddedHostEl.querySelector('.agp-m-body'), embeddedTab, refreshAllControlPanels);
+  }
+
+  function mountSettingsPanel(hostEl, initialTab = 'settings') {
+    if (disposed || !hostEl) return false;
+    embeddedHostEl = hostEl;
+    if (initialTab && ['settings', 'random', 'actions'].includes(initialTab)) embeddedTab = initialTab;
+    renderEmbeddedPanel();
+    return true;
+  }
+
+  function unmountSettingsPanel() {
+    if (embeddedHostEl) embeddedHostEl.innerHTML = '';
+    embeddedHostEl = null;
+  }
+
+  function renderMenuBody() {
+    if (menuEl) {
+      menuEl.classList.toggle('is-dark', isDarkTheme());
+      const affEl = menuEl.querySelector('.agp-m-aff');
+      if (affEl) affEl.textContent = `♥ ${prefs.affinity || 0}`;
+      menuEl.querySelectorAll('.agp-m-tab').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.tab === activeMenuTab);
+      });
+      if (menuOpen) {
+        renderStudioTabInto(menuEl.querySelector('.agp-m-body'), activeMenuTab, refreshAllControlPanels);
+      }
+    }
+    if (embeddedHostEl && embeddedHostEl.isConnected) {
+      renderEmbeddedPanel();
+    }
+  }
+
+  function refreshAllControlPanels() {
+    renderMenuBody();
   }
 
   function setSizePx(px, presetKey = null) {
@@ -13472,7 +13526,7 @@ window.__agySuiteModules.geminiPet=function(){
     const onSettingsSync = () => {
       if (disposed) return;
       rootEl?.classList.toggle('is-dark', isDarkTheme());
-      if (menuOpen) renderMenuBody();
+      refreshAllControlPanels();
     };
     window.addEventListener('agy-suite-settings-updated', onSettingsSync);
     cleanups.push(() => window.removeEventListener('agy-suite-settings-updated', onSettingsSync));
@@ -13561,13 +13615,6 @@ window.__agySuiteModules.geminiPet=function(){
         <div class="agp-fest-overlay"></div>
         <div class="agp-work-overlay"></div>
       </div>
-      <div class="agp-quickbar" role="toolbar">
-        <button type="button" class="agp-qbtn" data-qb="pat" title="${escHtml(t('摸头呼噜', 'Headpat'))}">♥</button>
-        <button type="button" class="agp-qbtn" data-qb="feed" title="${escHtml(t('狂炫 Token', 'Feed Token'))}">⭐</button>
-        <button type="button" class="agp-qbtn" data-qb="roll" title="${escHtml(t('随机来一个动作', 'Random Action'))}">🎲</button>
-        <button type="button" class="agp-qbtn" data-qb="bubbles" title="${escHtml(t('一键开关文字气泡框', 'Toggle text bubbles'))}">💬</button>
-        <button type="button" class="agp-qbtn" data-qb="menu" title="${escHtml(t('自定义随机动作 / 节日 / 尺寸', 'Customize Pool, Festivals & Size'))}">⚙️</button>
-      </div>
     `;
     document.body.appendChild(rootEl);
 
@@ -13579,7 +13626,6 @@ window.__agySuiteModules.geminiPet=function(){
     fallbackSvgEl = rootEl.querySelector('.agp-fallback');
     bubbleEl = rootEl.querySelector('.agp-bubble');
     statusPillEl = rootEl.querySelector('.agp-status-pill');
-    quickbarEl = rootEl.querySelector('.agp-quickbar');
     syncBubbleToggleUi();
     slotEls = [...rootEl.querySelectorAll('.agp-slot')].map((wrap) => ({
       wrap,
@@ -13613,27 +13659,9 @@ window.__agySuiteModules.geminiPet=function(){
       });
     });
 
-    // 悬停快捷条事件
-    quickbarEl?.addEventListener('pointerdown', (e) => e.stopPropagation());
-    quickbarEl?.querySelectorAll('[data-qb]').forEach((btn) => {
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        const cmd = btn.dataset.qb;
-        if (cmd === 'pat') handlePoke();
-        else if (cmd === 'feed') playAction('feed');
-        else if (cmd === 'roll') triggerRandomAction(true);
-        else if (cmd === 'bubbles') setBubblesEnabled(prefs.showBubbles === false);
-        else if (cmd === 'menu') {
-          if (menuOpen) closeMenu();
-          else openMenu('random');
-        }
-      });
-    });
-
-    // 指针拖拽（慢拖精准停靠 / 快拖抛掷反弹 / 轻点连戳触发哈气与老吴撼地掌）
+    // 指针拖拽（慢拖精准停靠 / 快拖抛掷反弹 / 轻点连戳触发哈气与老吴撼地掌；右键保留快捷菜单）
     const onPointerDown = (e) => {
       if (e.button === 2) return;
-      if (quickbarEl && quickbarEl.contains(e.target)) return;
       e.preventDefault();
       isDragging = true;
       isFalling = false;
@@ -13880,7 +13908,7 @@ window.__agySuiteModules.geminiPet=function(){
         if (typeof patch[id] === 'boolean') prefs.randomPool[id] = patch[id];
       }
       savePrefs();
-      if (menuOpen) renderMenuBody();
+      refreshAllControlPanels();
       return { ...prefs.randomPool };
     },
     getFestivals: () => Object.values(FESTIVALS).map((f) => ({ id: f.id, zh: f.zh, en: f.en, icon: f.icon })),
@@ -13894,6 +13922,8 @@ window.__agySuiteModules.geminiPet=function(){
     dockToComposer,
     openMenu,
     closeMenu,
+    mountSettingsPanel,
+    unmountSettingsPanel,
     checkQuota,
     rescanAssets: () => scanAssets(true),
     showBubble,
@@ -13941,6 +13971,7 @@ window.__agySuiteModules.geminiPet=function(){
     audioCtx = null;
     rootEl?.remove();
     menuEl?.remove();
+    unmountSettingsPanel();
     fxCanvas?.remove();
     particlesLayerEl?.remove();
     styleEl?.remove();
@@ -30119,7 +30150,7 @@ window.__agySuiteModules.commandPalette=function(){
     i18n: ['中文菜单、插件市场、设置页与动态句式汉化', 'Chinese menus, marketplace, settings and dynamic interface copy'],
     accounts: ['凭据双写校验热切账号，Gemini 优先配额洞察', 'Switch accounts safely with verified credentials and Gemini-first quotas'],
     api: ['接入第三方中转服务商、批量导入与并发测速赛马', 'Connect custom relay providers, batch import models and speed-race nodes'],
-    geminiPet: ['输入框右上方精致 96px 粉金异瞳动漫猫娘，支持 24fps 透明动画、节日装扮与自定义随机动作池', 'Compact 96px anime chibi Gemini catgirl with 24fps alpha WebM, festivals & customizable random action pool'],
+    geminiPet: ['输入框右上角粉金异瞳动漫猫娘（24fps 动画 / 场景联动道具 / 9 节日），点右侧「桌宠设置」统一调整或右键呼出', 'Anime chibi Gemini catgirl (24fps WebM, live work props & 9 festivals); click Pet Settings or right-click pet'],
     reverseProxy: ['独立反代组件 (antigravity-reverse-proxy)：自选已授权账号入池，提供 OpenAI/Anthropic/Gemini 本机接口', 'Standalone module (antigravity-reverse-proxy): select authorized accounts for local OpenAI/Anthropic/Gemini proxy'],
     outline: ['按 Alt+O 调出对话轮次目录、代码 Diff、重点星标与书卷导出', 'Press Alt+O for turn outline, code diffs, bookmarks & Markdown/HTML export'],
     showOutlinePill: ['在对话侧边常驻显示轮次悬浮按钮（悬浮球右上角 × 可一键隐藏）', 'Floating turn badge on conversation edge (click × on badge to hide anytime)'],
@@ -30220,6 +30251,7 @@ window.__agySuiteModules.commandPalette=function(){
     #agy-suite-center .suite-feature[data-uninstalled="true"],#agy-suite-center .suite-row[data-uninstalled="true"]{opacity:.52;cursor:default}
     #agy-suite-center .suite-feature-pet{grid-column:1 / -1;border-color:rgba(217,119,87,.3);background:rgba(217,119,87,.04)}
     #agy-suite-center .suite-feature-pet:hover{border-color:rgba(217,119,87,.46)}
+    #agy-suite-pet-drawer{grid-column:1 / -1;margin-top:-2px}
     #agy-suite-center .suite-feature-wide{grid-column:1 / -1;border-color:rgba(197,87,69,.28);background:rgba(197,87,69,.035)}
     #agy-suite-center .suite-feature-wide:hover{border-color:rgba(197,87,69,.44)}
     #agy-suite-center .suite-risk-inline{display:block;margin-top:4px;font-size:11px;line-height:1.45;color:#A63626;font-weight:500}
@@ -30475,7 +30507,54 @@ window.__agySuiteModules.commandPalette=function(){
     }
   }
 
+  let petDrawerOpen = false;
+
+  function syncPetDrawer(forceMount = false) {
+    const center = document.getElementById('agy-suite-center');
+    const petRow = center?.querySelector('.suite-feature-pet');
+    const toggleBtn = center?.querySelector('#agy-suite-open-pet');
+    const canShow =
+      petDrawerOpen &&
+      !!petRow &&
+      isModuleInstalled('geminiPet', settings) &&
+      isSwitchChecked('geminiPet', settings?.geminiPet);
+
+    const nextBtnLabel = canShow
+      ? text('🔼 收起设置', '🔼 Hide')
+      : text('⚙️ 桌宠设置', '⚙️ Pet Settings');
+    if (toggleBtn && toggleBtn.textContent !== nextBtnLabel) {
+      toggleBtn.textContent = nextBtnLabel;
+    }
+
+    const existing = center?.querySelector('#agy-suite-pet-drawer');
+    if (!canShow) {
+      if (existing) {
+        window.__agyGeminiPet?.unmountSettingsPanel?.();
+        existing.remove();
+      }
+      if (!isSwitchChecked('geminiPet', settings?.geminiPet)) petDrawerOpen = false;
+      return;
+    }
+
+    let drawer = existing;
+    if (!drawer) {
+      drawer = document.createElement('div');
+      drawer.id = 'agy-suite-pet-drawer';
+      drawer.setAttribute('data-ag-localization-skip', 'true');
+      petRow.after(drawer);
+      forceMount = true;
+    }
+    if (forceMount || !drawer.childElementCount) {
+      if (!window.__agyGeminiPet && window.__agySuiteModules?.geminiPet) {
+        window.__agySuiteModules.geminiPet();
+      }
+      window.__agyGeminiPet?.mountSettingsPanel?.(drawer, 'settings');
+    }
+  }
+
   function closeCenter() {
+    petDrawerOpen = false;
+    window.__agyGeminiPet?.unmountSettingsPanel?.();
     document.getElementById('agy-suite-backdrop')?.remove();
     returnFocus?.focus?.();
     returnFocus = null;
@@ -30539,11 +30618,11 @@ window.__agySuiteModules.commandPalette=function(){
     if (key === 'geminiPet') {
       return {
         id: 'agy-suite-open-pet',
-        cn: '🎨 动作/节日',
-        en: '🎨 Actions',
+        cn: '⚙️ 桌宠设置',
+        en: '⚙️ Pet Settings',
         run: () => {
-          closeCenter();
-          window.__agyGeminiPet?.openMenu?.();
+          petDrawerOpen = !petDrawerOpen;
+          syncPetDrawer(true);
         },
       };
     }
@@ -30674,6 +30753,7 @@ window.__agySuiteModules.commandPalette=function(){
       const message = statusMessage || text('设置自动保存到本机 · 按需开关即时生效', 'Settings save automatically on this device');
       if (status && status.textContent !== message) status.textContent = message;
       if (status) status.dataset.error = String(statusError);
+      syncPetDrawer(false);
       return;
     }
 
@@ -30894,6 +30974,7 @@ window.__agySuiteModules.commandPalette=function(){
     const status = document.createElement('p');
     status.setAttribute('role', 'status');
     center.appendChild(status);
+    syncPetDrawer(true);
     renderCenter(false);
     if (focused) center.querySelector('[data-setting="' + focused + '"]')?.focus();
   }
@@ -30972,4 +31053,4 @@ if(!window.__agyReverseProxy&&window.__agySuiteModules?.reverseProxy&&(!Array.is
 
 if(!window.__agyCommandPalette&&window.__agySuiteSettings?.commandPalette!==false&&window.__agySuiteModules?.commandPalette&&(!Array.isArray(window.__agySuiteSettings?.installedModules)||window.__agySuiteSettings.installedModules.includes('commandPalette'))){window.__agySuiteModules.commandPalette();}
 
-window.__agyRendererBundleId="3ef9f75aaff0a68b1732de356e4ad17eb9224221b0ddc4080ec66c6b61da5bac";})();
+window.__agyRendererBundleId="f77fc714659ada2efcce148ce4d886109ea33908170998d9b38d604e011eabde";})();
