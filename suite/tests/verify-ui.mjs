@@ -14,6 +14,7 @@ try{
   let tokenStatEvents=[{turnId:'seed-1',ts:Date.now()-3600000,source:'official',calibrated:false,modelId:'gemini-4',modelName:'Gemini 4 Pro',inputTokens:12000,outputTokens:2400,cacheReadTokens:8000,thinkingTokens:600,totalTokens:14400,tokPerSec:82.5,peakTokPerSec:96.0}];
   let recordedTokenTurnIds=[];
   let notifierCfg={version:1,enabled:true,onlyWhenUnfocused:true,minDurationSec:15,debounceSec:10,sound:{enabled:true,preset:'chime',volume:0.45},toast:{enabled:true},quietHours:{enabled:false,start:'23:00',end:'08:00'},events:{completed:true,approval:true,error:true,quotaRecovered:true},webhook:{enabled:false,provider:'feishu',urlConfigured:false,urlMasked:'',hasSecret:false}};
+  let petPrefsStore={},petPrefsPostCount=0,holdPetPrefsGet=false,releasePetPrefsGet=null;
   let posts=0,quotaCalls=0,switches=0,imported,discoverCalls=0,quotaFailure=false,holdSettings=false,releaseSettings=null,failSettings=false,holdInitial=true,releaseInitial,usageExchanges=[],savedModels=[],activeMode='official',activeModelId=null;
   const account=(email,percent,isCurrent)=>({email,label:email,isCurrent,quotaSummary:{updatedAt:new Date().toISOString(),groups:[{displayName:'Gemini',buckets:[{displayName:'Gemini',remainingPercent:percent}]}]}});
   let accounts=[account('main@example.test',8,true),account('backup@example.test',100,false)];
@@ -55,7 +56,7 @@ try{
       payload={ok:true,report:{version:1,checkedAt:new Date().toISOString(),durationMs:320,score:98,grade:{zh:'极佳',en:'Excellent'},dimensions:[{id:'systemProxy',status:'healthy',score:20,maxScore:20,title:{zh:'系统代理配置',en:'System Proxy'},summary:{zh:'回环排除正常',en:'Loopback bypass ok'},metrics:{effectiveProxyUrl:'http://127.0.0.1:7897',source:'registry',loopbackBypassOk:true}},{id:'cloudcodeTls',status:'healthy',score:20,maxScore:20,title:{zh:'CloudCode TLS 探测',en:'CloudCode TLS'},summary:{zh:'代理握手 18ms',en:'Proxy TLS 18ms'},metrics:{host:'daily-cloudcode-pa.googleapis.com',activeRoute:'proxy',direct:mkProbe(),proxy:mkProbe()}},{id:'geminiTls',status:'healthy',score:20,maxScore:20,title:{zh:'Gemini API TLS 探测',en:'Gemini API TLS'},summary:{zh:'代理握手 18ms',en:'Proxy TLS 18ms'},metrics:{host:'generativelanguage.googleapis.com',activeRoute:'proxy',direct:mkProbe(),proxy:mkProbe()}},{id:'daemon19823',status:'healthy',score:15,maxScore:15,title:{zh:'本机套件守护',en:'Local Daemon'},summary:{zh:'127.0.0.1:19823 在线',en:'127.0.0.1:19823 online'},metrics:{port:19823,reachable:true,latencyMs:2,pid:1234,inproc:false,activeRequests:0}},{id:'reverseProxy19824',status:'standby',score:10,maxScore:10,title:{zh:'本地反代状态',en:'Reverse Proxy'},summary:{zh:'默认关闭',en:'Default off'},metrics:{port:19824,configuredEnabled:false,listening:false,selectedAccountsCount:0}},{id:'languageServer',status:'healthy',score:15,maxScore:15,title:{zh:'Language Server 进程',en:'Language Server'},summary:{zh:'内存正常 420 MB',en:'Healthy RAM 420 MB'},metrics:{processCount:1,totalMemoryMB:420,peakMemoryMB:420,proxyConnections:2,directHttpsConnections:0,totalConnections:2,antigravityProcessCount:4,antigravityTotalMemoryMB:680}}],recommendations:[{severity:'healthy',zh:'所有 6 项检测均正常通过。',en:'All 6 checks passed.'}],textReport:'Score: 98/100'}};
     }
     else if(value.includes('/api/suite/modules')){payload={ok:true,catalog:{categories:[],modules:[],presets:{}}};}
-    else if(value.includes('/api/suite/pet-prefs')){payload={ok:true,prefs:{}};}
+    else if(value.includes('/api/suite/pet-prefs')){if(options.method==='POST'){petPrefsPostCount++;const patch=body.prefs&&typeof body.prefs==='object'?body.prefs:body;petPrefsStore={...petPrefsStore,...patch,...(petPrefsStore.randomPool||patch.randomPool?{randomPool:{...(petPrefsStore.randomPool||{}),...(patch.randomPool||{})}}:{})};payload={ok:true,prefs:petPrefsStore};}else{if(holdPetPrefsGet)await new Promise(r=>{releasePetPrefsGet=r;});payload={ok:true,prefs:petPrefsStore};}}
     else if(value.includes('/api/models/discover')){discoverCalls++;payload.models=['model-a','model-b','model-c'];payload.endpointUrl='https://fixture.test/v1/models';}
     else if(value.includes('/api/models/import')){imported=body;savedModels=(body.modelIds||[]).map((id,idx)=>({id:'mdl-'+idx,name:idx===0?'Slow Node':'Fast Node',modelId:id,protocol:'openai',baseUrl:'https://fixture.test/v1',apiKeyMasked:'sk-***',lastTestOk:null,lastTestLatencyMs:null}));payload.models=savedModels;payload.state={models:savedModels,activeMode,activeModelId,providers};}
     else if(value.includes('/api/models/test')){const m=savedModels.find(x=>x.id===body.id);const ms=m?.modelId==='model-c'?125:680;if(m){m.lastTestOk=true;m.lastTestLatencyMs=ms;}payload.result={ok:true,latencyMs:ms,resolvedProtocol:'openai',endpointUrl:'https://fixture.test/v1/chat/completions',replyPreview:'OK'};}
@@ -479,7 +480,17 @@ try{
     w.__agyGeminiPet.closeMenu();
     await w.__agySuite.save({geminiPet:false});await pause(40);
     assert(!w.__agyGeminiPet&&!d.getElementById('agy-gemini-pet-root')&&!d.getElementById('agy-gemini-pet-fx')&&!d.getElementById('agy-gemini-pet-style'),'disabling geminiPet leaves zero residual DOM, FX canvas, style, or global state');
-    await w.__agySuite.save({geminiPet:true});await pause(40);
+    // Simulate Antigravity restarting on a brand-new localhost port (empty localStorage) with delayed remote prefs:
+    // mount() must NOT fire a premature POST overwriting saved prefs with defaults, and must restore size/bubbles/dnd/roam/pool!
+    w.localStorage.removeItem('__agy_gemini_pet_v3__');
+    petPrefsStore={sizePx:144,showBubbles:false,dndMode:true,roamEnabled:false,fixedMode:true,randomAllAvailable:false,randomPool:{play_cube:true,eat_token:false},positionMode:'composer',composerOffsetRight:48};
+    petPrefsPostCount=0;holdPetPrefsGet=true;
+    await w.__agySuite.save({geminiPet:true});await pause(280);
+    assert(petPrefsPostCount===0,'fresh port mount does not overwrite persisted backend pet-prefs before remote hydration completes');
+    holdPetPrefsGet=false;releasePetPrefsGet?.();await pause(60);
+    const restoredPet=w.__agyGeminiPet.getState(),restoredRoot=d.getElementById('agy-gemini-pet-root');
+    assert(restoredPet.sizePx===144&&restoredRoot.style.width==='144px'&&restoredPet.showBubbles===false&&restoredPet.dndMode===true&&restoredRoot.classList.contains('dnd-mode')&&restoredPet.roamEnabled===false&&restoredPet.randomAllAvailable===false&&w.__agyGeminiPet.getRandomPool().eat_token===false,'cross-restart hydration restores sizePx, DOM width, zero-bubble, DND class, roam toggle, and random pool from backend pet-prefs');
+    petPrefsStore={};
     assert(!!w.__agyGeminiPet&&!!d.getElementById('agy-gemini-pet-root'),'re-enabling geminiPet restores companion cleanly');
 
     // (b) Token Usage Analytics Hub (tokenStats): Alt+T dashboard, 4 KPIs, SVG chart, model rank, live event update, 0-residual cleanup

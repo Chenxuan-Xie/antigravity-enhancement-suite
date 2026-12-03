@@ -28,19 +28,73 @@ function ensureGuardian() {
     return { started: true, pid: child.pid };
 }
 
+function getLatestBackendCodeMtimeMs() {
+    const suiteRoot = path.resolve(root, '..');
+    const files = [
+        path.join(suiteRoot, 'antigravity-account-switcher', 'core', 'daemon.mjs'),
+        path.join(suiteRoot, 'antigravity-account-switcher', 'core', 'api-handler.mjs'),
+        path.join(suiteRoot, 'suite', 'api.mjs'),
+        path.join(suiteRoot, 'suite', 'token-stats.cjs'),
+        path.join(suiteRoot, 'suite', 'antigravity-telemetry.cjs'),
+    ];
+    let latest = 0;
+    for (const f of files) {
+        try {
+            const st = fs.statSync(f);
+            if (st.mtimeMs > latest) latest = st.mtimeMs;
+        } catch {}
+    }
+    return latest;
+}
+
+function sleepSyncMs(ms) {
+    try {
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+    } catch {}
+}
+
 async function ensureSwitcherDaemon() {
+    const daemon = path.resolve(root, '..', 'antigravity-account-switcher', 'core', 'daemon.mjs');
     try {
         const health = await fetch('http://127.0.0.1:19823/api/health', { signal: AbortSignal.timeout(1500) }).then(r => r.json());
-        if (health.ok && health.service === 'antigravity-account-switcher') return { running: true, pid: health.pid };
-        throw Error('Port 19823 is occupied by an unexpected service');
+        if (health.ok && health.service === 'antigravity-account-switcher') {
+            const suiteRootNorm = path.resolve(root, '..').toLowerCase();
+            const healthRootNorm = health.runtimeRoot ? path.resolve(String(health.runtimeRoot)).toLowerCase() : '';
+            const sameRuntime = !healthRootNorm || healthRootNorm === suiteRootNorm;
+            const latestCodeMtime = getLatestBackendCodeMtimeMs();
+            const isStaleCode = sameRuntime &&
+                !health.inproc &&
+                Number.isInteger(health.pid) &&
+                health.pid > 1 &&
+                (Number(health.activeRequests) || 0) === 0 &&
+                (!Number.isFinite(Number(health.startedAt)) || latestCodeMtime > Number(health.startedAt) + 1000);
+            if (!isStaleCode) {
+                return { running: true, pid: health.pid };
+            }
+            // 磁盘后台代码已更新且当前无活跃请求：优雅替换陈旧后台进程，避免旧路由 404
+            try {
+                process.kill(health.pid, 'SIGKILL');
+                for (let i = 0; i < 12; i++) {
+                    sleepSyncMs(120);
+                    try {
+                        process.kill(health.pid, 0);
+                    } catch {
+                        break;
+                    }
+                }
+            } catch {
+                return { running: true, pid: health.pid };
+            }
+        } else {
+            throw Error('Port 19823 is occupied by an unexpected service');
+        }
     } catch (error) {
         if (/occupied/.test(error.message)) throw error;
-        const daemon = path.resolve(root, '..', 'antigravity-account-switcher', 'core', 'daemon.mjs');
-        if (!fs.existsSync(daemon)) throw Error('Switcher daemon script is missing');
-        const child = spawn(nodeBin, [daemon], { detached: true, stdio: 'ignore', windowsHide: true });
-        child.on('error', () => {}); child.unref();
-        return { started: true, pid: child.pid };
     }
+    if (!fs.existsSync(daemon)) throw Error('Switcher daemon script is missing');
+    const child = spawn(nodeBin, [daemon], { detached: true, stdio: 'ignore', windowsHide: true });
+    child.on('error', () => {}); child.unref();
+    return { started: true, pid: child.pid };
 }
 
 module.exports = { guardianAlive, ensureGuardian, ensureSwitcherDaemon, guardianScript, pidFile, nodeBin };

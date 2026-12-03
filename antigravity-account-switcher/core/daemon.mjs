@@ -24,6 +24,7 @@ const PANEL_DIR = path.resolve(__dirname, "..", "plugin", "sidecars", "panel");
 const LOG_FILE = path.join(__dirname, "..", "data", "daemon.log");
 const MAX_LOG_BYTES = 2 * 1024 * 1024;
 const PORT = Number(process.env.AGY_SWITCHER_PORT || 19823);
+const DAEMON_STARTED_AT = Date.now();
 
 function isPathInsideDir(baseDir, candidatePath) {
   const normBase = path.resolve(baseDir);
@@ -95,6 +96,7 @@ export function ensureLocalSwitcherServer() {
             service: "antigravity-account-switcher",
             port: PORT,
             pid: process.pid,
+            startedAt: DAEMON_STARTED_AT,
             inproc: Boolean(globalThis.__AGY_INPROC_SWITCHER__),
             runtimeRoot: path.resolve(__dirname,'../..'),
             activeRequests: getActiveModelRequestCountSafe(),

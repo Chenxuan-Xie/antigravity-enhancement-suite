@@ -532,6 +532,9 @@
   }
 
   let remotePrefsTimer = null;
+  let remotePrefsHydrated = false;
+  let userMutatedBeforeHydrate = false;
+  let pendingRemoteSync = false;
 
   function getPrefsApiUrl() {
     if (typeof window.__agyPetAssetBase === 'string' && window.__agyPetAssetBase.trim()) {
@@ -540,30 +543,74 @@
     return `${LOOPBACK_API}/api/suite/pet-prefs`;
   }
 
-  function pushRemotePrefs() {
-    if (disposed) return;
+  function flushRemotePrefsNow() {
     clearTimeout(remotePrefsTimer);
-    remotePrefsTimer = setTimeout(() => {
-      if (disposed) return;
-      try {
-        fetch(getPrefsApiUrl(), {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ prefs }),
-        }).catch(() => {});
-      } catch {}
-    }, 240);
+    remotePrefsTimer = null;
+    if (!pendingRemoteSync) return;
+    pendingRemoteSync = false;
+    try {
+      fetch(getPrefsApiUrl(), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prefs }),
+        keepalive: true,
+      }).catch(() => {});
+    } catch {}
   }
 
-  async function hydrateRemotePrefs() {
+  function pushRemotePrefs(immediate = false) {
+    if (disposed) return;
+    pendingRemoteSync = true;
+    clearTimeout(remotePrefsTimer);
+    if (immediate) {
+      flushRemotePrefsNow();
+      return;
+    }
+    remotePrefsTimer = setTimeout(() => {
+      if (disposed) return;
+      flushRemotePrefsNow();
+    }, 120);
+  }
+
+  function applyHydratedPrefsToDom() {
+    if (!rootEl) return;
+    rootEl.classList.toggle('dnd-mode', !!prefs.dndMode);
+    if (prefs.dndMode && bubbleEl) bubbleEl.classList.remove('show');
+    if (!prefs.roamEnabled || prefs.fixedMode) roamMode = 'idle';
+    syncBubbleToggleUi();
+    applyFestivalVisual(false);
+    if (prefs.positionMode === 'free' && typeof prefs.rx === 'number' && typeof prefs.ry === 'number') {
+      const c = clampCoords(prefs.rx * window.innerWidth, prefs.ry * window.innerHeight);
+      x = c.x;
+      y = c.y;
+    } else {
+      ensureComposerObserver();
+      const c = computeComposerCoords(findComposerRect());
+      x = c.x;
+      y = c.y;
+    }
+    // 无论坐标是否变化都强制刷新 DOM 宽高与 transform，确保跨重启恢复的 sizePx 立即生效
+    applyRootPosition();
+    if (menuOpen) positionMenu();
+    syncVisualMedia(true);
+    refreshAllControlPanels();
+  }
+
+  async function hydrateRemotePrefs(retryLeft = 2) {
     if (disposed) return false;
     try {
-      const res = await fetch(getPrefsApiUrl());
-      if (!res.ok) return false;
+      const res = await fetch(getPrefsApiUrl(), { cache: 'no-store' });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
+      remotePrefsHydrated = true;
       if (disposed || !data?.ok || !data.prefs || typeof data.prefs !== 'object' || Object.keys(data.prefs).length === 0) {
         return false;
       }
+      // 若用户在远程偏好拉回前尚未主动改动设置，则以持久化文件为权威来源，防止初始默认值覆盖旧偏好
+      if (userMutatedBeforeHydrate) return false;
+      clearTimeout(remotePrefsTimer);
+      remotePrefsTimer = null;
+      pendingRemoteSync = false;
       const remote = data.prefs;
       const mergedPool = { ...DEFAULT_RANDOM_POOL, ...(prefs.randomPool || {}), ...(remote.randomPool || {}) };
       prefs = {
@@ -574,21 +621,28 @@
         todos: Array.isArray(remote.todos) ? remote.todos.slice(0, 12) : (prefs.todos || []),
       };
       try { localStorage.setItem(STORAGE_KEY, JSON.stringify(prefs)); } catch {}
-      syncBubbleToggleUi();
-      syncPositionForResize();
-      syncVisualMedia(false);
-      refreshAllControlPanels();
+      applyHydratedPrefsToDom();
       return true;
     } catch {
+      if (!disposed && retryLeft > 0) {
+        setTimeout(() => {
+          if (!disposed && !userMutatedBeforeHydrate) hydrateRemotePrefs(retryLeft - 1);
+        }, 1200);
+      }
       return false;
     }
   }
 
-  function savePrefs() {
+  function savePrefs(options = {}) {
+    if (!remotePrefsHydrated && options.fromInit !== true) {
+      userMutatedBeforeHydrate = true;
+    }
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(prefs));
     } catch {}
-    pushRemotePrefs();
+    if (options.skipRemote !== true) {
+      pushRemotePrefs(Boolean(options.immediate));
+    }
   }
 
   function getActiveFestivalId() {
@@ -2434,11 +2488,15 @@
     }
   }
 
-  function dockToComposer(announce = false) {
-    prefs.positionMode = 'composer';
-    prefs.composerOffsetRight = null;
-    prefs.rx = null;
-    prefs.ry = null;
+  function dockToComposer(announce = false, options = {}) {
+    const persist = options.persist !== false;
+    const resetOffset = options.resetOffset !== false;
+    if (persist) {
+      prefs.positionMode = 'composer';
+      if (resetOffset) prefs.composerOffsetRight = null;
+      prefs.rx = null;
+      prefs.ry = null;
+    }
     vx = 0;
     vy = 0;
     isFalling = false;
@@ -2450,7 +2508,7 @@
     y = clamped.y;
     applyRootPosition();
     if (menuOpen) positionMenu();
-    savePrefs();
+    if (persist) savePrefs();
     if (announce) {
       squashX = 1.15;
       squashY = 0.86;
@@ -3879,18 +3937,27 @@
     document.addEventListener('load', onImgLoad, true);
     cleanups.push(() => document.removeEventListener('load', onImgLoad, true));
 
-    // 初始定位与节日饰品
+    // 初始定位与节日饰品（绝不在此处调用 savePrefs 写入远程，避免新端口首次挂载用默认值覆盖后端已保存偏好）
     if (prefs.positionMode === 'free' && typeof prefs.rx === 'number' && typeof prefs.ry === 'number') {
       const c = clampCoords(prefs.rx * window.innerWidth, prefs.ry * window.innerHeight);
       x = c.x;
       y = c.y;
       applyRootPosition();
     } else {
-      dockToComposer(false);
+      dockToComposer(false, { persist: false, resetOffset: false });
     }
     ensureComposerObserver();
     applyFestivalVisual(false);
     bindAgentLinkage();
+
+    // 窗口关闭/刷新前立即以 keepalive 落盘尚未防抖提交的偏好变更
+    const onUnloadFlush = () => flushRemotePrefsNow();
+    window.addEventListener('pagehide', onUnloadFlush);
+    window.addEventListener('beforeunload', onUnloadFlush);
+    cleanups.push(() => {
+      window.removeEventListener('pagehide', onUnloadFlush);
+      window.removeEventListener('beforeunload', onUnloadFlush);
+    });
 
     // 后台低频定时器（持续保障输入框对齐 + 眨眼 + 用户自定义随机动作池调度 + 待办到期检测）
     periodicTimer = setInterval(() => {
@@ -3982,6 +4049,7 @@
       version: VERSION,
       sizePx: prefs.sizePx,
       showBubbles: prefs.showBubbles !== false,
+      dndMode: !!prefs.dndMode,
       currentAction,
       workState,
       sleeping,

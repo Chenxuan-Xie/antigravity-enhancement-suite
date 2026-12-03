@@ -55,7 +55,7 @@ function sanitizePetPrefs(input) {
   if (Number.isFinite(Number(input.sizePx))) {
     out.sizePx = Math.max(64, Math.min(180, Math.round(Number(input.sizePx))));
   }
-  if (typeof input.scalePreset === 'string' && ['mini', 'compact', 'standard', 'large'].includes(input.scalePreset)) {
+  if (typeof input.scalePreset === 'string' && ['mini', 'compact', 'standard', 'large', 'custom'].includes(input.scalePreset)) {
     out.scalePreset = input.scalePreset;
   }
   if (input.positionMode === 'composer' || input.positionMode === 'free') {
