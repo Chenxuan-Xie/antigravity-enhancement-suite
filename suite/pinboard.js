@@ -658,16 +658,19 @@
     if (pins.length === 0) {
       document.getElementById('agy-pinboard-trigger')?.remove();
       cleanupEmptyPromptCapsule();
+      window.__agyComposerBar?.scheduleSync?.();
       return;
     }
+    const composer = findMainComposerBox();
     let host = document.getElementById('agy-account-capsule') || document.getElementById('agy-prompt-capsule');
     if (!host) {
-      const composer = findMainComposerBox();
       if (!composer) return;
       host = document.createElement('div');
       host.id = 'agy-prompt-capsule';
       host.setAttribute('data-ag-localization-skip', 'true');
-      composer.appendChild(host);
+      if (!window.__agyComposerBar?.mountCapsule?.(host, composer)) composer.appendChild(host);
+    } else if (composer && composer.contains(host)) {
+      window.__agyComposerBar?.mountCapsule?.(host, composer);
     }
     let btn = document.getElementById('agy-pinboard-trigger');
     if (!btn) {
@@ -685,6 +688,7 @@
       host.insertBefore(btn, host.firstChild);
       if (host.id === 'agy-account-capsule') cleanupEmptyPromptCapsule();
     }
+    window.__agyComposerBar?.scheduleSync?.();
   }
 
   function scheduleRender(immediate = false) {

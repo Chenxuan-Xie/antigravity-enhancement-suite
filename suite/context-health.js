@@ -1373,6 +1373,7 @@
     const enabled = window.__agySuiteSettings?.contextHealth !== false && window.__agySuiteSettings?.showContextPill !== false;
     if (!enabled) {
       document.querySelectorAll('.agy-ch-pill[data-agy-context-health="true"]').forEach(el => el.remove());
+      window.__agyComposerBar?.scheduleSync?.();
       return;
     }
 
@@ -1426,7 +1427,10 @@
         pill.innerHTML = '<span class="agy-ch-dot" aria-hidden="true"></span><span class="agy-ch-pill-text"></span>';
         pill.onclick = e => { e.stopPropagation(); toggle(); };
       }
-      if (item.anchor.nextElementSibling !== pill) item.anchor.after(pill);
+      if (item.anchor.nextElementSibling !== pill) {
+        item.anchor.after(pill);
+        window.__agyComposerBar?.scheduleSync?.();
+      }
       pill.dataset.health = ctx.status;
       pill.dataset.alert = String(isAlert);
       pill.dataset.renderSig = renderSig;

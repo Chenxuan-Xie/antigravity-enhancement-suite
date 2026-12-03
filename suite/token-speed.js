@@ -705,6 +705,7 @@
     }
     if (anchor.nextElementSibling !== pill) {
       anchor.after(pill);
+      window.__agyComposerBar?.scheduleSync?.();
     }
 
     pill.dataset.convId = convId;
@@ -780,7 +781,10 @@
   }
 
   function positionPopover(anchor, pop) {
-    const rect = anchor.getBoundingClientRect();
+    const rawRect = anchor.getBoundingClientRect();
+    const rect = (rawRect.width === 0 && rawRect.height === 0)
+      ? (document.getElementById('agy-composer-overflow-btn')?.getBoundingClientRect() || rawRect)
+      : rawRect;
     const width = Math.min(352, window.innerWidth - 20);
     const left = Math.max(10, Math.min(rect.left, window.innerWidth - width - 10));
     pop.style.left = left + 'px';

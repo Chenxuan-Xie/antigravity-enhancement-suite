@@ -1,4 +1,4 @@
-(()=>{if(window.__agyRendererBundleId==="f77fc714659ada2efcce148ce4d886109ea33908170998d9b38d604e011eabde"&&window.__agySuite)return;if(window.__AGY_MODEL_SWITCHER?.getState().isSendingCustomChat)return;
+(()=>{if(window.__agyRendererBundleId==="5c2732e0261d8b61592ea04cb3877d8902c0a06a4727881ec15a4167fe0390bf"&&window.__agySuite)return;if(window.__AGY_MODEL_SWITCHER?.getState().isSendingCustomChat)return;
 window.__agySuiteModules={i18n:function(){
 '__ANTIGRAVITY_CHINESE_LOCALIZATION_START__';
 (() => {
@@ -5577,7 +5577,7 @@ window.__agySuiteModules.accounts=function(){
   }
   function openMenu(button){
     if(disposed||window.__agySuiteSettings?.showQuota===false||!button.isConnected)return;closeMenu();popup=document.createElement('div');popup.id='agy-account-menu';popup.setAttribute('role','menu');popup.setAttribute('data-ag-localization-skip','true');button.setAttribute('aria-expanded','true');
-    const bounds=button.getBoundingClientRect();popup.style.left=Math.max(8,Math.min(bounds.right-300,innerWidth-308))+'px';if(bounds.top>200)popup.style.bottom=Math.max(8,innerHeight-bounds.top+8)+'px';else popup.style.top=Math.min(innerHeight-200,bounds.bottom+8)+'px';
+    const rawBounds=button.getBoundingClientRect();const bounds=(rawBounds.width===0&&rawBounds.height===0)?(document.getElementById('agy-composer-overflow-btn')?.getBoundingClientRect()||rawBounds):rawBounds;popup.style.left=Math.max(8,Math.min(bounds.right-300,innerWidth-308))+'px';if(bounds.top>200)popup.style.bottom=Math.max(8,innerHeight-bounds.top+8)+'px';else popup.style.top=Math.min(innerHeight-200,bounds.bottom+8)+'px';
     const heading=document.createElement('div');heading.className='quota-menu-title';heading.textContent=text('账号与剩余额度','Accounts · remaining quota');popup.appendChild(heading);
     for(const account of accounts){const row=document.createElement('button');row.type='button';row.setAttribute('role','menuitem');row.dataset.current=String(!!account.isCurrent);
       const quota=selection(account,label()),percent=quota?.percent??null,info=document.createElement('span');info.className='quota-account-info';const name=document.createElement('span');name.className='quota-account-name';name.textContent=(account.isCurrent?'✓ ':'')+(account.label||account.email);info.appendChild(name);
@@ -5599,9 +5599,11 @@ window.__agySuiteModules.accounts=function(){
     if(cap){
       const extra=[...cap.children].filter(el=>el.id!=='agy-account-badge');
       if(extra.length&&cap.parentElement){
+        const comp=cap.closest('[data-testid="agent-input-box"]')||cap.parentElement;
         let fallback=document.getElementById('agy-prompt-capsule');
-        if(!fallback){fallback=document.createElement('div');fallback.id='agy-prompt-capsule';fallback.setAttribute('data-ag-localization-skip','true');cap.parentElement.appendChild(fallback);}
+        if(!fallback){fallback=document.createElement('div');fallback.id='agy-prompt-capsule';fallback.setAttribute('data-ag-localization-skip','true');}
         for(const el of extra)fallback.appendChild(el);
+        if(!window.__agyComposerBar?.mountCapsule?.(fallback,comp)&&fallback.parentElement!==cap.parentElement)cap.parentElement.appendChild(fallback);
       }
       cap.remove();
     }
@@ -5609,13 +5611,17 @@ window.__agySuiteModules.accounts=function(){
   }
   function render(){
     if(disposed)return;if(window.__agySuiteSettings?.showQuota===false){detachAccountCapsule();closeMenu();return;}const composer=[...document.querySelectorAll('[data-testid="agent-input-box"]')].find(el=>!el.closest('[data-side-panel-body]'))||document.querySelector('[data-testid="agent-input-box"]');if(!composer)return;
-    let host=document.getElementById('agy-account-capsule');const created=!host;if(!host){host=document.createElement('div');host.id='agy-account-capsule';host.setAttribute('data-ag-localization-skip','true');}if(host.parentElement!==composer)composer.appendChild(host);
+    let host=document.getElementById('agy-account-capsule');const created=!host;if(!host){host=document.createElement('div');host.id='agy-account-capsule';host.setAttribute('data-ag-localization-skip','true');}if(!window.__agyComposerBar?.mountCapsule?.(host,composer)&&host.parentElement!==composer)composer.appendChild(host);
     if(created)window.dispatchEvent(new CustomEvent('agy-composer-capsules-sync'));
-    let button=document.getElementById('agy-account-badge');if(!button){button=document.createElement('button');button.id='agy-account-badge';button.type='button';button.setAttribute('aria-haspopup','menu');button.setAttribute('aria-expanded','false');button.setAttribute('data-ag-localization-skip','true');button.innerHTML='<span class="quota-dot" aria-hidden="true"></span><span class="quota-label"></span><span class="quota-chevron" aria-hidden="true">⌄</span>';button.onclick=()=>{if(popup)closeMenu();else openMenu(button);};}
+    let button=document.getElementById('agy-account-badge');if(!button){button=document.createElement('button');button.id='agy-account-badge';button.type='button';button.setAttribute('aria-haspopup','menu');button.setAttribute('aria-expanded','false');button.setAttribute('data-ag-localization-skip','true');button.innerHTML='<span class="quota-dot" aria-hidden="true"></span><span class="quota-label"><span class="quota-name"></span><span class="quota-val"></span></span><span class="quota-chevron" aria-hidden="true">⌄</span>';button.onclick=()=>{if(popup)closeMenu();else openMenu(button);};}
     if(button.parentElement!==host)host.appendChild(button);
     const current=accounts.find(a=>a.isCurrent),quota=selection(current,label()),percent=quota?.percent??null;
-    const title=(current?.label||current?.email||text('账号','Account'))+' · '+(quota?quotaLabel(quota):text('配额未知','quota unknown'))+(current&&(stale(current)||authIssues.has(current.email))?text('（缓存）',' (cached)'):'');
-    const caption=button.querySelector('.quota-label');if(caption.textContent!==title)caption.textContent=title;button.dataset.low=String(percent!==null&&percent<10);button.dataset.warn=String(percent!==null&&percent>=10&&percent<40);button.disabled=busy;button.title=text('点击切换账号；显示当前模型周与 5h 额度中剩余更低的一项，相同时显示周额度；无法匹配模型时显示最低已知额度。','Switch accounts; shows the lower weekly or 5h quota for this model, weekly on ties. Unknown models use the lowest known quota.');
+    const namePart=(current?.label||current?.email||text('账号','Account'))+' · ';
+    const valPart=(quota?quotaLabel(quota):text('配额未知','quota unknown'))+(current&&(stale(current)||authIssues.has(current.email))?text('（缓存）',' (cached)'):'');
+    const nameEl=button.querySelector('.quota-name'),valEl=button.querySelector('.quota-val');
+    if(nameEl&&valEl){if(nameEl.textContent!==namePart)nameEl.textContent=namePart;if(valEl.textContent!==valPart)valEl.textContent=valPart;}else{const caption=button.querySelector('.quota-label');const title=namePart+valPart;if(caption.textContent!==title)caption.textContent=title;}
+    button.dataset.low=String(percent!==null&&percent<10);button.dataset.warn=String(percent!==null&&percent>=10&&percent<40);button.disabled=busy;button.title=text('点击切换账号；显示当前模型周与 5h 额度中剩余更低的一项，相同时显示周额度；无法匹配模型时显示最低已知额度。','Switch accounts; shows the lower weekly or 5h quota for this model, weekly on ties. Unknown models use the lowest known quota.');
+    window.__agyComposerBar?.scheduleSync?.();
   }
   async function refresh({notify=false}={}){if(disposed)return;if(requesting){refreshAgain=true;return;}requesting=true;try{
     let data=await request('/api/accounts');accounts=data.accounts||[];
@@ -17855,6 +17861,7 @@ window.__agySuiteModules.prompts=function(){
       const host = document.getElementById('agy-prompt-capsule');
       if (host && host.children.length === 0) host.remove();
       close();
+      window.__agyComposerBar?.scheduleSync?.();
       return;
     }
     const composer = [...document.querySelectorAll('[data-testid="agent-input-box"]')].find(el => !el.closest('[data-side-panel-body]')) ||
@@ -17877,7 +17884,7 @@ window.__agySuiteModules.prompts=function(){
     btn.title = text('打开提示词灵感库与 {{参数}} 模板（Alt+P）', 'Open Prompt Vault & {{variable}} templates (Alt+P)');
 
     const accountCapsule = document.getElementById('agy-account-capsule');
-    if (accountCapsule && accountCapsule.parentElement === composer) {
+    if (accountCapsule && composer.contains(accountCapsule)) {
       const oldHost = document.getElementById('agy-prompt-capsule');
       if (oldHost) {
         const pinBtn = document.getElementById('agy-pinboard-trigger');
@@ -17888,6 +17895,7 @@ window.__agySuiteModules.prompts=function(){
         const badge = document.getElementById('agy-account-badge');
         accountCapsule.insertBefore(btn, badge || null);
       }
+      window.__agyComposerBar?.mountCapsule?.(accountCapsule, composer);
     } else {
       let host = document.getElementById('agy-prompt-capsule');
       if (!host) {
@@ -17895,9 +17903,10 @@ window.__agySuiteModules.prompts=function(){
         host.id = 'agy-prompt-capsule';
         host.setAttribute('data-ag-localization-skip', 'true');
       }
-      if (host.parentElement !== composer) composer.appendChild(host);
+      if (!window.__agyComposerBar?.mountCapsule?.(host, composer) && host.parentElement !== composer) composer.appendChild(host);
       if (btn.parentElement !== host) host.appendChild(btn);
     }
+    window.__agyComposerBar?.scheduleSync?.();
   }
 
   function scheduleRender(immediate = false) {
@@ -18808,16 +18817,19 @@ window.__agySuiteModules.pinboard=function(){
     if (pins.length === 0) {
       document.getElementById('agy-pinboard-trigger')?.remove();
       cleanupEmptyPromptCapsule();
+      window.__agyComposerBar?.scheduleSync?.();
       return;
     }
+    const composer = findMainComposerBox();
     let host = document.getElementById('agy-account-capsule') || document.getElementById('agy-prompt-capsule');
     if (!host) {
-      const composer = findMainComposerBox();
       if (!composer) return;
       host = document.createElement('div');
       host.id = 'agy-prompt-capsule';
       host.setAttribute('data-ag-localization-skip', 'true');
-      composer.appendChild(host);
+      if (!window.__agyComposerBar?.mountCapsule?.(host, composer)) composer.appendChild(host);
+    } else if (composer && composer.contains(host)) {
+      window.__agyComposerBar?.mountCapsule?.(host, composer);
     }
     let btn = document.getElementById('agy-pinboard-trigger');
     if (!btn) {
@@ -18835,6 +18847,7 @@ window.__agySuiteModules.pinboard=function(){
       host.insertBefore(btn, host.firstChild);
       if (host.id === 'agy-account-capsule') cleanupEmptyPromptCapsule();
     }
+    window.__agyComposerBar?.scheduleSync?.();
   }
 
   function scheduleRender(immediate = false) {
@@ -20786,6 +20799,7 @@ window.__agySuiteModules.tokenSpeed=function(){
     }
     if (anchor.nextElementSibling !== pill) {
       anchor.after(pill);
+      window.__agyComposerBar?.scheduleSync?.();
     }
 
     pill.dataset.convId = convId;
@@ -20861,7 +20875,10 @@ window.__agySuiteModules.tokenSpeed=function(){
   }
 
   function positionPopover(anchor, pop) {
-    const rect = anchor.getBoundingClientRect();
+    const rawRect = anchor.getBoundingClientRect();
+    const rect = (rawRect.width === 0 && rawRect.height === 0)
+      ? (document.getElementById('agy-composer-overflow-btn')?.getBoundingClientRect() || rawRect)
+      : rawRect;
     const width = Math.min(352, window.innerWidth - 20);
     const left = Math.max(10, Math.min(rect.left, window.innerWidth - width - 10));
     pop.style.left = left + 'px';
@@ -26197,6 +26214,7 @@ window.__agySuiteModules.contextHealth=function(){
     const enabled = window.__agySuiteSettings?.contextHealth !== false && window.__agySuiteSettings?.showContextPill !== false;
     if (!enabled) {
       document.querySelectorAll('.agy-ch-pill[data-agy-context-health="true"]').forEach(el => el.remove());
+      window.__agyComposerBar?.scheduleSync?.();
       return;
     }
 
@@ -26250,7 +26268,10 @@ window.__agySuiteModules.contextHealth=function(){
         pill.innerHTML = '<span class="agy-ch-dot" aria-hidden="true"></span><span class="agy-ch-pill-text"></span>';
         pill.onclick = e => { e.stopPropagation(); toggle(); };
       }
-      if (item.anchor.nextElementSibling !== pill) item.anchor.after(pill);
+      if (item.anchor.nextElementSibling !== pill) {
+        item.anchor.after(pill);
+        window.__agyComposerBar?.scheduleSync?.();
+      }
       pill.dataset.health = ctx.status;
       pill.dataset.alert = String(isAlert);
       pill.dataset.renderSig = renderSig;
@@ -30284,6 +30305,31 @@ window.__agySuiteModules.commandPalette=function(){
     #agy-suite-sidebar-button svg{flex-shrink:0}
     #agy-suite-sidebar-button span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px}
     @media(max-width:600px){#agy-suite-center{padding:18px}#agy-suite-center .suite-grid{grid-template-columns:1fr}#agy-suite-center select,#agy-suite-center input[type=text]{max-width:180px}}
+    #agy-account-capsule[data-agy-inline-bar="true"],#agy-prompt-capsule[data-agy-inline-bar="true"]{display:inline-flex!important;align-items:center!important;justify-content:flex-start!important;align-self:center!important;flex:0 0 auto!important;flex-wrap:nowrap!important;gap:4px!important;margin:0 0 0 2px!important;max-width:none!important}
+    #agy-account-capsule[data-agy-inline-bar="true"] #agy-prompt-vault-trigger,#agy-prompt-capsule[data-agy-inline-bar="true"] #agy-prompt-vault-trigger,#agy-account-capsule[data-agy-inline-bar="true"] #agy-account-badge,#agy-account-capsule[data-agy-inline-bar="true"] #agy-pinboard-trigger,#agy-prompt-capsule[data-agy-inline-bar="true"] #agy-pinboard-trigger{height:24px!important;min-height:24px!important;padding:0 9px!important;margin:0!important;font:500 11px/1 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif!important;white-space:nowrap!important;gap:5px!important;border-radius:999px!important;vertical-align:middle!important}
+    #agy-account-capsule[data-agy-inline-bar="true"] #agy-prompt-vault-trigger,#agy-prompt-capsule[data-agy-inline-bar="true"] #agy-prompt-vault-trigger,#agy-account-capsule[data-agy-inline-bar="true"] #agy-account-badge{background:rgba(128,128,128,.06)!important;color:var(--muted-foreground,#6E6A61)!important;border:1px solid var(--border,rgba(128,128,128,.22))!important}
+    :is(body.theme-dark,html.dark) #agy-account-capsule[data-agy-inline-bar="true"] #agy-prompt-vault-trigger,:is(body.theme-dark,html.dark) #agy-prompt-capsule[data-agy-inline-bar="true"] #agy-prompt-vault-trigger,:is(body.theme-dark,html.dark) #agy-account-capsule[data-agy-inline-bar="true"] #agy-account-badge{background:rgba(255,255,255,.05)!important;color:#B4AFA6!important;border-color:rgba(236,233,226,.14)!important}
+    #agy-account-capsule[data-agy-inline-bar="true"] #agy-prompt-vault-trigger:hover,#agy-prompt-capsule[data-agy-inline-bar="true"] #agy-prompt-vault-trigger:hover,#agy-account-capsule[data-agy-inline-bar="true"] #agy-account-badge:hover{background:rgba(217,119,87,.1)!important;border-color:rgba(217,119,87,.45)!important;color:#D97757!important}
+    #agy-account-capsule[data-agy-inline-bar="true"] #agy-account-badge{font-variant-numeric:tabular-nums!important}
+    .agy-cb-compact #agy-prompt-vault-trigger{padding:0 7px!important;gap:0!important}
+    .agy-cb-compact #agy-prompt-vault-trigger .agy-pv-label{display:none!important}
+    .agy-cb-compact #agy-account-badge{padding:0 7px!important;gap:4px!important}
+    .agy-cb-compact #agy-account-badge .quota-name{display:none!important}
+    .agy-cb-compact button.agy-ts-pill[data-agy-token-speed="true"]{padding:0 7px!important;max-width:82px!important}
+    .agy-cb-compact button.agy-ch-pill[data-agy-context-health="true"]{padding:0 7px!important;max-width:84px!important}
+    .agy-cb-compact #agy-pinboard-trigger{padding:0 7px!important}
+    [data-agy-overflow-hidden="true"]{display:none!important}
+    #agy-composer-overflow-btn{display:inline-flex;align-items:center;gap:3px;flex:0 0 auto;height:24px;padding:0 8px;margin:0 0 0 2px;border-radius:999px;border:1px solid var(--border,rgba(128,128,128,.24));background:rgba(128,128,128,.08);color:var(--muted-foreground,#6E6A61);font:600 11px/1 system-ui,sans-serif;cursor:pointer;white-space:nowrap;transition:all .15s ease;user-select:none}
+    :is(body.theme-dark,html.dark) #agy-composer-overflow-btn{background:rgba(255,255,255,.06);color:#C2BDB4;border-color:rgba(236,233,226,.16)}
+    #agy-composer-overflow-btn:hover,#agy-composer-overflow-btn:focus-visible,#agy-composer-overflow-btn[aria-expanded="true"]{background:rgba(217,119,87,.12);border-color:rgba(217,119,87,.48);color:#D97757;outline:none}
+    #agy-composer-overflow-btn .agy-ov-count{font-size:10px;opacity:.78;font-variant-numeric:tabular-nums}
+    #agy-composer-overflow-menu{position:fixed;z-index:10040;min-width:216px;max-width:min(296px,calc(100vw - 16px));padding:6px;border-radius:13px;border:1px solid var(--border,rgba(128,128,128,.22));background:var(--agy-bg-primary,var(--background,#FAF9F5));color:var(--agy-text-primary,var(--foreground,#141413));box-shadow:0 14px 42px rgba(0,0,0,.2);font:12px system-ui,sans-serif;display:flex;flex-direction:column;gap:2px;box-sizing:border-box}
+    :is(body.theme-dark,html.dark) #agy-composer-overflow-menu{background:#232220;color:#ECE9E2;border-color:rgba(236,233,226,.14);box-shadow:0 18px 50px rgba(0,0,0,.56)}
+    #agy-composer-overflow-menu .agy-ov-title{padding:4px 8px 6px;font-size:10.5px;font-weight:600;opacity:.56;letter-spacing:.02em}
+    #agy-composer-overflow-menu button{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;padding:7px 9px;border:0;border-radius:8px;background:transparent;color:inherit;font:500 12px/1.3 system-ui,sans-serif;text-align:left;cursor:pointer;transition:background .14s}
+    #agy-composer-overflow-menu button:hover,#agy-composer-overflow-menu button:focus-visible{background:rgba(217,119,87,.12);color:#D97757;outline:none}
+    #agy-composer-overflow-menu .agy-ov-main{display:inline-flex;align-items:center;gap:7px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    #agy-composer-overflow-menu .agy-ov-kbd{font:500 10px ui-monospace,monospace;opacity:.58;flex-shrink:0}
   `;
   (document.head || document.documentElement).appendChild(style);
 
@@ -30579,6 +30625,7 @@ window.__agySuiteModules.commandPalette=function(){
     '#agy-mermaid-lightbox',
     '.agy-ms-image-preview-overlay',
     '#agy-account-menu',
+    '#agy-composer-overflow-menu',
     '#agy-token-speed-popover',
     '#agy-history-backdrop',
     '#agy-network-doctor-backdrop',
@@ -30990,7 +31037,409 @@ window.__agySuiteModules.commandPalette=function(){
     });
   }
 
-  const observer = new MutationObserver(refreshUI);
+  // ---- 统一输入框底栏单行胶囊协调器（宽屏全展 → 窄屏渐进紧凑 → 极窄 ··· 溢出菜单） ----
+  const composerBar = (() => {
+    let resizeObs = null;
+    let observedSlot = null;
+    let overflowMenu = null;
+    let barSyncQueued = false;
+    let lastState = { mode: 'full', overflowCount: 0, availWidth: 0 };
+    const DEFAULT_METRICS = {
+      ts: { fullW: 94, compactW: 72, priority: 3, kbd: '' },
+      ch: { fullW: 92, compactW: 78, priority: 2, kbd: 'Alt+H' },
+      pb: { fullW: 56, compactW: 46, priority: 4, kbd: 'Alt+B' },
+      pv: { fullW: 80, compactW: 26, priority: 5, kbd: 'Alt+P' },
+      acc: { fullW: 132, compactW: 68, priority: 1, kbd: '' },
+    };
+
+    function findMainComposer() {
+      return (
+        [...document.querySelectorAll('[data-testid="agent-input-box"]')].find((el) => !el.closest('[data-side-panel-body]')) ||
+        document.querySelector('[data-testid="agent-input-box"]')
+      );
+    }
+
+    function resolveRowContext(composer) {
+      if (!composer) return null;
+      const triggerBtn = [...composer.querySelectorAll('button[data-testid="model-selector-trigger"]')].find(
+        (b) => !b.closest('#agy-suite-backdrop, #agy-command-palette-backdrop')
+      );
+      if (!triggerBtn) return null;
+      let modelAnchor = triggerBtn;
+      let flexRow = triggerBtn.parentElement;
+      let cur = triggerBtn;
+      while (cur && cur.parentElement && composer.contains(cur.parentElement)) {
+        const parent = cur.parentElement;
+        const cs = getComputedStyle(parent);
+        if (cs.display && cs.display.includes('flex') && cs.flexDirection.startsWith('row') && !cs.flexDirection.includes('reverse')) {
+          modelAnchor = cur;
+          flexRow = parent;
+          break;
+        }
+        cur = parent;
+      }
+      if (!flexRow || !composer.contains(flexRow)) return null;
+
+      // 查找包含 flexRow 的最宽水平槽位（原生 Antigravity 为左侧 flex-1 容器，恰好避开右侧极速/语音/发送按钮）
+      let slotContainer = flexRow;
+      let slotBranch = null;
+      let walk = flexRow;
+      while (walk && walk.parentElement && walk.parentElement !== composer && composer.contains(walk.parentElement)) {
+        if (Number(getComputedStyle(slotContainer).flexGrow) >= 1) break;
+        const parent = walk.parentElement;
+        const cs = getComputedStyle(parent);
+        if (!cs.display || !cs.display.includes('flex') || !cs.flexDirection.startsWith('row')) break;
+        const hasRightControls = [...parent.children].some(
+          (ch) => ch !== walk && ch.querySelector?.('button[data-testid="send-button"], button[data-testid="input-cancel-button"]')
+        );
+        if (hasRightControls) break;
+        slotBranch = walk;
+        slotContainer = parent;
+        walk = parent;
+      }
+      return { composer, triggerBtn, modelAnchor, flexRow, slotContainer, slotBranch };
+    }
+
+    function getTrailingAnchor(ctx) {
+      const ch = ctx.flexRow.querySelector(':scope > .agy-ch-pill[data-agy-context-health="true"]');
+      if (ch) return ch;
+      const ts = ctx.flexRow.querySelector(':scope > .agy-ts-pill[data-agy-token-speed="true"]');
+      if (ts) return ts;
+      return ctx.modelAnchor;
+    }
+
+    function mountCapsule(hostEl, composerArg) {
+      const composer = composerArg || findMainComposer();
+      if (!hostEl || !composer) return false;
+      const ctx = resolveRowContext(composer);
+      if (!ctx) {
+        if (hostEl.dataset.agyInlineBar) delete hostEl.dataset.agyInlineBar;
+        if (hostEl.parentElement !== composer) composer.appendChild(hostEl);
+        return false;
+      }
+      if (hostEl.dataset.agyInlineBar !== 'true') hostEl.dataset.agyInlineBar = 'true';
+      const anchor = getTrailingAnchor(ctx);
+      if (hostEl.parentElement !== ctx.flexRow || anchor.nextElementSibling !== hostEl) {
+        anchor.after(hostEl);
+      }
+      scheduleSync();
+      return true;
+    }
+
+    function closeOverflowMenu() {
+      overflowMenu?.remove();
+      overflowMenu = null;
+      const btn = document.getElementById('agy-composer-overflow-btn');
+      if (btn && btn.getAttribute('aria-expanded') !== 'false') btn.setAttribute('aria-expanded', 'false');
+    }
+
+    function describeOverflowItem(item) {
+      const el = item.el;
+      if (item.kind === 'ts') {
+        const val = el.querySelector('.agy-ts-value')?.textContent?.trim() || '-- tok/s';
+        return { icon: '⚡', label: `${text('输出测速', 'Speed')} · ${val}`, kbd: '' };
+      }
+      if (item.kind === 'ch') {
+        const val = el.querySelector('.agy-ch-pill-text')?.textContent?.trim() || text('上下文', 'Context');
+        return { icon: '🧠', label: `${text('上下文', 'Context')} · ${val}`, kbd: 'Alt+H' };
+      }
+      if (item.kind === 'pv') {
+        return { icon: '✦', label: text('提示词库', 'Prompt Vault'), kbd: 'Alt+P' };
+      }
+      if (item.kind === 'pb') {
+        const val = el.textContent?.trim() || '📌';
+        return { icon: '📌', label: `${text('暂存匣', 'Pinboard')} ${val.replace(/^📌\s*/, '')}`, kbd: 'Alt+B' };
+      }
+      const val = el.querySelector('.quota-label')?.textContent?.trim() || text('账号配额', 'Account Quota');
+      return { icon: '●', label: val, kbd: '' };
+    }
+
+    function openOverflowMenu(btn, hiddenItems) {
+      closeOverflowMenu();
+      if (!hiddenItems.length || !btn?.isConnected) return;
+      btn.setAttribute('aria-expanded', 'true');
+      overflowMenu = document.createElement('div');
+      overflowMenu.id = 'agy-composer-overflow-menu';
+      overflowMenu.setAttribute('role', 'menu');
+      overflowMenu.setAttribute('data-ag-localization-skip', 'true');
+
+      const title = document.createElement('div');
+      title.className = 'agy-ov-title';
+      title.textContent = text('更多输入框工具（窄屏自动收纳）', 'More composer tools');
+      overflowMenu.appendChild(title);
+
+      for (const item of hiddenItems) {
+        const meta = describeOverflowItem(item);
+        const rowBtn = document.createElement('button');
+        rowBtn.type = 'button';
+        rowBtn.setAttribute('role', 'menuitem');
+        rowBtn.dataset.ovKind = item.kind;
+        const main = document.createElement('span');
+        main.className = 'agy-ov-main';
+        main.textContent = `${meta.icon} ${meta.label}`;
+        rowBtn.appendChild(main);
+        if (meta.kbd) {
+          const k = document.createElement('span');
+          k.className = 'agy-ov-kbd';
+          k.textContent = meta.kbd;
+          rowBtn.appendChild(k);
+        }
+        rowBtn.onclick = () => {
+          closeOverflowMenu();
+          if (item.el?.isConnected) item.el.click();
+        };
+        overflowMenu.appendChild(rowBtn);
+      }
+
+      document.body.appendChild(overflowMenu);
+      const r = btn.getBoundingClientRect();
+      const mw = overflowMenu.offsetWidth || 228;
+      overflowMenu.style.left = `${Math.max(8, Math.min(r.right - mw, window.innerWidth - mw - 8))}px`;
+      if (r.top > 180) {
+        overflowMenu.style.bottom = `${Math.max(8, window.innerHeight - r.top + 8)}px`;
+      } else {
+        overflowMenu.style.top = `${Math.min(window.innerHeight - 160, r.bottom + 8)}px`;
+      }
+      overflowMenu.querySelector('button')?.focus();
+    }
+
+    function measureAvailableWidth(ctx) {
+      const slotW = Math.round(ctx.slotContainer.getBoundingClientRect().width || ctx.slotContainer.clientWidth || 0);
+      if (slotW < 120) return 9999; // 隐藏或极简测试夹具不误折叠
+      let siblingUsed = 0;
+      if (ctx.slotContainer !== ctx.flexRow) {
+        for (const ch of ctx.slotContainer.children) {
+          if (ch === ctx.slotBranch || ch.contains(ctx.flexRow)) continue;
+          const r = ch.getBoundingClientRect();
+          if (r.width > 0) siblingUsed += Math.ceil(r.width) + 4;
+        }
+      } else {
+        // 同一行中排除套件自身元素后的原生兄弟（如 send-button）
+        for (const ch of ctx.flexRow.children) {
+          if (
+            ch === ctx.modelAnchor ||
+            ch.id === 'agy-account-capsule' ||
+            ch.id === 'agy-prompt-capsule' ||
+            ch.id === 'agy-composer-overflow-btn' ||
+            ch.classList?.contains('agy-ts-pill') ||
+            ch.classList?.contains('agy-ch-pill')
+          ) continue;
+          const r = ch.getBoundingClientRect();
+          if (r.width > 0) siblingUsed += Math.ceil(r.width) + 4;
+        }
+      }
+      const modelW = Math.ceil(ctx.triggerBtn.getBoundingClientRect().width || ctx.modelAnchor.getBoundingClientRect().width || 110);
+      const reserveModel = Math.max(88, Math.min(156, modelW));
+      return Math.max(0, slotW - siblingUsed - reserveModel - 16);
+    }
+
+    function ensureResizeObserver(slotEl) {
+      if (disposed || typeof ResizeObserver !== 'function' || !slotEl) return;
+      if (observedSlot === slotEl && resizeObs) return;
+      try { resizeObs?.disconnect(); } catch {}
+      observedSlot = slotEl;
+      resizeObs = new ResizeObserver(() => scheduleSync());
+      try { resizeObs.observe(slotEl); } catch {}
+    }
+
+    function sync(composerArg) {
+      if (disposed) return lastState;
+      const composer = composerArg || findMainComposer();
+      const ctx = resolveRowContext(composer);
+      if (!ctx) return lastState;
+
+      ensureResizeObserver(ctx.slotContainer);
+
+      // 确保 #agy-account-capsule 或 #agy-prompt-capsule 紧贴在缓存 / 测速胶囊右侧同一行
+      const capsule =
+        document.getElementById('agy-account-capsule') ||
+        document.getElementById('agy-prompt-capsule');
+      if (capsule && composer.contains(capsule)) {
+        if (capsule.dataset.agyInlineBar !== 'true') capsule.dataset.agyInlineBar = 'true';
+        const anchor = getTrailingAnchor(ctx);
+        if (capsule.parentElement !== ctx.flexRow || anchor.nextElementSibling !== capsule) {
+          anchor.after(capsule);
+        }
+      }
+
+      // 收集本行内全部已挂载的套件胶囊
+      const items = [];
+      const ts = ctx.flexRow.querySelector(':scope > .agy-ts-pill[data-agy-token-speed="true"]');
+      const ch = ctx.flexRow.querySelector(':scope > .agy-ch-pill[data-agy-context-health="true"]');
+      const pb = capsule?.querySelector('#agy-pinboard-trigger') || null;
+      const pv = capsule?.querySelector('#agy-prompt-vault-trigger') || null;
+      const acc = capsule?.querySelector('#agy-account-badge') || null;
+      for (const [kind, el] of [['ts', ts], ['ch', ch], ['pb', pb], ['pv', pv], ['acc', acc]]) {
+        if (!el || !el.isConnected) continue;
+        const def = DEFAULT_METRICS[kind];
+        const isCompactNow = ctx.flexRow.classList.contains('agy-cb-compact');
+        const isHiddenNow = el.dataset.agyOverflowHidden === 'true';
+        if (!isHiddenNow) {
+          const w = Math.ceil(el.getBoundingClientRect().width || 0);
+          if (w >= 18) {
+            if (isCompactNow) el._agyCompactW = w;
+            else el._agyFullW = w;
+          }
+        }
+        items.push({
+          kind,
+          el,
+          priority: def.priority,
+          fullW: el._agyFullW || def.fullW,
+          compactW: Math.min(el._agyFullW || def.fullW, el._agyCompactW || def.compactW),
+        });
+      }
+
+      const existingOv = document.getElementById('agy-composer-overflow-btn');
+      if (!items.length) {
+        if (ctx.flexRow.classList.contains('agy-cb-compact')) ctx.flexRow.classList.remove('agy-cb-compact');
+        existingOv?.remove();
+        closeOverflowMenu();
+        lastState = { mode: 'full', overflowCount: 0, availWidth: 0 };
+        return lastState;
+      }
+
+      const avail = measureAvailableWidth(ctx);
+      const gapCost = Math.max(0, items.length - 1) * 5 + 4;
+      const fullTotal = items.reduce((sum, it) => sum + it.fullW, 0) + gapCost;
+      const compactTotal = items.reduce((sum, it) => sum + it.compactW, 0) + gapCost;
+
+      let mode = 'full';
+      const hiddenItems = [];
+      if (fullTotal <= avail) {
+        mode = 'full';
+      } else if (compactTotal <= avail) {
+        mode = 'compact';
+      } else {
+        mode = 'overflow';
+        const budgetForKept = Math.max(0, avail - 42); // 预留 ··· +N 溢出按钮宽度
+        const byPriority = [...items].sort((a, b) => a.priority - b.priority);
+        const keptSet = new Set();
+        let used = 0;
+        for (const it of byPriority) {
+          const cost = it.compactW + (keptSet.size > 0 ? 5 : 0);
+          if (used + cost <= budgetForKept) {
+            keptSet.add(it);
+            used += cost;
+          }
+        }
+        for (const it of items) {
+          if (!keptSet.has(it)) hiddenItems.push(it);
+        }
+      }
+
+      const wantCompact = mode !== 'full';
+      if (ctx.flexRow.classList.contains('agy-cb-compact') !== wantCompact) {
+        ctx.flexRow.classList.toggle('agy-cb-compact', wantCompact);
+      }
+
+      const hiddenSet = new Set(hiddenItems);
+      for (const it of items) {
+        const wantHide = hiddenSet.has(it);
+        const isHide = it.el.dataset.agyOverflowHidden === 'true';
+        if (wantHide && !isHide) it.el.dataset.agyOverflowHidden = 'true';
+        else if (!wantHide && isHide) delete it.el.dataset.agyOverflowHidden;
+      }
+
+      // 若容器内全部子项均已折叠，隐藏空 capsule 避免占 2px 缝隙
+      if (capsule) {
+        const anyVisibleInCap = [...capsule.children].some((el) => el.dataset.agyOverflowHidden !== 'true');
+        const capHidden = capsule.dataset.agyOverflowHidden === 'true';
+        if (!anyVisibleInCap && !capHidden) capsule.dataset.agyOverflowHidden = 'true';
+        else if (anyVisibleInCap && capHidden) delete capsule.dataset.agyOverflowHidden;
+      }
+
+      if (hiddenItems.length > 0) {
+        let ovBtn = existingOv;
+        if (!ovBtn) {
+          ovBtn = document.createElement('button');
+          ovBtn.id = 'agy-composer-overflow-btn';
+          ovBtn.type = 'button';
+          ovBtn.setAttribute('aria-haspopup', 'menu');
+          ovBtn.setAttribute('aria-expanded', 'false');
+          ovBtn.setAttribute('data-ag-localization-skip', 'true');
+          ovBtn.innerHTML = '<span aria-hidden="true">···</span><span class="agy-ov-count"></span>';
+        }
+        const countStr = `+${hiddenItems.length}`;
+        const countEl = ovBtn.querySelector('.agy-ov-count');
+        if (countEl && countEl.textContent !== countStr) countEl.textContent = countStr;
+        const tip = text(
+          `展开被窄屏收纳的 ${hiddenItems.length} 项工具`,
+          `Show ${hiddenItems.length} folded composer tool(s)`
+        );
+        if (ovBtn.title !== tip) ovBtn.title = tip;
+        ovBtn.onclick = (e) => {
+          e.stopPropagation();
+          if (overflowMenu) closeOverflowMenu();
+          else openOverflowMenu(ovBtn, hiddenItems);
+        };
+        const tail = capsule && capsule.parentElement === ctx.flexRow ? capsule : getTrailingAnchor(ctx);
+        if (ovBtn.parentElement !== ctx.flexRow || tail.nextElementSibling !== ovBtn) {
+          tail.after(ovBtn);
+        }
+      } else {
+        existingOv?.remove();
+        closeOverflowMenu();
+      }
+
+      lastState = { mode, overflowCount: hiddenItems.length, availWidth: avail };
+      return lastState;
+    }
+
+    function scheduleSync() {
+      if (disposed || barSyncQueued) return;
+      barSyncQueued = true;
+      requestAnimationFrame(() => {
+        barSyncQueued = false;
+        if (!disposed) sync();
+      });
+    }
+
+    function onDocPointer(e) {
+      if (overflowMenu && !overflowMenu.contains(e.target) && !e.target?.closest?.('#agy-composer-overflow-btn')) {
+        closeOverflowMenu();
+      }
+    }
+    function onDocKey(e) {
+      if (e.key === 'Escape' && overflowMenu) {
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+        closeOverflowMenu();
+        document.getElementById('agy-composer-overflow-btn')?.focus();
+      }
+    }
+    function onWinResize() {
+      closeOverflowMenu();
+      scheduleSync();
+    }
+    document.addEventListener('pointerdown', onDocPointer);
+    document.addEventListener('keydown', onDocKey, true);
+    window.addEventListener('resize', onWinResize);
+    window.addEventListener('agy-composer-capsules-sync', scheduleSync);
+
+    function cleanup() {
+      try { resizeObs?.disconnect(); } catch {}
+      resizeObs = null;
+      observedSlot = null;
+      closeOverflowMenu();
+      document.removeEventListener('pointerdown', onDocPointer);
+      document.removeEventListener('keydown', onDocKey, true);
+      window.removeEventListener('resize', onWinResize);
+      window.removeEventListener('agy-composer-capsules-sync', scheduleSync);
+      document.getElementById('agy-composer-overflow-btn')?.remove();
+      document.querySelectorAll('.agy-cb-compact').forEach((el) => el.classList.remove('agy-cb-compact'));
+      document.querySelectorAll('[data-agy-overflow-hidden="true"]').forEach((el) => delete el.dataset.agyOverflowHidden);
+    }
+
+    return { mountCapsule, sync, scheduleSync, closeOverflowMenu, getState: () => ({ ...lastState }), cleanup };
+  })();
+  window.__agyComposerBar = composerBar;
+
+  const observer = new MutationObserver(() => {
+    refreshUI();
+    composerBar.scheduleSync();
+  });
   observer.observe(document.body || document.documentElement, { childList: true, subtree: true });
 
   async function refresh() {
@@ -31045,6 +31494,8 @@ window.__agySuiteModules.commandPalette=function(){
     document.getElementById('agy-suite-center')?.remove();
     document.getElementById('agy-suite-backdrop')?.remove();
     document.getElementById('agy-suite-sidebar-button')?.remove();
+    composerBar.cleanup();
+    delete window.__agyComposerBar;
     delete window.__agySuite;
   };
 })();
@@ -31053,4 +31504,4 @@ if(!window.__agyReverseProxy&&window.__agySuiteModules?.reverseProxy&&(!Array.is
 
 if(!window.__agyCommandPalette&&window.__agySuiteSettings?.commandPalette!==false&&window.__agySuiteModules?.commandPalette&&(!Array.isArray(window.__agySuiteSettings?.installedModules)||window.__agySuiteSettings.installedModules.includes('commandPalette'))){window.__agySuiteModules.commandPalette();}
 
-window.__agyRendererBundleId="f77fc714659ada2efcce148ce4d886109ea33908170998d9b38d604e011eabde";})();
+window.__agyRendererBundleId="5c2732e0261d8b61592ea04cb3877d8902c0a06a4727881ec15a4167fe0390bf";})();

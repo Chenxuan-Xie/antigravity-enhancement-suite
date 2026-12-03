@@ -61,7 +61,7 @@
   }
   function openMenu(button){
     if(disposed||window.__agySuiteSettings?.showQuota===false||!button.isConnected)return;closeMenu();popup=document.createElement('div');popup.id='agy-account-menu';popup.setAttribute('role','menu');popup.setAttribute('data-ag-localization-skip','true');button.setAttribute('aria-expanded','true');
-    const bounds=button.getBoundingClientRect();popup.style.left=Math.max(8,Math.min(bounds.right-300,innerWidth-308))+'px';if(bounds.top>200)popup.style.bottom=Math.max(8,innerHeight-bounds.top+8)+'px';else popup.style.top=Math.min(innerHeight-200,bounds.bottom+8)+'px';
+    const rawBounds=button.getBoundingClientRect();const bounds=(rawBounds.width===0&&rawBounds.height===0)?(document.getElementById('agy-composer-overflow-btn')?.getBoundingClientRect()||rawBounds):rawBounds;popup.style.left=Math.max(8,Math.min(bounds.right-300,innerWidth-308))+'px';if(bounds.top>200)popup.style.bottom=Math.max(8,innerHeight-bounds.top+8)+'px';else popup.style.top=Math.min(innerHeight-200,bounds.bottom+8)+'px';
     const heading=document.createElement('div');heading.className='quota-menu-title';heading.textContent=text('账号与剩余额度','Accounts · remaining quota');popup.appendChild(heading);
     for(const account of accounts){const row=document.createElement('button');row.type='button';row.setAttribute('role','menuitem');row.dataset.current=String(!!account.isCurrent);
       const quota=selection(account,label()),percent=quota?.percent??null,info=document.createElement('span');info.className='quota-account-info';const name=document.createElement('span');name.className='quota-account-name';name.textContent=(account.isCurrent?'✓ ':'')+(account.label||account.email);info.appendChild(name);
@@ -83,9 +83,11 @@
     if(cap){
       const extra=[...cap.children].filter(el=>el.id!=='agy-account-badge');
       if(extra.length&&cap.parentElement){
+        const comp=cap.closest('[data-testid="agent-input-box"]')||cap.parentElement;
         let fallback=document.getElementById('agy-prompt-capsule');
-        if(!fallback){fallback=document.createElement('div');fallback.id='agy-prompt-capsule';fallback.setAttribute('data-ag-localization-skip','true');cap.parentElement.appendChild(fallback);}
+        if(!fallback){fallback=document.createElement('div');fallback.id='agy-prompt-capsule';fallback.setAttribute('data-ag-localization-skip','true');}
         for(const el of extra)fallback.appendChild(el);
+        if(!window.__agyComposerBar?.mountCapsule?.(fallback,comp)&&fallback.parentElement!==cap.parentElement)cap.parentElement.appendChild(fallback);
       }
       cap.remove();
     }
@@ -93,13 +95,17 @@
   }
   function render(){
     if(disposed)return;if(window.__agySuiteSettings?.showQuota===false){detachAccountCapsule();closeMenu();return;}const composer=[...document.querySelectorAll('[data-testid="agent-input-box"]')].find(el=>!el.closest('[data-side-panel-body]'))||document.querySelector('[data-testid="agent-input-box"]');if(!composer)return;
-    let host=document.getElementById('agy-account-capsule');const created=!host;if(!host){host=document.createElement('div');host.id='agy-account-capsule';host.setAttribute('data-ag-localization-skip','true');}if(host.parentElement!==composer)composer.appendChild(host);
+    let host=document.getElementById('agy-account-capsule');const created=!host;if(!host){host=document.createElement('div');host.id='agy-account-capsule';host.setAttribute('data-ag-localization-skip','true');}if(!window.__agyComposerBar?.mountCapsule?.(host,composer)&&host.parentElement!==composer)composer.appendChild(host);
     if(created)window.dispatchEvent(new CustomEvent('agy-composer-capsules-sync'));
-    let button=document.getElementById('agy-account-badge');if(!button){button=document.createElement('button');button.id='agy-account-badge';button.type='button';button.setAttribute('aria-haspopup','menu');button.setAttribute('aria-expanded','false');button.setAttribute('data-ag-localization-skip','true');button.innerHTML='<span class="quota-dot" aria-hidden="true"></span><span class="quota-label"></span><span class="quota-chevron" aria-hidden="true">⌄</span>';button.onclick=()=>{if(popup)closeMenu();else openMenu(button);};}
+    let button=document.getElementById('agy-account-badge');if(!button){button=document.createElement('button');button.id='agy-account-badge';button.type='button';button.setAttribute('aria-haspopup','menu');button.setAttribute('aria-expanded','false');button.setAttribute('data-ag-localization-skip','true');button.innerHTML='<span class="quota-dot" aria-hidden="true"></span><span class="quota-label"><span class="quota-name"></span><span class="quota-val"></span></span><span class="quota-chevron" aria-hidden="true">⌄</span>';button.onclick=()=>{if(popup)closeMenu();else openMenu(button);};}
     if(button.parentElement!==host)host.appendChild(button);
     const current=accounts.find(a=>a.isCurrent),quota=selection(current,label()),percent=quota?.percent??null;
-    const title=(current?.label||current?.email||text('账号','Account'))+' · '+(quota?quotaLabel(quota):text('配额未知','quota unknown'))+(current&&(stale(current)||authIssues.has(current.email))?text('（缓存）',' (cached)'):'');
-    const caption=button.querySelector('.quota-label');if(caption.textContent!==title)caption.textContent=title;button.dataset.low=String(percent!==null&&percent<10);button.dataset.warn=String(percent!==null&&percent>=10&&percent<40);button.disabled=busy;button.title=text('点击切换账号；显示当前模型周与 5h 额度中剩余更低的一项，相同时显示周额度；无法匹配模型时显示最低已知额度。','Switch accounts; shows the lower weekly or 5h quota for this model, weekly on ties. Unknown models use the lowest known quota.');
+    const namePart=(current?.label||current?.email||text('账号','Account'))+' · ';
+    const valPart=(quota?quotaLabel(quota):text('配额未知','quota unknown'))+(current&&(stale(current)||authIssues.has(current.email))?text('（缓存）',' (cached)'):'');
+    const nameEl=button.querySelector('.quota-name'),valEl=button.querySelector('.quota-val');
+    if(nameEl&&valEl){if(nameEl.textContent!==namePart)nameEl.textContent=namePart;if(valEl.textContent!==valPart)valEl.textContent=valPart;}else{const caption=button.querySelector('.quota-label');const title=namePart+valPart;if(caption.textContent!==title)caption.textContent=title;}
+    button.dataset.low=String(percent!==null&&percent<10);button.dataset.warn=String(percent!==null&&percent>=10&&percent<40);button.disabled=busy;button.title=text('点击切换账号；显示当前模型周与 5h 额度中剩余更低的一项，相同时显示周额度；无法匹配模型时显示最低已知额度。','Switch accounts; shows the lower weekly or 5h quota for this model, weekly on ties. Unknown models use the lowest known quota.');
+    window.__agyComposerBar?.scheduleSync?.();
   }
   async function refresh({notify=false}={}){if(disposed)return;if(requesting){refreshAgain=true;return;}requesting=true;try{
     let data=await request('/api/accounts');accounts=data.accounts||[];

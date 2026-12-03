@@ -954,6 +954,7 @@
       const host = document.getElementById('agy-prompt-capsule');
       if (host && host.children.length === 0) host.remove();
       close();
+      window.__agyComposerBar?.scheduleSync?.();
       return;
     }
     const composer = [...document.querySelectorAll('[data-testid="agent-input-box"]')].find(el => !el.closest('[data-side-panel-body]')) ||
@@ -976,7 +977,7 @@
     btn.title = text('打开提示词灵感库与 {{参数}} 模板（Alt+P）', 'Open Prompt Vault & {{variable}} templates (Alt+P)');
 
     const accountCapsule = document.getElementById('agy-account-capsule');
-    if (accountCapsule && accountCapsule.parentElement === composer) {
+    if (accountCapsule && composer.contains(accountCapsule)) {
       const oldHost = document.getElementById('agy-prompt-capsule');
       if (oldHost) {
         const pinBtn = document.getElementById('agy-pinboard-trigger');
@@ -987,6 +988,7 @@
         const badge = document.getElementById('agy-account-badge');
         accountCapsule.insertBefore(btn, badge || null);
       }
+      window.__agyComposerBar?.mountCapsule?.(accountCapsule, composer);
     } else {
       let host = document.getElementById('agy-prompt-capsule');
       if (!host) {
@@ -994,9 +996,10 @@
         host.id = 'agy-prompt-capsule';
         host.setAttribute('data-ag-localization-skip', 'true');
       }
-      if (host.parentElement !== composer) composer.appendChild(host);
+      if (!window.__agyComposerBar?.mountCapsule?.(host, composer) && host.parentElement !== composer) composer.appendChild(host);
       if (btn.parentElement !== host) host.appendChild(btn);
     }
+    window.__agyComposerBar?.scheduleSync?.();
   }
 
   function scheduleRender(immediate = false) {

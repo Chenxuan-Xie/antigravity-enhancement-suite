@@ -183,6 +183,31 @@
     #agy-suite-sidebar-button svg{flex-shrink:0}
     #agy-suite-sidebar-button span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px}
     @media(max-width:600px){#agy-suite-center{padding:18px}#agy-suite-center .suite-grid{grid-template-columns:1fr}#agy-suite-center select,#agy-suite-center input[type=text]{max-width:180px}}
+    #agy-account-capsule[data-agy-inline-bar="true"],#agy-prompt-capsule[data-agy-inline-bar="true"]{display:inline-flex!important;align-items:center!important;justify-content:flex-start!important;align-self:center!important;flex:0 0 auto!important;flex-wrap:nowrap!important;gap:4px!important;margin:0 0 0 2px!important;max-width:none!important}
+    #agy-account-capsule[data-agy-inline-bar="true"] #agy-prompt-vault-trigger,#agy-prompt-capsule[data-agy-inline-bar="true"] #agy-prompt-vault-trigger,#agy-account-capsule[data-agy-inline-bar="true"] #agy-account-badge,#agy-account-capsule[data-agy-inline-bar="true"] #agy-pinboard-trigger,#agy-prompt-capsule[data-agy-inline-bar="true"] #agy-pinboard-trigger{height:24px!important;min-height:24px!important;padding:0 9px!important;margin:0!important;font:500 11px/1 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif!important;white-space:nowrap!important;gap:5px!important;border-radius:999px!important;vertical-align:middle!important}
+    #agy-account-capsule[data-agy-inline-bar="true"] #agy-prompt-vault-trigger,#agy-prompt-capsule[data-agy-inline-bar="true"] #agy-prompt-vault-trigger,#agy-account-capsule[data-agy-inline-bar="true"] #agy-account-badge{background:rgba(128,128,128,.06)!important;color:var(--muted-foreground,#6E6A61)!important;border:1px solid var(--border,rgba(128,128,128,.22))!important}
+    :is(body.theme-dark,html.dark) #agy-account-capsule[data-agy-inline-bar="true"] #agy-prompt-vault-trigger,:is(body.theme-dark,html.dark) #agy-prompt-capsule[data-agy-inline-bar="true"] #agy-prompt-vault-trigger,:is(body.theme-dark,html.dark) #agy-account-capsule[data-agy-inline-bar="true"] #agy-account-badge{background:rgba(255,255,255,.05)!important;color:#B4AFA6!important;border-color:rgba(236,233,226,.14)!important}
+    #agy-account-capsule[data-agy-inline-bar="true"] #agy-prompt-vault-trigger:hover,#agy-prompt-capsule[data-agy-inline-bar="true"] #agy-prompt-vault-trigger:hover,#agy-account-capsule[data-agy-inline-bar="true"] #agy-account-badge:hover{background:rgba(217,119,87,.1)!important;border-color:rgba(217,119,87,.45)!important;color:#D97757!important}
+    #agy-account-capsule[data-agy-inline-bar="true"] #agy-account-badge{font-variant-numeric:tabular-nums!important}
+    .agy-cb-compact #agy-prompt-vault-trigger{padding:0 7px!important;gap:0!important}
+    .agy-cb-compact #agy-prompt-vault-trigger .agy-pv-label{display:none!important}
+    .agy-cb-compact #agy-account-badge{padding:0 7px!important;gap:4px!important}
+    .agy-cb-compact #agy-account-badge .quota-name{display:none!important}
+    .agy-cb-compact button.agy-ts-pill[data-agy-token-speed="true"]{padding:0 7px!important;max-width:82px!important}
+    .agy-cb-compact button.agy-ch-pill[data-agy-context-health="true"]{padding:0 7px!important;max-width:84px!important}
+    .agy-cb-compact #agy-pinboard-trigger{padding:0 7px!important}
+    [data-agy-overflow-hidden="true"]{display:none!important}
+    #agy-composer-overflow-btn{display:inline-flex;align-items:center;gap:3px;flex:0 0 auto;height:24px;padding:0 8px;margin:0 0 0 2px;border-radius:999px;border:1px solid var(--border,rgba(128,128,128,.24));background:rgba(128,128,128,.08);color:var(--muted-foreground,#6E6A61);font:600 11px/1 system-ui,sans-serif;cursor:pointer;white-space:nowrap;transition:all .15s ease;user-select:none}
+    :is(body.theme-dark,html.dark) #agy-composer-overflow-btn{background:rgba(255,255,255,.06);color:#C2BDB4;border-color:rgba(236,233,226,.16)}
+    #agy-composer-overflow-btn:hover,#agy-composer-overflow-btn:focus-visible,#agy-composer-overflow-btn[aria-expanded="true"]{background:rgba(217,119,87,.12);border-color:rgba(217,119,87,.48);color:#D97757;outline:none}
+    #agy-composer-overflow-btn .agy-ov-count{font-size:10px;opacity:.78;font-variant-numeric:tabular-nums}
+    #agy-composer-overflow-menu{position:fixed;z-index:10040;min-width:216px;max-width:min(296px,calc(100vw - 16px));padding:6px;border-radius:13px;border:1px solid var(--border,rgba(128,128,128,.22));background:var(--agy-bg-primary,var(--background,#FAF9F5));color:var(--agy-text-primary,var(--foreground,#141413));box-shadow:0 14px 42px rgba(0,0,0,.2);font:12px system-ui,sans-serif;display:flex;flex-direction:column;gap:2px;box-sizing:border-box}
+    :is(body.theme-dark,html.dark) #agy-composer-overflow-menu{background:#232220;color:#ECE9E2;border-color:rgba(236,233,226,.14);box-shadow:0 18px 50px rgba(0,0,0,.56)}
+    #agy-composer-overflow-menu .agy-ov-title{padding:4px 8px 6px;font-size:10.5px;font-weight:600;opacity:.56;letter-spacing:.02em}
+    #agy-composer-overflow-menu button{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;padding:7px 9px;border:0;border-radius:8px;background:transparent;color:inherit;font:500 12px/1.3 system-ui,sans-serif;text-align:left;cursor:pointer;transition:background .14s}
+    #agy-composer-overflow-menu button:hover,#agy-composer-overflow-menu button:focus-visible{background:rgba(217,119,87,.12);color:#D97757;outline:none}
+    #agy-composer-overflow-menu .agy-ov-main{display:inline-flex;align-items:center;gap:7px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    #agy-composer-overflow-menu .agy-ov-kbd{font:500 10px ui-monospace,monospace;opacity:.58;flex-shrink:0}
   `;
   (document.head || document.documentElement).appendChild(style);
 
@@ -478,6 +503,7 @@
     '#agy-mermaid-lightbox',
     '.agy-ms-image-preview-overlay',
     '#agy-account-menu',
+    '#agy-composer-overflow-menu',
     '#agy-token-speed-popover',
     '#agy-history-backdrop',
     '#agy-network-doctor-backdrop',
@@ -889,7 +915,409 @@
     });
   }
 
-  const observer = new MutationObserver(refreshUI);
+  // ---- 统一输入框底栏单行胶囊协调器（宽屏全展 → 窄屏渐进紧凑 → 极窄 ··· 溢出菜单） ----
+  const composerBar = (() => {
+    let resizeObs = null;
+    let observedSlot = null;
+    let overflowMenu = null;
+    let barSyncQueued = false;
+    let lastState = { mode: 'full', overflowCount: 0, availWidth: 0 };
+    const DEFAULT_METRICS = {
+      ts: { fullW: 94, compactW: 72, priority: 3, kbd: '' },
+      ch: { fullW: 92, compactW: 78, priority: 2, kbd: 'Alt+H' },
+      pb: { fullW: 56, compactW: 46, priority: 4, kbd: 'Alt+B' },
+      pv: { fullW: 80, compactW: 26, priority: 5, kbd: 'Alt+P' },
+      acc: { fullW: 132, compactW: 68, priority: 1, kbd: '' },
+    };
+
+    function findMainComposer() {
+      return (
+        [...document.querySelectorAll('[data-testid="agent-input-box"]')].find((el) => !el.closest('[data-side-panel-body]')) ||
+        document.querySelector('[data-testid="agent-input-box"]')
+      );
+    }
+
+    function resolveRowContext(composer) {
+      if (!composer) return null;
+      const triggerBtn = [...composer.querySelectorAll('button[data-testid="model-selector-trigger"]')].find(
+        (b) => !b.closest('#agy-suite-backdrop, #agy-command-palette-backdrop')
+      );
+      if (!triggerBtn) return null;
+      let modelAnchor = triggerBtn;
+      let flexRow = triggerBtn.parentElement;
+      let cur = triggerBtn;
+      while (cur && cur.parentElement && composer.contains(cur.parentElement)) {
+        const parent = cur.parentElement;
+        const cs = getComputedStyle(parent);
+        if (cs.display && cs.display.includes('flex') && cs.flexDirection.startsWith('row') && !cs.flexDirection.includes('reverse')) {
+          modelAnchor = cur;
+          flexRow = parent;
+          break;
+        }
+        cur = parent;
+      }
+      if (!flexRow || !composer.contains(flexRow)) return null;
+
+      // 查找包含 flexRow 的最宽水平槽位（原生 Antigravity 为左侧 flex-1 容器，恰好避开右侧极速/语音/发送按钮）
+      let slotContainer = flexRow;
+      let slotBranch = null;
+      let walk = flexRow;
+      while (walk && walk.parentElement && walk.parentElement !== composer && composer.contains(walk.parentElement)) {
+        if (Number(getComputedStyle(slotContainer).flexGrow) >= 1) break;
+        const parent = walk.parentElement;
+        const cs = getComputedStyle(parent);
+        if (!cs.display || !cs.display.includes('flex') || !cs.flexDirection.startsWith('row')) break;
+        const hasRightControls = [...parent.children].some(
+          (ch) => ch !== walk && ch.querySelector?.('button[data-testid="send-button"], button[data-testid="input-cancel-button"]')
+        );
+        if (hasRightControls) break;
+        slotBranch = walk;
+        slotContainer = parent;
+        walk = parent;
+      }
+      return { composer, triggerBtn, modelAnchor, flexRow, slotContainer, slotBranch };
+    }
+
+    function getTrailingAnchor(ctx) {
+      const ch = ctx.flexRow.querySelector(':scope > .agy-ch-pill[data-agy-context-health="true"]');
+      if (ch) return ch;
+      const ts = ctx.flexRow.querySelector(':scope > .agy-ts-pill[data-agy-token-speed="true"]');
+      if (ts) return ts;
+      return ctx.modelAnchor;
+    }
+
+    function mountCapsule(hostEl, composerArg) {
+      const composer = composerArg || findMainComposer();
+      if (!hostEl || !composer) return false;
+      const ctx = resolveRowContext(composer);
+      if (!ctx) {
+        if (hostEl.dataset.agyInlineBar) delete hostEl.dataset.agyInlineBar;
+        if (hostEl.parentElement !== composer) composer.appendChild(hostEl);
+        return false;
+      }
+      if (hostEl.dataset.agyInlineBar !== 'true') hostEl.dataset.agyInlineBar = 'true';
+      const anchor = getTrailingAnchor(ctx);
+      if (hostEl.parentElement !== ctx.flexRow || anchor.nextElementSibling !== hostEl) {
+        anchor.after(hostEl);
+      }
+      scheduleSync();
+      return true;
+    }
+
+    function closeOverflowMenu() {
+      overflowMenu?.remove();
+      overflowMenu = null;
+      const btn = document.getElementById('agy-composer-overflow-btn');
+      if (btn && btn.getAttribute('aria-expanded') !== 'false') btn.setAttribute('aria-expanded', 'false');
+    }
+
+    function describeOverflowItem(item) {
+      const el = item.el;
+      if (item.kind === 'ts') {
+        const val = el.querySelector('.agy-ts-value')?.textContent?.trim() || '-- tok/s';
+        return { icon: '⚡', label: `${text('输出测速', 'Speed')} · ${val}`, kbd: '' };
+      }
+      if (item.kind === 'ch') {
+        const val = el.querySelector('.agy-ch-pill-text')?.textContent?.trim() || text('上下文', 'Context');
+        return { icon: '🧠', label: `${text('上下文', 'Context')} · ${val}`, kbd: 'Alt+H' };
+      }
+      if (item.kind === 'pv') {
+        return { icon: '✦', label: text('提示词库', 'Prompt Vault'), kbd: 'Alt+P' };
+      }
+      if (item.kind === 'pb') {
+        const val = el.textContent?.trim() || '📌';
+        return { icon: '📌', label: `${text('暂存匣', 'Pinboard')} ${val.replace(/^📌\s*/, '')}`, kbd: 'Alt+B' };
+      }
+      const val = el.querySelector('.quota-label')?.textContent?.trim() || text('账号配额', 'Account Quota');
+      return { icon: '●', label: val, kbd: '' };
+    }
+
+    function openOverflowMenu(btn, hiddenItems) {
+      closeOverflowMenu();
+      if (!hiddenItems.length || !btn?.isConnected) return;
+      btn.setAttribute('aria-expanded', 'true');
+      overflowMenu = document.createElement('div');
+      overflowMenu.id = 'agy-composer-overflow-menu';
+      overflowMenu.setAttribute('role', 'menu');
+      overflowMenu.setAttribute('data-ag-localization-skip', 'true');
+
+      const title = document.createElement('div');
+      title.className = 'agy-ov-title';
+      title.textContent = text('更多输入框工具（窄屏自动收纳）', 'More composer tools');
+      overflowMenu.appendChild(title);
+
+      for (const item of hiddenItems) {
+        const meta = describeOverflowItem(item);
+        const rowBtn = document.createElement('button');
+        rowBtn.type = 'button';
+        rowBtn.setAttribute('role', 'menuitem');
+        rowBtn.dataset.ovKind = item.kind;
+        const main = document.createElement('span');
+        main.className = 'agy-ov-main';
+        main.textContent = `${meta.icon} ${meta.label}`;
+        rowBtn.appendChild(main);
+        if (meta.kbd) {
+          const k = document.createElement('span');
+          k.className = 'agy-ov-kbd';
+          k.textContent = meta.kbd;
+          rowBtn.appendChild(k);
+        }
+        rowBtn.onclick = () => {
+          closeOverflowMenu();
+          if (item.el?.isConnected) item.el.click();
+        };
+        overflowMenu.appendChild(rowBtn);
+      }
+
+      document.body.appendChild(overflowMenu);
+      const r = btn.getBoundingClientRect();
+      const mw = overflowMenu.offsetWidth || 228;
+      overflowMenu.style.left = `${Math.max(8, Math.min(r.right - mw, window.innerWidth - mw - 8))}px`;
+      if (r.top > 180) {
+        overflowMenu.style.bottom = `${Math.max(8, window.innerHeight - r.top + 8)}px`;
+      } else {
+        overflowMenu.style.top = `${Math.min(window.innerHeight - 160, r.bottom + 8)}px`;
+      }
+      overflowMenu.querySelector('button')?.focus();
+    }
+
+    function measureAvailableWidth(ctx) {
+      const slotW = Math.round(ctx.slotContainer.getBoundingClientRect().width || ctx.slotContainer.clientWidth || 0);
+      if (slotW < 120) return 9999; // 隐藏或极简测试夹具不误折叠
+      let siblingUsed = 0;
+      if (ctx.slotContainer !== ctx.flexRow) {
+        for (const ch of ctx.slotContainer.children) {
+          if (ch === ctx.slotBranch || ch.contains(ctx.flexRow)) continue;
+          const r = ch.getBoundingClientRect();
+          if (r.width > 0) siblingUsed += Math.ceil(r.width) + 4;
+        }
+      } else {
+        // 同一行中排除套件自身元素后的原生兄弟（如 send-button）
+        for (const ch of ctx.flexRow.children) {
+          if (
+            ch === ctx.modelAnchor ||
+            ch.id === 'agy-account-capsule' ||
+            ch.id === 'agy-prompt-capsule' ||
+            ch.id === 'agy-composer-overflow-btn' ||
+            ch.classList?.contains('agy-ts-pill') ||
+            ch.classList?.contains('agy-ch-pill')
+          ) continue;
+          const r = ch.getBoundingClientRect();
+          if (r.width > 0) siblingUsed += Math.ceil(r.width) + 4;
+        }
+      }
+      const modelW = Math.ceil(ctx.triggerBtn.getBoundingClientRect().width || ctx.modelAnchor.getBoundingClientRect().width || 110);
+      const reserveModel = Math.max(88, Math.min(156, modelW));
+      return Math.max(0, slotW - siblingUsed - reserveModel - 16);
+    }
+
+    function ensureResizeObserver(slotEl) {
+      if (disposed || typeof ResizeObserver !== 'function' || !slotEl) return;
+      if (observedSlot === slotEl && resizeObs) return;
+      try { resizeObs?.disconnect(); } catch {}
+      observedSlot = slotEl;
+      resizeObs = new ResizeObserver(() => scheduleSync());
+      try { resizeObs.observe(slotEl); } catch {}
+    }
+
+    function sync(composerArg) {
+      if (disposed) return lastState;
+      const composer = composerArg || findMainComposer();
+      const ctx = resolveRowContext(composer);
+      if (!ctx) return lastState;
+
+      ensureResizeObserver(ctx.slotContainer);
+
+      // 确保 #agy-account-capsule 或 #agy-prompt-capsule 紧贴在缓存 / 测速胶囊右侧同一行
+      const capsule =
+        document.getElementById('agy-account-capsule') ||
+        document.getElementById('agy-prompt-capsule');
+      if (capsule && composer.contains(capsule)) {
+        if (capsule.dataset.agyInlineBar !== 'true') capsule.dataset.agyInlineBar = 'true';
+        const anchor = getTrailingAnchor(ctx);
+        if (capsule.parentElement !== ctx.flexRow || anchor.nextElementSibling !== capsule) {
+          anchor.after(capsule);
+        }
+      }
+
+      // 收集本行内全部已挂载的套件胶囊
+      const items = [];
+      const ts = ctx.flexRow.querySelector(':scope > .agy-ts-pill[data-agy-token-speed="true"]');
+      const ch = ctx.flexRow.querySelector(':scope > .agy-ch-pill[data-agy-context-health="true"]');
+      const pb = capsule?.querySelector('#agy-pinboard-trigger') || null;
+      const pv = capsule?.querySelector('#agy-prompt-vault-trigger') || null;
+      const acc = capsule?.querySelector('#agy-account-badge') || null;
+      for (const [kind, el] of [['ts', ts], ['ch', ch], ['pb', pb], ['pv', pv], ['acc', acc]]) {
+        if (!el || !el.isConnected) continue;
+        const def = DEFAULT_METRICS[kind];
+        const isCompactNow = ctx.flexRow.classList.contains('agy-cb-compact');
+        const isHiddenNow = el.dataset.agyOverflowHidden === 'true';
+        if (!isHiddenNow) {
+          const w = Math.ceil(el.getBoundingClientRect().width || 0);
+          if (w >= 18) {
+            if (isCompactNow) el._agyCompactW = w;
+            else el._agyFullW = w;
+          }
+        }
+        items.push({
+          kind,
+          el,
+          priority: def.priority,
+          fullW: el._agyFullW || def.fullW,
+          compactW: Math.min(el._agyFullW || def.fullW, el._agyCompactW || def.compactW),
+        });
+      }
+
+      const existingOv = document.getElementById('agy-composer-overflow-btn');
+      if (!items.length) {
+        if (ctx.flexRow.classList.contains('agy-cb-compact')) ctx.flexRow.classList.remove('agy-cb-compact');
+        existingOv?.remove();
+        closeOverflowMenu();
+        lastState = { mode: 'full', overflowCount: 0, availWidth: 0 };
+        return lastState;
+      }
+
+      const avail = measureAvailableWidth(ctx);
+      const gapCost = Math.max(0, items.length - 1) * 5 + 4;
+      const fullTotal = items.reduce((sum, it) => sum + it.fullW, 0) + gapCost;
+      const compactTotal = items.reduce((sum, it) => sum + it.compactW, 0) + gapCost;
+
+      let mode = 'full';
+      const hiddenItems = [];
+      if (fullTotal <= avail) {
+        mode = 'full';
+      } else if (compactTotal <= avail) {
+        mode = 'compact';
+      } else {
+        mode = 'overflow';
+        const budgetForKept = Math.max(0, avail - 42); // 预留 ··· +N 溢出按钮宽度
+        const byPriority = [...items].sort((a, b) => a.priority - b.priority);
+        const keptSet = new Set();
+        let used = 0;
+        for (const it of byPriority) {
+          const cost = it.compactW + (keptSet.size > 0 ? 5 : 0);
+          if (used + cost <= budgetForKept) {
+            keptSet.add(it);
+            used += cost;
+          }
+        }
+        for (const it of items) {
+          if (!keptSet.has(it)) hiddenItems.push(it);
+        }
+      }
+
+      const wantCompact = mode !== 'full';
+      if (ctx.flexRow.classList.contains('agy-cb-compact') !== wantCompact) {
+        ctx.flexRow.classList.toggle('agy-cb-compact', wantCompact);
+      }
+
+      const hiddenSet = new Set(hiddenItems);
+      for (const it of items) {
+        const wantHide = hiddenSet.has(it);
+        const isHide = it.el.dataset.agyOverflowHidden === 'true';
+        if (wantHide && !isHide) it.el.dataset.agyOverflowHidden = 'true';
+        else if (!wantHide && isHide) delete it.el.dataset.agyOverflowHidden;
+      }
+
+      // 若容器内全部子项均已折叠，隐藏空 capsule 避免占 2px 缝隙
+      if (capsule) {
+        const anyVisibleInCap = [...capsule.children].some((el) => el.dataset.agyOverflowHidden !== 'true');
+        const capHidden = capsule.dataset.agyOverflowHidden === 'true';
+        if (!anyVisibleInCap && !capHidden) capsule.dataset.agyOverflowHidden = 'true';
+        else if (anyVisibleInCap && capHidden) delete capsule.dataset.agyOverflowHidden;
+      }
+
+      if (hiddenItems.length > 0) {
+        let ovBtn = existingOv;
+        if (!ovBtn) {
+          ovBtn = document.createElement('button');
+          ovBtn.id = 'agy-composer-overflow-btn';
+          ovBtn.type = 'button';
+          ovBtn.setAttribute('aria-haspopup', 'menu');
+          ovBtn.setAttribute('aria-expanded', 'false');
+          ovBtn.setAttribute('data-ag-localization-skip', 'true');
+          ovBtn.innerHTML = '<span aria-hidden="true">···</span><span class="agy-ov-count"></span>';
+        }
+        const countStr = `+${hiddenItems.length}`;
+        const countEl = ovBtn.querySelector('.agy-ov-count');
+        if (countEl && countEl.textContent !== countStr) countEl.textContent = countStr;
+        const tip = text(
+          `展开被窄屏收纳的 ${hiddenItems.length} 项工具`,
+          `Show ${hiddenItems.length} folded composer tool(s)`
+        );
+        if (ovBtn.title !== tip) ovBtn.title = tip;
+        ovBtn.onclick = (e) => {
+          e.stopPropagation();
+          if (overflowMenu) closeOverflowMenu();
+          else openOverflowMenu(ovBtn, hiddenItems);
+        };
+        const tail = capsule && capsule.parentElement === ctx.flexRow ? capsule : getTrailingAnchor(ctx);
+        if (ovBtn.parentElement !== ctx.flexRow || tail.nextElementSibling !== ovBtn) {
+          tail.after(ovBtn);
+        }
+      } else {
+        existingOv?.remove();
+        closeOverflowMenu();
+      }
+
+      lastState = { mode, overflowCount: hiddenItems.length, availWidth: avail };
+      return lastState;
+    }
+
+    function scheduleSync() {
+      if (disposed || barSyncQueued) return;
+      barSyncQueued = true;
+      requestAnimationFrame(() => {
+        barSyncQueued = false;
+        if (!disposed) sync();
+      });
+    }
+
+    function onDocPointer(e) {
+      if (overflowMenu && !overflowMenu.contains(e.target) && !e.target?.closest?.('#agy-composer-overflow-btn')) {
+        closeOverflowMenu();
+      }
+    }
+    function onDocKey(e) {
+      if (e.key === 'Escape' && overflowMenu) {
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+        closeOverflowMenu();
+        document.getElementById('agy-composer-overflow-btn')?.focus();
+      }
+    }
+    function onWinResize() {
+      closeOverflowMenu();
+      scheduleSync();
+    }
+    document.addEventListener('pointerdown', onDocPointer);
+    document.addEventListener('keydown', onDocKey, true);
+    window.addEventListener('resize', onWinResize);
+    window.addEventListener('agy-composer-capsules-sync', scheduleSync);
+
+    function cleanup() {
+      try { resizeObs?.disconnect(); } catch {}
+      resizeObs = null;
+      observedSlot = null;
+      closeOverflowMenu();
+      document.removeEventListener('pointerdown', onDocPointer);
+      document.removeEventListener('keydown', onDocKey, true);
+      window.removeEventListener('resize', onWinResize);
+      window.removeEventListener('agy-composer-capsules-sync', scheduleSync);
+      document.getElementById('agy-composer-overflow-btn')?.remove();
+      document.querySelectorAll('.agy-cb-compact').forEach((el) => el.classList.remove('agy-cb-compact'));
+      document.querySelectorAll('[data-agy-overflow-hidden="true"]').forEach((el) => delete el.dataset.agyOverflowHidden);
+    }
+
+    return { mountCapsule, sync, scheduleSync, closeOverflowMenu, getState: () => ({ ...lastState }), cleanup };
+  })();
+  window.__agyComposerBar = composerBar;
+
+  const observer = new MutationObserver(() => {
+    refreshUI();
+    composerBar.scheduleSync();
+  });
   observer.observe(document.body || document.documentElement, { childList: true, subtree: true });
 
   async function refresh() {
@@ -944,6 +1372,8 @@
     document.getElementById('agy-suite-center')?.remove();
     document.getElementById('agy-suite-backdrop')?.remove();
     document.getElementById('agy-suite-sidebar-button')?.remove();
+    composerBar.cleanup();
+    delete window.__agyComposerBar;
     delete window.__agySuite;
   };
 })();
