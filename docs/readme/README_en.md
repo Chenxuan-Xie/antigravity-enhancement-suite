@@ -95,13 +95,22 @@
   <sub>▲ <strong>🧭 Productivity &amp; Diagnostics Powerhouse</strong>: <code>Alt+F</code> instant full-text/regex history search &amp; safe Recycle Bin Brain cleanup · 6-point Proxy/TLS/LS Network Doctor (auto-redacted report) · Focus-aware Smart Notifier (Audio / Toast / Webhook) · Mermaid v10/v11 color-safe zoom lightbox &amp; <code>Alt+C</code> tool-block folding.</sub>
 </p>
 
-### 🎛️ 19-Module Control Center · 🏛️ Dual Theme · ⚡ Speed Pill · 🌐 Opt-In Reverse Proxy
+### 🎛️ 19-Module Control Center · 🌐 Opt-In Reverse Proxy · 🏛️ Dual Theme · ⚡ Speed &amp; Workflow Panorama
 
-<p align="center">
-  <img src="../../assets/suite-control-center.png" width="520" alt="Full Enhancement Suite Control Center view showing quick-action shortcut pills, 19 modular hot-toggles, bilingual UI, typography controls, and default-off reverse proxy warning" />
-  <br />
-  <sub>▲ <strong>🎛️ Enhancement Suite Control Center (19 Modular Toggles)</strong>: One-click top bar into every workbench &amp; diagnostic panel, live hot-toggles for all installed components (uninstalled modules clearly badged), with the opt-in Reverse Proxy off by default and explicitly flagged.</sub>
-</p>
+<table>
+  <tr>
+    <td width="38%" align="center" valign="top">
+      <img src="../../assets/suite-control-center.png" width="100%" alt="Full Enhancement Suite Control Center view showing quick-action shortcut pills, 19 modular hot-toggles, bilingual UI, typography controls, and default-off reverse proxy warning" />
+      <br />
+      <sub><strong>🎛️ Enhancement Suite Control Center (19 Toggles)</strong><br />One-click bar into every workbench &amp; diagnostic panel with live hot-toggles and explicit reverse proxy risk badge.</sub>
+    </td>
+    <td width="62%" align="center" valign="top">
+      <img src="../../assets/showcase-reverse-proxy.png" width="100%" alt="Standalone opt-in antigravity-reverse-proxy modal with prominent ban-risk warning, default-off switch, per-account pool selector and 3-protocol endpoints" />
+      <br />
+      <sub><strong>🌐 Standalone Opt-In Reverse Proxy (<code>:19824</code> · Default Off)</strong><br />Explicit ban-risk notice · per-account pool checkboxes · OpenAI / Anthropic / Gemini endpoints with 429 failover.</sub>
+    </td>
+  </tr>
+</table>
 
 <table>
   <tr>
@@ -123,18 +132,12 @@
       <sub><strong>⚡ Inline Output Speed Monitor (<code>tok/s</code>)</strong><br />Sits directly beside the model selector, filtering out tool-wait pauses and chaining cleanly with the Context Health micro-pill.</sub>
     </td>
     <td width="50%" align="center" valign="top">
-      <img src="../../assets/showcase-reverse-proxy.png" width="100%" alt="Standalone opt-in antigravity-reverse-proxy modal with prominent ban-risk warning, default-off switch, per-account pool selector and 3-protocol endpoints" />
+      <img src="../../assets/showcase-workflow-suite.png" width="100%" alt="Workflow power suite panorama: Alt+K Command Palette, Zero-Dependency Side-Panel File Preview, Turn-to-Turn Code Diff, Cross-Session Pinboard, and Secret Leak Shield" />
       <br />
-      <sub><strong>🌐 Standalone Opt-In Reverse Proxy (<code>:19824</code> · Default Off)</strong><br />Explicit ban-risk notice · per-account pool checkboxes · OpenAI / Anthropic / Gemini endpoints with 429 failover.</sub>
+      <sub><strong>🧭 Workflow Power Suite Panorama</strong><br /><code>Alt+K</code> Command Palette · Zero-dep Side-Panel Preview (PDF/Office/ZIP/SQLite/ipynb) · Code Diff · <code>Alt+B</code> Pinboard &amp; Secret Shield.</sub>
     </td>
   </tr>
 </table>
-
-<p align="center">
-  <img src="../../assets/showcase-workflow-suite.png" width="100%" alt="Workflow power suite panorama: Alt+K Command Palette, Zero-Dependency Side-Panel File Preview, Turn-to-Turn Code Diff, Cross-Session Pinboard, and Secret Leak Shield" />
-  <br />
-  <sub>▲ <strong>Workflow Power Suite Panorama</strong>: <code>Alt+K</code> Command Palette · Zero-dependency Side-Panel Preview (PDF / Office / UTF-16 / ZIP / SQLite / ipynb) · <code>⇄</code> Code Evolution Diff · Mermaid Zoom Lightbox &amp; <code>Alt+C</code> Tool Folding · <code>Alt+B</code> Pinboard &amp; Pre-Send Secret Shield.</sub>
-</p>
 
 <details>
 <summary>🖼️ Expand More Classic Captures &amp; 20 fps Demos (Account Hot-Switch / Relay Batch Import / Reasoning Submenu / Live Theme Switch)</summary>

@@ -95,13 +95,22 @@
   <sub>▲ <strong>🧭 效率与诊断全家桶</strong>：<code>Alt+F</code> 跨会话全文/正则检索与 Brain 回收站安全清理 · 6 维系统代理/TLS/LS 网络医生（自动脱敏报告）· 失焦防打扰智能通知（音效/Toast/Webhook）· Mermaid v10/v11 保色缩放灯箱与 <code>Alt+C</code> 工具折叠。</sub>
 </p>
 
-### 🎛️ 19 模块控制中心 · 🏛️ 双色皮肤 · ⚡ 实时测速 · 🌐 独立反代（默认关闭）
+### 🎛️ 19 模块控制中心 · 🌐 独立反代 · 🏛️ 双色皮肤 · ⚡ 实时测速与工作流全景
 
-<p align="center">
-  <img src="./assets/suite-control-center.png" width="520" alt="增强套件控制中心完整视图：顶部快捷键胶囊、19 项模块化热开关、双语切换、外观排版设置与默认关闭反代警示" />
-  <br />
-  <sub>▲ <strong>🎛️ 增强套件控制中心（19 项独立开关）</strong>：顶部直达全部工作台与诊断入口，支持全部已装组件实时热启停（未装组件灰显标注），本地反代默认关闭并醒目标注封禁风险。</sub>
-</p>
+<table>
+  <tr>
+    <td width="38%" align="center" valign="top">
+      <img src="./assets/suite-control-center.png" width="100%" alt="增强套件控制中心完整视图：顶部快捷键胶囊、19 项模块化热开关、双语切换、外观排版设置与默认关闭反代警示" />
+      <br />
+      <sub><strong>🎛️ 增强套件控制中心（19 项独立开关）</strong><br />顶部直达全部工作台与诊断入口，支持已装组件实时热启停（未装组件灰显标注），反代默认关闭并醒目标注风险。</sub>
+    </td>
+    <td width="62%" align="center" valign="top">
+      <img src="./assets/showcase-reverse-proxy.png" width="100%" alt="独立可选组件 antigravity-reverse-proxy 管理面板：红色封禁风险警示、默认关闭总开关、自选账号池与三协议一键复制" />
+      <br />
+      <sub><strong>🌐 独立可选反代网关 (<code>:19824</code> · 默认关闭)</strong><br />独立风险警示 + 逐账号勾选入池 + OpenAI / Anthropic / Gemini 三协议与 429 自动故障转移。</sub>
+    </td>
+  </tr>
+</table>
 
 <table>
   <tr>
@@ -123,18 +132,12 @@
       <sub><strong>⚡ 模型旁实时输出测速 (<code>tok/s</code>)</strong><br />紧邻模型选择器水平挂载，自动剥离工具等待耗时，并列衔接上下文健康微胶囊。</sub>
     </td>
     <td width="50%" align="center" valign="top">
-      <img src="./assets/showcase-reverse-proxy.png" width="100%" alt="独立可选组件 antigravity-reverse-proxy 管理面板：红色封禁风险警示、默认关闭总开关、自选账号池与三协议一键复制" />
+      <img src="./assets/showcase-workflow-suite.png" width="100%" alt="工作流效率套件全景：Alt+K 全能命令面板、侧边万能文件无损预览、同会话代码演进 Diff、跨会话暂存匣与密钥防漏护栏" />
       <br />
-      <sub><strong>🌐 独立可选反代网关 (<code>:19824</code> · 默认关闭)</strong><br />独立风险警示 + 逐账号勾选入池 + OpenAI / Anthropic / Gemini 三协议与 429 自动故障转移。</sub>
+      <sub><strong>🧭 工作流生产力全景</strong><br /><code>Alt+K</code> 全能命令面板 · 零依赖侧边文件预览（PDF/Office/ZIP/SQLite/ipynb）· 代码 Diff · <code>Alt+B</code> 暂存匣与密钥防漏护盾。</sub>
     </td>
   </tr>
 </table>
-
-<p align="center">
-  <img src="./assets/showcase-workflow-suite.png" width="100%" alt="工作流效率套件全景：Alt+K 全能命令面板、侧边万能文件无损预览、同会话代码演进 Diff、跨会话暂存匣与密钥防漏护栏" />
-  <br />
-  <sub>▲ <strong>工作流生产力全景</strong>：<code>Alt+K</code> 全能命令面板 · 零依赖侧边文件预览（PDF / Office / UTF-16 / ZIP / SQLite / ipynb）· <code>⇄</code> 代码演进 Diff · Mermaid 缩放灯箱与 <code>Alt+C</code> 工具折叠 · <code>Alt+B</code> 跨会话暂存匣与发送前密钥防漏护盾。</sub>
-</p>
 
 <details>
 <summary>🖼️ 展开查看更多经典功能截图与 20 fps 动态演示（多账号热切 / API 中转批量导入 / 思考强度菜单 / 实时换肤）</summary>
