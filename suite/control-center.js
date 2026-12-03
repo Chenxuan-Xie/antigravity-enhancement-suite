@@ -49,7 +49,7 @@
     i18n: ['中文菜单、插件市场、设置页与动态句式汉化', 'Chinese menus, marketplace, settings and dynamic interface copy'],
     accounts: ['凭据双写校验热切账号，Gemini 优先配额洞察', 'Switch accounts safely with verified credentials and Gemini-first quotas'],
     api: ['接入第三方中转服务商、批量导入与并发测速赛马', 'Connect custom relay providers, batch import models and speed-race nodes'],
-    geminiPet: ['输入框右上方 Q 版异瞳猫娘伴侣，支持流式联动与节日装扮', 'Chibi Gemini companion above composer with live streaming & seasonal themes'],
+    geminiPet: ['输入框右上方精致 96px 粉金异瞳动漫猫娘，支持 24fps 透明动画、节日装扮与自定义随机动作池', 'Compact 96px anime chibi Gemini catgirl with 24fps alpha WebM, festivals & customizable random action pool'],
     reverseProxy: ['独立反代组件 (antigravity-reverse-proxy)：自选已授权账号入池，提供 OpenAI/Anthropic/Gemini 本机接口', 'Standalone module (antigravity-reverse-proxy): select authorized accounts for local OpenAI/Anthropic/Gemini proxy'],
     outline: ['按 Alt+O 调出对话轮次目录、代码 Diff、重点星标与书卷导出', 'Press Alt+O for turn outline, code diffs, bookmarks & Markdown/HTML export'],
     showOutlinePill: ['在对话侧边常驻显示轮次悬浮按钮（悬浮球右上角 × 可一键隐藏）', 'Floating turn badge on conversation edge (click × on badge to hide anytime)'],

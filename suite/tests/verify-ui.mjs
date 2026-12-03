@@ -391,20 +391,29 @@ try{
     assert(!!d.getElementById('agy-reverse-proxy-style')&&w.getComputedStyle(d.getElementById('agy-reverse-proxy-backdrop')).position==='fixed'&&d.querySelectorAll('#agy-proxy-pool-list input.suite-pool-check').length===2&&d.querySelector('#agy-reverse-proxy-modal')?.textContent.includes('sk-agy-local-'),'updated bundle reinjection keeps reverse proxy stylesheet, fixed overlay layout, API key, and authorized account pool intact');
     w.__agyReverseProxy.closeModal();await pause(20);
     // ── Phase 3A: Full E2E Regression for All Newly Added Modules ──
-    // (a) Q-version Gemini Pet (geminiPet): dock, 18 actions, 7 festivals, menu side-avoidance, 0-residual cleanup
+    // (a) Studio Anime Gemini Pet v3 (geminiPet): compact 96px dock, 22 actions, 9 festivals, custom randomPool, menu side-avoidance, 0-residual cleanup
     assert(!!w.__agyGeminiPet&&!!d.getElementById('agy-gemini-pet-root')&&d.getElementById('agy-gemini-pet-root').getAttribute('data-ag-localization-skip')==='true','Gemini companion pet mounts docked above composer with localization-skip guard');
-    assert(w.__agyGeminiPet.getActions().length>=18&&w.__agyGeminiPet.getFestivals().length>=7,'Gemini companion pet exposes 18+ rich actions and 7+ seasonal festival modes');
+    assert(w.__agyGeminiPet.getState().sizePx===96&&w.__agyGeminiPet.getActions().length>=20&&w.__agyGeminiPet.getFestivals().length>=9,'Gemini companion pet defaults to compact 96px and exposes 20+ rich actions and 9+ seasonal festival modes');
+    w.__agyGeminiPet.setRandomPool({wu_palm:true,bonk:false});
+    const petPool=w.__agyGeminiPet.getRandomPool();
+    assert(petPool.wu_palm===true&&petPool.bonk===false,'Gemini companion pet persists user-selected random action pool toggles');
+    w.__agyGeminiPet.setRandomPool({wu_palm:false,bonk:true});
+    w.__agyGeminiPet.setSizePx(72);await pause(15);
+    assert(w.__agyGeminiPet.getState().sizePx===72,'Gemini companion pet supports live compact size adjustment');
+    w.__agyGeminiPet.setSizePx(96);
     w.__agyGeminiPet.playAction('cheer');w.__agyGeminiPet.setFestival('spring');await pause(30);
     assert(w.__agyGeminiPet.getState().activeFestival==='spring','Gemini companion pet switches actions and seasonal festival themes smoothly');
+    w.__agyGeminiPet.setFestival('dragonboat');await pause(20);
+    assert(w.__agyGeminiPet.getState().activeFestival==='dragonboat','Gemini companion pet switches to extended dragonboat theme cleanly');
     w.__agyGeminiPet.setFestival('christmas');await pause(20);
     assert(w.__agyGeminiPet.getState().activeFestival==='christmas','Gemini companion pet switches to christmas theme cleanly');
-    w.__agyGeminiPet.openMenu();await pause(30);
-    const petEl=d.getElementById('agy-gemini-pet-root'),petMenu=d.getElementById('agy-gemini-pet-menu')||d.querySelector('.gp-menu');
+    w.__agyGeminiPet.openMenu('random');await pause(30);
+    const petEl=d.getElementById('agy-gemini-pet-root'),petMenu=d.getElementById('agy-gemini-pet-menu');
     const petRect=petEl?.getBoundingClientRect(),menuRect=petMenu?.getBoundingClientRect();
-    assert(!!petMenu&&menuRect.width>0&&(menuRect.right<=petRect.left+6||menuRect.left>=petRect.right-6||menuRect.bottom<=petRect.top+6),'Gemini pet context menu avoids occluding the character');
+    assert(!!petMenu&&menuRect.width>0&&petMenu.querySelectorAll('input[data-pool-id]').length>=9&&(menuRect.right<=petRect.left+6||menuRect.left>=petRect.right-6||menuRect.bottom<=petRect.top+6),'Gemini pet context menu shows customizable random action pool and avoids occluding the character');
     w.__agyGeminiPet.closeMenu();
     await w.__agySuite.save({geminiPet:false});await pause(40);
-    assert(!w.__agyGeminiPet&&!d.getElementById('agy-gemini-pet-root')&&!d.getElementById('agy-gemini-pet-style'),'disabling geminiPet leaves zero residual DOM, style, or global state');
+    assert(!w.__agyGeminiPet&&!d.getElementById('agy-gemini-pet-root')&&!d.getElementById('agy-gemini-pet-fx')&&!d.getElementById('agy-gemini-pet-style'),'disabling geminiPet leaves zero residual DOM, FX canvas, style, or global state');
     await w.__agySuite.save({geminiPet:true});await pause(40);
     assert(!!w.__agyGeminiPet&&!!d.getElementById('agy-gemini-pet-root'),'re-enabling geminiPet restores companion cleanly');
 

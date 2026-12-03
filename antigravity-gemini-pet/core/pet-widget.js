@@ -2,120 +2,319 @@
   window.__agyGeminiPetCleanup?.();
 
   const SKIP_I18N_ATTR = 'data-ag-localization-skip';
-  const STORAGE_KEY = '__agy_gemini_pet_v2__';
-  const VERSION = '2.0.0';
-  const BASE_WIDTH = 152;
-  const ASPECT_H_OVER_W = 260 / 236;
+  const STORAGE_KEY = '__agy_gemini_pet_v3__';
+  const LEGACY_STORAGE_KEY = '__agy_gemini_pet_v2__';
+  const VERSION = '3.0.0';
+  const LOOPBACK_API = 'http://127.0.0.1:19823';
 
-  // Physics constants aligned with dsh-pet (over-damped spring drag + parabolic throw + Q-bounce squash)
-  const SPRING_K = 210;
-  const SPRING_C = 31;
-  const TRAIL_KEEP_MS = 200;
-  const RELEASE_WINDOW_MS = 150;
-  const RELEASE_STALE_MS = 150;
-  const MIN_SPAN_MS = 20;
-  const SEG_MIN_DT_MS = 8;
-  const DEAD_ZONE_SPEED = 460;
-  const MAX_THROW_SPEED = 2800;
-  const PEAK_WEIGHT = 0.5;
-  const ACCEL_REF = 7500;
-  const ACCEL_GAIN_MAX = 0.55;
+  // 默认精致紧凑尺寸（96px，贴合聊天输入框右上角不遮挡正文；支持 64-180px 自由缩放）
+  const MIN_SIZE_PX = 64;
+  const MAX_SIZE_PX = 180;
+  const DEFAULT_SIZE_PX = 96;
+  const SIZE_PRESETS = {
+    mini: 72,
+    compact: 96,
+    standard: 122,
+    large: 152,
+  };
+
+  // 物理参数（融合 dsh-pet 临界阻尼拖拽抛掷 + antigravity-pet 慢拖停驻/快拖甩抛与 Q 弹挤压）
+  const THROW_SPEED_THRESHOLD = 460;
+  const MAX_THROW_SPEED = 2400;
   const GRAVITY = 1550;
-  const RESTITUTION = 0.72;
-  const GROUND_FRICTION = 2.8;
-  const REST_VY = 42;
-  const REST_VX = 18;
+  const RESTITUTION = 0.56;
+  const GROUND_FRICTION = 0.92;
   const MAX_STEP_DT = 0.05;
-  const SQ_DURATION_MS = 230;
-  const SQ_SQUASH = 0.68;
+  const FEET_RATIO = 490 / 512; // 全部 512x512 立绘统一鞋底基线 y=490
 
-  const SCALE_PRESETS = {
-    small: 0.78,
-    medium: 1.0,
-    large: 1.24
+  // 默认随机自主动作池（用户可在面板中逐项勾选/取消）
+  const DEFAULT_RANDOM_POOL = {
+    eat_token: true,
+    walk: true,
+    toast: true,
+    bonk: true,
+    sign_qu: true,
+    sleep: true,
+    happy: true,
+    think: true,
+    festival: true,
+    wu_palm: false, // 终极彩蛋默认不自动随机触发，避免打扰；支持 5 连戳 / 手动勾选 / 点播
   };
 
   const DEFAULT_PREFS = {
-    version: 2,
-    scalePreset: 'medium',
-    scale: 1.0,
-    positionMode: 'composer', // 'composer' (top-right rim of chat input box) | 'free'
+    version: 3,
+    sizePx: DEFAULT_SIZE_PX,
+    scalePreset: 'compact',
+    positionMode: 'composer', // 'composer' | 'free'
     rx: null,
     ry: null,
-    facing: 'left',
-    muted: false,
+    facing: 1, // 1 = 默认面向, -1 = 镜像
+    useWebm: true,
+    soundEnabled: true,
+    soundVolume: 0.32,
+    dndMode: false,
     quietMode: false,
-    fixedMode: false,
     autoReact: true,
+    randomEnabled: true,
+    roamEnabled: true,
+    fixedMode: false,
+    randomIntervalSec: 48,
+    randomPool: { ...DEFAULT_RANDOM_POOL },
+    festivalMode: 'auto',
+    bubbleOpacity: 0.86,
     tucked: false,
     dockSide: 'right',
-    festivalMode: 'auto', // 'auto' | 'none' | 'spring' | 'christmas' | 'midautumn' | 'halloween' | 'birthday' | 'latenight'
     affinity: 0,
     pats: 0,
-    feeds: 0
+    feeds: 0,
+    todos: [],
   };
 
-  // ---- Festival & Special Scene Registry (Auto Date Detection + Manual Preview) ----
+  // ---- 节日与时段装扮注册表（支持公历 + 零依赖 ICU 中国农历自动感知 + 手动一键预览） ----
   const FESTIVALS = {
     none: {
       id: 'none',
       icon: '✦',
-      zh: '日常星空偶像装',
-      en: 'Default Starlight Idol',
-      greetingZh: '换回经典星空偶像装啦，闪闪发光 ✦',
-      greetingEn: 'Back in classic Starlight Idol outfit ✦'
+      zh: '星空日常装',
+      en: 'Starlight Daily',
+      greetingZh: '换回经典粉金异瞳星空装啦，闪闪发光 ✦',
+      greetingEn: 'Back in classic starlight idol outfit ✦',
+      randomLinesZh: ['星光发卡闪闪发亮，今天也要写出零 Bug 好代码喵 ✦', '异瞳星辰蓄能完毕，随时听候主人差遣~'],
+      randomLinesEn: ['Starlight hairpin gleaming—ready for zero-bug code ✦', 'Heterochromia stars charged and ready!'],
     },
     spring: {
       id: 'spring',
       icon: '🏮',
       zh: '春节灯笼烟花',
       en: 'Lunar New Year',
-      greetingZh: '新春快乐！挂上红灯笼、放星光烟花，祝你代码零 Bug 🧧✨',
-      greetingEn: 'Happy Lunar New Year! Lanterns, fireworks & zero-bug fortune 🧧✨'
+      greetingZh: '新春快乐！挂起红灯笼、放星光烟花，祝主人代码零 Bug 🧧✨',
+      greetingEn: 'Happy Lunar New Year! Red lanterns & starlight fireworks 🧧✨',
+      randomLinesZh: ['咚咚锵~ 挂上小福灯笼，给主人放一朵星光小烟花 🏮✨', '新年发大财，免费额度涨不停喵 🧧'],
+      randomLinesEn: ['Lighting red lanterns and tiny starlight fireworks 🏮✨', 'Wishing you endless quota & bug-free builds 🧧'],
     },
     christmas: {
       id: 'christmas',
       icon: '🎄',
       zh: '圣诞帽与飘雪',
       en: 'Christmas Snow',
-      greetingZh: '圣诞快乐喵！戴上软绵绵圣诞帽，陪你看星光雪花 ❄️🎄',
-      greetingEn: 'Merry Christmas! Cozy Santa hat & falling starlight snow ❄️🎄'
+      greetingZh: '圣诞快乐喵！戴上绒球圣诞帽，陪你看星光飘雪 ❄️🎄',
+      greetingEn: 'Merry Christmas! Fluffy Santa hat & falling starlight snow ❄️🎄',
+      randomLinesZh: ['下星光雪花啦~ 圣诞帽的绒球软乎乎的 ❄️🎄', '叮叮当！圣诞猫娘派送今日份零报错祝福 🎁'],
+      randomLinesEn: ['Catching falling starlight snowflakes ❄️🎄', 'Jingle bells—Santa Gemini-chan delivers bug-free cheer 🎁'],
     },
     midautumn: {
       id: 'midautumn',
       icon: '🥮',
-      zh: '中秋望月吃月饼',
+      zh: '中秋望月月饼',
       en: 'Mid-Autumn Moon',
-      greetingZh: '中秋团圆夜！一起赏明月、分一块金灿灿的星光月饼吧 🌕🥮',
-      greetingEn: 'Happy Mid-Autumn! Sharing moonlight & golden starlight mooncake 🌕🥮'
+      greetingZh: '中秋团圆夜！一起赏满月、分一块星光流心月饼吧 🌕🥮',
+      greetingEn: 'Happy Mid-Autumn! Full moon & starlight mooncake 🌕🥮',
+      randomLinesZh: ['今晚月亮好圆，要不要一起啃星光莲蓉月饼喵 🌕🥮', '桂花飘香，猫娘在月光下陪主人写代码~'],
+      randomLinesEn: ['Admiring the glowing full moon with golden mooncakes 🌕🥮', 'Sweet osmanthus breeze under the autumn moon~'],
     },
     halloween: {
       id: 'halloween',
       icon: '🎃',
-      zh: '万圣节魔女帽南瓜',
+      zh: '万圣魔女南瓜',
       en: 'Halloween Witch',
-      greetingZh: '不给小鱼干就捣蛋！星空小魔女带着南瓜灯登场啦 🎃👻',
-      greetingEn: 'Trick or treat! Starry witch hat & floating pumpkin ready 🎃👻'
+      greetingZh: '不给 Token 就捣蛋！星空小魔女带着南瓜灯与萌幽灵来啦 🎃👻',
+      greetingEn: 'Trick or Token! Starry witch hat & floating pumpkin ready 🎃👻',
+      randomLinesZh: ['Boo! 不给小鱼干和 Token 就要施展星空恶作剧喵 🎃👻', '小幽灵帮我一起巡逻 Bug，吓跑所有报错！'],
+      randomLinesEn: ['Boo! Trick or Token—casting starry anti-bug spells 🎃👻', 'Tiny ghost buddy scaring runtime bugs away!'],
+    },
+    dragonboat: {
+      id: 'dragonboat',
+      icon: '🐉',
+      zh: '端午粽香竹叶',
+      en: 'Dragon Boat',
+      greetingZh: '端午安康！翠竹飘香，要不要来一口星光甜咸双拼粽喵 🐉🎋',
+      greetingEn: 'Happy Dragon Boat Festival! Fragrant bamboo leaves & zongzi 🐉🎋',
+      randomLinesZh: ['剥一颗热腾腾的星光粽子，主人是甜党还是咸党喵 🎋', '端午安康，愿你的工程如龙舟般顺风破浪 🐉'],
+      randomLinesEn: ['Unwrapping a warm starlight zongzi 🎋', 'Smooth sailing like a dragon boat through every build 🐉'],
+    },
+    valentine: {
+      id: 'valentine',
+      icon: '💖',
+      zh: '情人节 / 七夕心动',
+      en: 'Valentine / Qixi',
+      greetingZh: '粉金星河亮起心动信号！送你一颗亲手折的星光爱心 💖✨',
+      greetingEn: 'Pink-gold stardust glowing—sending you a starry heart 💖✨',
+      randomLinesZh: ['哔哔~ 心动信号满格！主人今天也要被猫娘温柔守护 💖', '折一颗星光纸鹤放进输入框，祝你心情甜甜的 ✨'],
+      randomLinesEn: ['Starlight heart signal at 100%! Watching over you 💖', 'Dropping pink-gold sparkles into your workspace ✨'],
     },
     birthday: {
       id: 'birthday',
       icon: '🎂',
-      zh: '生日庆典与蛋糕',
-      en: 'Party & Cake',
-      greetingZh: '庆典时刻！戴上小王冠，切开草莓星光蛋糕一起庆祝吧 🎂🎉',
-      greetingEn: 'Celebration time! Party crown & strawberry starlight cake 🎂🎉'
+      zh: '生日庆典蛋糕',
+      en: 'Celebration Cake',
+      greetingZh: '庆典时刻！戴上闪亮小王冠，切开草莓星光蛋糕一起庆祝吧 🎂🎉',
+      greetingEn: 'Celebration time! Party crown & starlight strawberry cake 🎂🎉',
+      randomLinesZh: ['吹蜡烛许个愿：永远 0 报错、100% 缓存命中 🎂🎉', '拉响星光礼花，给认真努力的主人颁奖！'],
+      randomLinesEn: ['Making a birthday wish: zero bugs & 100% cache hits 🎂🎉', 'Popping starlight confetti for your awesome work!'],
     },
     latenight: {
       id: 'latenight',
       icon: '☕',
-      zh: '深夜咖啡暖灯陪伴',
-      en: 'Late-Night Coffee',
-      greetingZh: '夜深啦，点一盏暖灯端杯热拿铁陪你，忙完记得早点休息哦 ☕🌙',
-      greetingEn: 'Late night shift! Warm lamp & hot latte—remember to rest soon ☕🌙'
-    }
+      zh: '深夜暖灯咖啡',
+      en: 'Late-Night Lamp',
+      greetingZh: '夜深啦，点一盏护眼暖灯端杯热拿铁陪你，忙完早点休息哦 ☕🌙',
+      greetingEn: 'Late night shift! Warm lamp & hot latte—remember to rest ☕🌙',
+      randomLinesZh: ['已经很晚啦，喝口暖呼呼的星光拿铁，写完这段就去睡吧 ☕🌙', '暖灯柔柔亮着，猫娘静静守在输入框旁陪你熬夜~'],
+      randomLinesEn: ['Sipping warm starlight latte—take a break soon ☕🌙', 'Soft warm desk lamp on while keeping you company~'],
+    },
   };
 
-  // ---- Zero-Dependency Solar + ICU Chinese Lunar Holiday Auto-Detector (inspired by dsh-pet time-context.ts) ----
+  // ---- 全套 22 种动作定义（覆盖 oliverpan0755/antigravity-pet 全动作 + 扩展互动与节日彩蛋） ----
+  const ACTIONS = {
+    idle: {
+      id: 'idle', sprite: 'idle', webm: 'idle', animClass: 'anim-idle',
+      zh: '日常待机', en: 'Idle', icon: '✦', randomEligible: false,
+      linesZh: ['今天也要一起写代码吗喵？', '检测到主人正在摸鱼……才怪，我在认真待机！', '把鼠标点我两下可以摸摸头哦~', '呼呼~ 要不要炫点 Token 补充能量？'],
+      linesEn: ['Ready to code together today? ✦', 'Standing by above your composer~', 'Click me gently for headpats!'],
+    },
+    think: {
+      id: 'think', sprite: 'think', webm: 'think', animClass: 'anim-think',
+      zh: '托腮思考', en: 'Thinking', icon: '🧠', randomEligible: true, durationMs: 4600,
+      descZh: '举起星光全息面板托腮推演逻辑', descEn: 'Pondering with a holographic starlight panel',
+      linesZh: ['大脑超频运转中…别催我呀！', '正在翻阅星光上下文面板，马上给你答案！', '喵呜…这个架构让我再推演一下…'],
+      linesEn: ['Overclocking starlight brain…', 'Inspecting context panel carefully…'],
+    },
+    wait: {
+      id: 'wait', sprite: 'wait', webm: 'wait', animClass: 'anim-wait',
+      zh: '举牌等确认', en: 'Waiting Approval', icon: '❗', randomEligible: false, sound: 'alert', durationMs: 5200,
+      linesZh: ['主人！这边有操作等你确认啦！', '举牌提醒：快去点一下允许或回复问题呀！', '卡在确认步骤了喵，主人快看 Antigravity！'],
+      linesEn: ['Heads up! Action awaiting your approval!', 'Holding up the !? sign—needs your input!'],
+    },
+    happy: {
+      id: 'happy', sprite: 'happy', webm: 'happy', animClass: 'anim-wait',
+      zh: '开心欢呼', en: 'Happy Cheer', icon: '🌟', randomEligible: true, sound: 'nya', durationMs: 3600,
+      descZh: '双手举高高眯眼大笑并撒落星光', descEn: 'Cheerful jump with sparkling stars',
+      linesZh: ['搞定啦！快夸夸我喵！✨', '耶！又一次零失误通关！', '任务完成~ 奖励自己一顿星光大餐！'],
+      linesEn: ['All done! Praise me nya~ ✨', 'Yay! Another clean run!'],
+    },
+    angry: {
+      id: 'angry', sprite: 'angry', webm: 'angry', animClass: 'anim-angry',
+      zh: '炸毛哈气', en: 'Hiss Angry', icon: '💢', randomEligible: false, sound: 'hiss', durationMs: 3000,
+      linesZh: ['哈——！不要乱戳猫耳啦！', '再戳我就咬你袖子了喵！！', '不许欺负粉金异瞳小猫咪！💢'],
+      linesEn: ['Hiss—! Hands off the cat ears!', 'Poke again and I might unleash the palm! 💢'],
+    },
+    drag: {
+      id: 'drag', sprite: 'drag', webm: 'drag', animClass: '',
+      zh: '拎起晃动', en: 'Being Dragged', icon: '🖐️', randomEligible: false,
+      linesZh: ['呜哇！被拎起来了！快放我下去！', '救命——失重了失重了！', '衣领要被拉长了啦 QAQ'],
+      linesEn: ['Whoa! Floating in zero gravity!', 'Put me down gently please~'],
+    },
+    sleep: {
+      id: 'sleep', sprite: 'sleep', webm: 'sleep', animClass: 'anim-sleep',
+      zh: '蜷缩打盹', en: 'Cozy Nap', icon: '💤', randomEligible: true, durationMs: 6500,
+      descZh: '卷起渐变大猫尾在角落呼呼小睡', descEn: 'Curled up napping on fluffy gradient tail',
+      linesZh: ['Zzz… 梦里全是无限免费额度…', '呼噜呼噜… 吐司鞋垫好软…', 'Zzz… 再打个五分钟小盹…'],
+      linesEn: ['Zzz… dreaming of infinite quota…', 'Purr… cozy catnap mode…'],
+    },
+    bonk: {
+      id: 'bonk', sprite: 'bonk', webm: 'bonk', animClass: 'anim-angry',
+      zh: '金锤 BONK', en: 'Golden BONK', icon: '🔨', randomEligible: true, sound: 'bonk', durationMs: 4200,
+      descZh: '社区名场面：天降黄金小锤子 BONK 敲头', descEn: 'Classic golden hammer BONK meme scene',
+      linesZh: ['呜哇！谁拿金锤子 BONK 我头！！', '好痛喵…脑袋要冒烟了…', '不许敲猫娘头，会变笨发动智障危机的！'],
+      linesEn: ['BONK! Who swung the golden hammer?!', 'Ow—stars spinning around my ears!'],
+    },
+    eat_token: {
+      id: 'eat_token', sprite: 'eat_token', webm: 'eat_token', animClass: 'anim-eat',
+      zh: '狂炫 Token', en: 'Munch Tokens', icon: '⭐', randomEligible: true, sound: 'nom', durationMs: 5200,
+      descZh: '24fps 透明动画：捧着星光 Token 咔哧咔哧炫', descEn: '24fps transparent WebM munching glowing starlight tokens',
+      linesZh: ['咔哧咔哧~ 今天的 Token 好香喵！✨', '正在狂炫星光上下文大餐，勿扰！', '嚼嚼嚼…再来十万 Token 也能吃下！'],
+      linesEn: ['Nom nom~ Crispy starlight tokens! ✨', 'Munching context snacks happily!'],
+    },
+    sign_qu: {
+      id: 'sign_qu', sprite: 'sign_qu', webm: 'sign_qu', animClass: 'anim-wait',
+      zh: '举「区」牌', en: 'Hold Qu Sign', icon: '🪧', randomEligible: true, durationMs: 4800,
+      descZh: '社区热梗：举起大字牌发问「大师，这个凶是什么意思啊？」', descEn: 'Meme scene holding up the sign questioning buggy code',
+      linesZh: ['大师，这个「凶」是什么意思啊？🐱', '举牌发问：这行报错到底是谁写的区代码！', '大师快帮我算一卦，今天能不能零 Bug！'],
+      linesEn: ['Master, what does this ominous sign mean? 🐱', 'Asking politely who wrote this bug!'],
+    },
+    toast: {
+      id: 'toast', sprite: 'toast', webm: 'toast', animClass: 'anim-wait',
+      zh: '吐司鞋垫', en: 'Toast Insole', icon: '🍞', randomEligible: true, durationMs: 4800,
+      descZh: '名场面整活：竖大拇指炫耀吐司面包鞋垫', descEn: 'Showing off soft breathable toast shoe insoles',
+      linesZh: ['夏天的鞋垫，要软，还得吸汗——比如两片吐司！👍', '天才发明！写代码饿了还能直接拿出来啃！', '这波工业设计猫娘给自己打满分喵~'],
+      linesEn: ['Soft & absorbent summer insoles: two slices of toast! 👍', 'Peak industrial design—snackable too!'],
+    },
+    walk: {
+      id: 'walk', sprite: 'walk', webm: 'walk', animClass: '',
+      zh: '反重力星辰滑行', en: 'Starlight Glide', icon: '🌌', randomEligible: true, durationMs: 4600,
+      descZh: '脚底亮起紫金双星轨道环，拖着星河彩带优雅巡游', descEn: 'Anti-gravity orbit halo & twin starlight comet ribbons glide',
+      linesZh: ['启动反重力星辰靴！在输入框上方巡逻一圈 🌌', '紫金轨道环就绪，拖着星河彩带滑行喵 ✨'],
+      linesEn: ['Anti-gravity orbit halo engaged—starlight patrol! 🌌', 'Gliding smoothly on twin stardust ribbons ✨'],
+    },
+    wu_palm: {
+      id: 'wu_palm', sprite: 'wu_palm', webm: 'wu_palm', animClass: 'anim-palm',
+      zh: '老吴撼地掌', en: 'Earthshaker Palm', icon: '💥', randomEligible: true, sound: 'palm', durationMs: 4200,
+      descZh: '五连戳终极奥义：金紫冲击波 + 震动重击（默认需手动勾选加入随机）', descEn: '5-poke ultimate shockwave strike (opt-in for random pool)',
+      linesZh: ['哈——！！吃我一记【老吴撼地掌】！！💥', '叫你连戳五下！！老吴撼地掌——碎屏警告！！⚡', '猫娘发威了喵！！哈——！老吴撼地掌！！💢💥'],
+      linesEn: ['HAA!! Feel the Earthshaker Palm shockwave!! 💥', '5-poke combo unleashed!! ⚡💥'],
+    },
+    festival: {
+      id: 'festival', sprite: 'happy', webm: 'happy', animClass: 'anim-wait',
+      zh: '节日专属彩蛋', en: 'Festival Special', icon: '🏮', randomEligible: true, sound: 'nya', durationMs: 5000,
+      descZh: '按当前日历/手动节日触发专属装扮粒子与祝福台词', descEn: 'Plays active holiday props, particles & seasonal greeting',
+      linesZh: ['星光节日彩蛋时间到！✨'],
+      linesEn: ['Seasonal starlight surprise! ✨'],
+    },
+    pat: {
+      id: 'pat', sprite: 'happy', webm: 'happy', animClass: 'anim-wait',
+      zh: '摸头呼噜', en: 'Headpat Purr', icon: '♥', randomEligible: false, sound: 'nya', durationMs: 2600,
+      linesZh: ['呼噜噜~ 最喜欢主人摸摸头了 ♥', '耳朵舒服得要晃起来啦 ✦'],
+      linesEn: ['Purrr~ Loves gentle headpats ♥', 'Ears wiggling happily ✦'],
+    },
+    feed: {
+      id: 'feed', sprite: 'eat_token', webm: 'eat_token', animClass: 'anim-eat',
+      zh: '投喂星光零食', en: 'Feed Starlight Snack', icon: '🐟', randomEligible: false, sound: 'nom', durationMs: 4800,
+      linesZh: ['啊呜！香脆星光小鱼干 + Token 双拼最棒啦 ✨', '谢谢投喂！猫娘能量满格！'],
+      linesEn: ['Nom nom! Crispy starlight snacks! ✨'],
+    },
+    play: {
+      id: 'play', sprite: 'walk', webm: 'walk', animClass: '',
+      zh: '追逐星辰光球', en: 'Chase Starlight', icon: '🧶', randomEligible: false, sound: 'nya', durationMs: 4200,
+      linesZh: ['抓住那颗极光毛线星球啦！喵呜~ ✨'],
+      linesEn: ['Caught the aurora star yarn ball! ✨'],
+    },
+    coffee: {
+      id: 'coffee', sprite: 'think', webm: 'think', animClass: 'anim-think',
+      zh: '咖啡陪伴', en: 'Coffee Break', icon: '☕', randomEligible: false, durationMs: 4200,
+      linesZh: ['端来一杯热气腾腾的星光拿铁，陪你慢慢调代码 ☕'],
+      linesEn: ['Warm starlight latte ready for your coding break ☕'],
+    },
+    cheer: {
+      id: 'cheer', sprite: 'happy', webm: 'happy', animClass: 'anim-wait',
+      zh: '撒花庆祝', en: 'Celebrate', icon: '🎉', randomEligible: false, sound: 'nya', durationMs: 3600,
+      linesZh: ['太棒啦！星光礼花为这次成功绽放 🎉✨'],
+      linesEn: ['Woohoo! Starlight confetti for the win 🎉✨'],
+    },
+    tool: {
+      id: 'tool', sprite: 'think', webm: 'think', animClass: 'anim-think',
+      zh: '工具运行中', en: 'Running Tool', icon: '⚙️', randomEligible: false, durationMs: 3800,
+      linesZh: ['正在盯着工具执行日志，发现异常立刻举牌提醒！'],
+      linesEn: ['Watching tool execution closely—ready to alert!'],
+    },
+    alert: {
+      id: 'alert', sprite: 'wait', webm: 'wait', animClass: 'anim-wait',
+      zh: '异常提醒', en: 'Alert Notice', icon: '⚠️', randomEligible: false, sound: 'alert', durationMs: 4600,
+      linesZh: ['喵呜！检测到异常或低配额，主人快检查一下！'],
+      linesEn: ['Meow! Spotted an error or low quota—take a look!'],
+    },
+    peek: {
+      id: 'peek', sprite: 'idle', webm: 'idle', animClass: 'anim-idle',
+      zh: '探头偷看', en: 'Peek Out', icon: '👀', randomEligible: false, durationMs: 2600,
+      linesZh: ['悄悄探出猫耳看看主人写得顺不顺利~'],
+      linesEn: ['Peeking over the composer rim to cheer you on~'],
+    },
+  };
+
+  const RANDOM_ACTION_IDS = Object.values(ACTIONS)
+    .filter((a) => a.randomEligible)
+    .map((a) => a.id);
+
+  // ---- 零依赖公历 + ICU 中国农历节日自动检测（融合 dsh-pet time-context 优先级） ----
   let cachedLunarFmt;
   function getLunarFormatter() {
     if (cachedLunarFmt === null) return null;
@@ -154,393 +353,172 @@
     const d = date.getDate();
     const h = date.getHours();
 
-    // 1. Lunar major festivals (Spring Festival / Lantern Festival, Mid-Autumn)
+    if (m === 2 && d === 14) return 'valentine';
     const lunar = getLunarParts(date);
     if (lunar && lunar.month > 0) {
-      if ((lunar.month === 12 && lunar.day >= 28) || (lunar.month === 1 && lunar.day <= 15)) {
-        return 'spring';
-      }
-      if (lunar.month === 8 && lunar.day >= 13 && lunar.day <= 17) {
-        return 'midautumn';
-      }
+      if ((lunar.month === 12 && lunar.day >= 28) || (lunar.month === 1 && lunar.day <= 15)) return 'spring';
+      if (lunar.month === 5 && lunar.day >= 4 && lunar.day <= 6) return 'dragonboat';
+      if (lunar.month === 7 && lunar.day === 7) return 'valentine';
+      if (lunar.month === 8 && lunar.day >= 13 && lunar.day <= 16) return 'midautumn';
     }
-
-    // 2. Solar festivals
-    if (m === 12 && d >= 22 && d <= 26) return 'christmas';
+    if (m === 12 && d >= 23 && d <= 26) return 'christmas';
     if ((m === 10 && d >= 29) || (m === 11 && d === 1)) return 'halloween';
     if ((m === 12 && d === 31) || (m === 1 && d <= 2)) return 'birthday';
-
-    // 3. Late-night cozy coffee companion (23:00 - 04:59)
     if (h >= 23 || h < 5) return 'latenight';
-
     return 'none';
   }
 
-  // ---- 18 Rich Interactive Actions & States ----
-  const ACTIONS = {
-    idle: {
-      category: 'basic',
-      zh: '待机陪伴',
-      en: 'Idle Companion',
-      eye: 'normal',
-      mouth: 'cat',
-      prop: null,
-      loop: true,
-      bubblesZh: ['Gemini 娘在输入框角落陪你哦 ✦', '异瞳星芒充能 100%，今天想写什么呢？', '悄悄晃晃尾巴，随时等你召唤喵～'],
-      bubblesEn: ['Gemini-chan perched right here with you ✦', 'Heterochromia starlight at 100%—what shall we build?', 'Swishing my tail gently, ready anytime~']
-    },
-    wave: {
-      category: 'daily',
-      zh: '元气招手',
-      en: 'Cheerful Wave',
-      eye: 'happy',
-      mouth: 'happy',
-      prop: 'curious',
-      loop: false,
-      durationMs: 2600,
-      bubblesZh: ['Ciallo～Gemini 娘元气报到！✦', '哈喽主人！今天也要一起优雅搞定需求喵～'],
-      bubblesEn: ['Hi there! Gemini-chan reporting in ✦', 'Hello! Ready to build something wonderful together~']
-    },
-    stretch: {
-      category: 'daily',
-      zh: '超大伸懒腰',
-      en: 'Big Stretch',
-      eye: 'squint',
-      mouth: 'happy',
-      prop: null,
-      loop: false,
-      durationMs: 2800,
-      bubblesZh: ['呼啊——举起双臂伸个超大懒腰！', '久坐写代码记得活动一下肩膀喵～', '猫耳和尾巴一起舒展充电 ✦'],
-      bubblesEn: ['Biiig cozy stretch~!', 'Remember to stretch your shoulders too!', 'Ears and tail recharging ✦']
-    },
-    sleep: {
-      category: 'daily',
-      zh: '打盹小憩',
-      en: 'Cozy Nap',
-      eye: 'sleep',
-      mouth: 'o',
-      prop: 'zzz',
-      loop: true,
-      bubblesZh: ['呼噜呼噜……梦里全是星光小鱼干 Zzz', '进入省电小憩模式，发消息我就立刻醒来～'],
-      bubblesEn: ['Purrr... dreaming of starlight snacks Zzz', 'Power-saving nap mode, wake me anytime~']
-    },
-    curious: {
-      category: 'daily',
-      zh: '好奇歪头追光',
-      en: 'Curious Head Tilt',
-      eye: 'normal',
-      mouth: 'cat',
-      prop: 'curious',
-      loop: false,
-      durationMs: 4200,
-      bubblesZh: ['咦，你的鼠标指针闪过一道星光耶！', '歪头观察你在写什么厉害的新功能～', '呆毛雷达捕捉到一颗灵感火花 ✦'],
-      bubblesEn: ['Ooh, your cursor left a sparkle trail!', 'Head-tilting to admire your code~', 'Ahoge radar detected a bright idea ✦']
-    },
-    typing: {
-      category: 'work',
-      zh: '敲键盘赶代码',
-      en: 'Typing Code',
-      eye: 'focus',
-      mouth: 'cat',
-      prop: 'keyboard',
-      loop: true,
-      bubblesZh: ['哒哒哒！全息星光键盘全速敲击中 ✦', '正在流式编织回复，小手敲冒烟啦～', '灵感如星河倾泻，马上写完！'],
-      bubblesEn: ['Clack-clack! Holographic keyboard at full speed ✦', 'Streaming reply at warp speed~', 'Weaving starlight code line by line!']
-    },
-    reading: {
-      category: 'work',
-      zh: '认真阅读思考',
-      en: 'Deep Thinking',
-      eye: 'focus',
-      mouth: 'o',
-      prop: 'book',
-      loop: true,
-      bubblesZh: ['推推金丝眼镜，认真翻阅上下文…', '四芒星高速推演中，梳理最优解 ✦', '正在仔细读每一行代码细节…'],
-      bubblesEn: ['Adjusting glasses, thinking deeply…', 'Gemini star reasoning in progress ✦', 'Carefully reading every detail…']
-    },
-    tool: {
-      category: 'work',
-      zh: '护目镜修齿轮施法',
-      en: 'Tool Workshop',
-      eye: 'focus',
-      mouth: 'cat',
-      prop: 'goggles',
-      loop: true,
-      bubblesZh: ['星空护目镜就位！启动齿轮与星芒工具 ⚙️✦', '正在执行命令与检查工作区…', '叮叮当当，工具工坊全速运转中！'],
-      bubblesEn: ['Starry goggles on! Turning workshop gears ⚙️✦', 'Executing tools & inspecting workspace…', 'Casting tool magic smoothly!']
-    },
-    waiting: {
-      category: 'work',
-      zh: '举星牌等你确认',
-      en: 'Awaiting Approval',
-      eye: 'wide',
-      mouth: 'o',
-      prop: 'waiting',
-      loop: true,
-      bubblesZh: ['举起四芒星小牌！这里等你点确认哦 ✦', '主人快看看，轮到你拍板啦～'],
-      bubblesEn: ['Holding up the Gemini star sign! Waiting for your OK ✦', 'Your turn to confirm this step~']
-    },
-    cheer: {
-      category: 'work',
-      zh: '欢呼撒四芒星花',
-      en: 'Starlight Cheer',
-      eye: 'star',
-      mouth: 'happy',
-      prop: 'confetti',
-      loop: false,
-      durationMs: 3600,
-      bubblesZh: ['大功告成！撒一把镭射四芒星花 ✦✨', '耶！这一轮漂亮收尾，辛苦啦～', '闪闪发光！完美通关喵 ✦'],
-      bubblesEn: ['All done! Throwing holographic Gemini stars ✦✨', 'Yay! Clean finish, awesome work~', 'Sparkling victory ✦']
-    },
-    dizzy: {
-      category: 'emotion',
-      zh: '委屈晕乎（可摸头安抚）',
-      en: 'Dizzy (Pat to Soothe)',
-      eye: 'dizzy',
-      mouth: 'wavy',
-      prop: 'alert',
-      loop: true,
-      bubblesZh: ['呜哇！检测到报错提示，头晕乎乎的……（点我摸头安抚）', '猫耳垂下来了……刚才好像卡壳了，快顺顺毛～'],
-      bubblesEn: ['Whoa! Spotted an error alert, feeling dizzy… (pat my head!)', 'Ears drooped… something errored—pat me to soothe~']
-    },
-    purr: {
-      category: 'interact',
-      zh: '摸头害羞冒爱心',
-      en: 'Head Pat Blush',
-      eye: 'happy',
-      mouth: 'happy',
-      prop: 'hearts',
-      loop: false,
-      durationMs: 2800,
-      bubblesZh: ['呼噜呼噜～被摸猫耳最害羞最开心啦 ♥', '呆毛都要翘成爱心形状了 ✦♥', '嘿嘿，再多摸一下星光能量就溢出来啦～'],
-      bubblesEn: ['Purrrr~ head pats make me blush so happily ♥', 'My ahoge is curling into a heart ✦♥', 'Hehe, one more pat and starlight overflows~']
-    },
-    feed: {
-      category: 'interact',
-      zh: '投喂星光小鱼干',
-      en: 'Feed Starlight Snack',
-      eye: 'squint',
-      mouth: 'munch',
-      prop: 'fish',
-      loop: false,
-      durationMs: 3600,
-      bubblesZh: ['咔嚓咔嚓！星光小鱼干超级香脆 ✦', '啊呜一口！Token 能量瞬间补满～', '谢谢投喂！大猫尾开心得晃个不停 ♥'],
-      bubblesEn: ['Nom nom! Starlight fish snack is so crunchy ✦', 'Yummy! Token stamina fully restored~', 'Thank you for the treat! Tail wagging non-stop ♥']
-    },
-    yarn: {
-      category: 'interact',
-      zh: '玩极光毛线球',
-      en: 'Play Aurora Yarn',
-      eye: 'wide',
-      mouth: 'happy',
-      prop: 'yarn',
-      loop: false,
-      durationMs: 4200,
-      bubblesZh: ['拍拍拍！极光蓝紫毛线球别逃跑 ✦', '抓住啦！顺便把复杂逻辑也理顺咯～', '滚来滚去太好玩了喵！'],
-      bubblesEn: ['Bat-bat! Catch that aurora yarn ball ✦', 'Gotcha! Untangling complex logic too~', 'So bouncy and fun!']
-    },
-    coffee: {
-      category: 'daily',
-      zh: '捧热咖啡陪伴',
-      en: 'Cozy Coffee Break',
-      eye: 'happy',
-      mouth: 'cat',
-      prop: 'coffee',
-      loop: false,
-      durationMs: 4800,
-      bubblesZh: ['给你泡了一杯温热星光拿铁 ☕ 记得歇会儿眼睛～', '暖呼呼的咖啡香，深夜写代码也不孤单 ✦'],
-      bubblesEn: ['Brewed a warm starlight latte ☕ Rest your eyes a bit~', 'Cozy coffee vibes for peaceful coding ✦']
-    },
-    roam: {
-      category: 'daily',
-      zh: '悠闲散步',
-      en: 'Stroll Around',
-      eye: 'normal',
-      mouth: 'cat',
-      prop: null,
-      loop: false,
-      durationMs: 3000,
-      bubblesZh: ['踩着厚底小皮鞋去旁边溜达一圈～', '沿着工作区边缘巡逻一下 ✦'],
-      bubblesEn: ['Strolling along in my platform shoes~', 'Patrolling the workspace edge ✦']
-    },
-    drag: {
-      category: 'interact',
-      zh: '被拎起悬空',
-      en: 'Picked Up',
-      eye: 'wide',
-      mouth: 'o',
-      prop: null,
-      loop: true,
-      bubblesZh: ['喵呀——被拎起来悬空晃荡啦！', '轻点放哦，我发卡上的小星星在叮当响呢～'],
-      bubblesEn: ['Mew—I am dangling in mid-air!', 'Careful, my star charms are jingling~']
-    },
-    peek: {
-      category: 'daily',
-      zh: '贴边躲藏探头',
-      en: 'Edge Peek Hide',
-      eye: 'normal',
-      mouth: 'cat',
-      prop: null,
-      loop: true,
-      bubblesZh: ['躲在屏幕边偷偷探出猫耳看你，点我随时出来 ✦', '隐身探头陪伴中～'],
-      bubblesEn: ['Peeking my cat ears from the edge, click to pop out ✦', 'Quiet edge peek mode~']
-    }
-  };
-
+  // ---- 状态与持久化 ----
   let disposed = false;
   let prefs = loadPrefs();
-  let activeFestival = resolveFestival(prefs.festivalMode);
+  let assetManifest = { sprites: {}, webm: {}, sounds: {} };
+  const blobCache = new Map();
+  const pendingBlobs = new Map();
+  const audioBufferCache = new Map();
+  let assetsReady = false;
+  let audioCtx = null;
 
-  let state = {
-    mood: prefs.tucked ? 'peek' : 'idle',
-    previousMood: 'idle',
-    facing: prefs.facing || 'left',
-    x: 0,
-    y: 0,
-    dockedToComposer: false,
-    bubbleText: '',
-    bubbleVisible: false,
-    menuOpen: false,
-    generating: false,
-    activeTool: false,
-    lastActivityAt: Date.now(),
-    patCombo: 0,
-    lastPatAt: 0,
-    lastErrorSig: '',
-    lastErrorAt: 0,
-    manualCancelAt: 0,
-    manualLockUntil: 0
-  };
+  let currentAction = 'idle';
+  let overrideAction = null;
+  let overrideUntil = 0;
+  let workState = 'idle'; // 'idle' | 'think' | 'wait'
+  let sleeping = false;
+  let activeMenuTab = 'random'; // 'random' | 'actions' | 'settings'
+  let menuOpen = false;
+  let todoBoxOpen = false;
 
-  // Runtime handles (100% cleared on cleanup)
-  const timeouts = new Set();
-  const intervals = new Set();
-  const rafIds = new Set();
-  let stateRevertTimer = null;
+  // 几何与物理状态
+  let x = 0;
+  let y = 0;
+  let vx = 0;
+  let vy = 0;
+  let facing = 1;
+  let isDragging = false;
+  let pointerMoved = false;
+  let dragOffsetX = 0;
+  let dragOffsetY = 0;
+  let dragLastX = 0;
+  let velSamples = [];
+  let isFalling = false;
+  let tiltDeg = 0;
+  let squashX = 1;
+  let squashY = 1;
+  let roamMode = 'idle'; // 'idle' | 'walk'
+  let roamDir = -1;
+  let roamEndAt = 0;
+  let roamAnchorX = 0;
+  let shakeUntil = 0;
+  let shakeOriginX = 0;
+  let shakeOriginY = 0;
+  let pokeCount = 0;
+  let lastPokeAt = 0;
+  let nextBlinkAt = Date.now() + 3600;
+  let blinkUntil = 0;
+  let nextRandomAt = Date.now() + 26000;
   let bubbleTimer = null;
-  let blinkTimer = null;
-  let earTimer = null;
-  let idleBehaviorTimer = null;
-  let domScanTimer = null;
-  let domScanScheduled = false;
-  let layoutRaf = null;
-  let eyeMoveRaf = null;
-  let latestPointer = null;
-  let roamRaf = null;
-  let dragFollowRaf = null;
-  let throwRaf = null;
-  let squashRaf = null;
-  let menuCloseFn = null;
+  let lastQuotaTier = '';
+  let lastQuotaInfo = null;
+  let activeSlot = 0; // A/B 双缓冲槽位 0 | 1
+  let shownMediaKey = '';
+
+  // FX 60fps 反重力星辰粒子与彩带
+  const fxParticles = [];
+  const trailRibbonA = [];
+  const trailRibbonB = [];
+  const shockwaves = [];
+  let fxGlowAlpha = 0;
+  let fxSpawnAcc = 0;
+  let rafId = 0;
+  let lastTickMs = 0;
+
+  // DOM 引用与清理句柄
+  let styleEl = null;
+  let fxCanvas = null;
+  let fxCtx = null;
+  let rootEl = null;
+  let stageEl = null;
+  let visualEl = null;
+  let shadowEl = null;
+  let slotEls = [];
+  let festivalOverlayEl = null;
+  let fallbackSvgEl = null;
+  let bubbleEl = null;
+  let quickbarEl = null;
+  let statusPillEl = null;
+  let particlesLayerEl = null;
   let menuEl = null;
-  let hoverLeaveTimer = null;
-  let longPressTimer = null;
-  let relayActivePhase = null;
-  let relayLastDeltaAt = 0;
-  let composerResizeObserver = null;
-  let observedComposerEl = null;
+  let observer = null;
+  let periodicTimer = null;
+  let quotaPollTimer = null;
+  const cleanups = [];
 
-  // Drag & physics state
-  const drag = {
-    active: false,
-    dragging: false,
-    pointerId: null,
-    startX: 0,
-    startY: 0,
-    offsetX: 0,
-    offsetY: 0,
-    targetX: 0,
-    targetY: 0,
-    vx: 0,
-    vy: 0,
-    trail: []
-  };
-  let throwState = null;
+  function isZh() {
+    const s = window.__agySuiteSettings;
+    if (s && s.i18n === false) return false;
+    return true;
+  }
 
-  const isZh = () => window.__agySuiteSettings?.i18n !== false;
-  const t = (cn, en) => (isZh() ? cn : en);
-  const prefersReducedMotion = () => {
+  function t(zh, en) {
+    return isZh() ? zh : en;
+  }
+
+  function isDarkTheme() {
+    const root = document.documentElement;
+    const body = document.body;
+    const cls = `${root?.className || ''} ${body?.className || ''}`;
+    if (/\b(dark|vscode-dark|claude-dark)\b/i.test(cls)) return true;
+    const dt = root?.getAttribute('data-theme') || root?.getAttribute('data-claude-theme') || '';
+    if (/dark/i.test(dt)) return true;
     try {
-      return Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches);
-    } catch {
-      return false;
-    }
-  };
-
-  function resolveFestival(mode, date) {
-    if (mode === 'auto') return detectAutoFestival(date || new Date());
-    if (FESTIVALS[mode]) return mode;
-    return 'none';
+      const bg = getComputedStyle(body || root).backgroundColor || '';
+      const m = bg.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+      if (m) {
+        const lum = 0.2126 * Number(m[1]) + 0.7152 * Number(m[2]) + 0.0722 * Number(m[3]);
+        return lum < 120;
+      }
+    } catch {}
+    return false;
   }
 
-  function safeSetTimeout(fn, ms) {
-    if (disposed) return null;
-    const id = window.setTimeout(() => {
-      timeouts.delete(id);
-      if (!disposed) fn();
-    }, ms);
-    timeouts.add(id);
-    return id;
-  }
-
-  function safeClearTimeout(id) {
-    if (id != null) {
-      window.clearTimeout(id);
-      timeouts.delete(id);
-    }
-  }
-
-  function safeSetInterval(fn, ms) {
-    if (disposed) return null;
-    const id = window.setInterval(() => {
-      if (!disposed) fn();
-    }, ms);
-    intervals.add(id);
-    return id;
-  }
-
-  function safeRaf(fn) {
-    if (disposed) return null;
-    const id = window.requestAnimationFrame((ts) => {
-      rafIds.delete(id);
-      if (!disposed) fn(ts);
-    });
-    rafIds.add(id);
-    return id;
-  }
-
-  function safeCancelRaf(id) {
-    if (id != null) {
-      window.cancelAnimationFrame(id);
-      rafIds.delete(id);
-    }
-  }
-
-  function clamp(v, lo, hi) {
-    return hi < lo ? lo : Math.min(Math.max(v, lo), hi);
-  }
-
-  function pickRandom(arr, exclude) {
-    if (!Array.isArray(arr) || !arr.length) return '';
-    const filtered = exclude ? arr.filter((x) => x !== exclude) : arr;
-    const src = filtered.length ? filtered : arr;
-    return src[Math.floor(Math.random() * src.length)];
+  function clampSize(val) {
+    const n = Math.round(Number(val) || DEFAULT_SIZE_PX);
+    return Math.max(MIN_SIZE_PX, Math.min(MAX_SIZE_PX, n));
   }
 
   function loadPrefs() {
     try {
-      const raw = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
-      if (raw && typeof raw === 'object') {
-        const merged = Object.assign({}, DEFAULT_PREFS, raw);
-        merged.scale = clamp(Number(merged.scale) || 1.0, 0.65, 1.45);
-        if (!['small', 'medium', 'large'].includes(merged.scalePreset)) merged.scalePreset = 'medium';
-        if (!['left', 'right'].includes(merged.facing)) merged.facing = 'left';
-        if (!['left', 'right'].includes(merged.dockSide)) merged.dockSide = 'right';
-        if (!['composer', 'free'].includes(merged.positionMode)) merged.positionMode = 'composer';
-        if (merged.festivalMode !== 'auto' && !FESTIVALS[merged.festivalMode]) merged.festivalMode = 'auto';
-        return merged;
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          const mergedPool = { ...DEFAULT_RANDOM_POOL, ...(parsed.randomPool || {}) };
+          return {
+            ...DEFAULT_PREFS,
+            ...parsed,
+            sizePx: clampSize(parsed.sizePx ?? DEFAULT_SIZE_PX),
+            randomPool: mergedPool,
+            todos: Array.isArray(parsed.todos) ? parsed.todos.slice(0, 12) : [],
+          };
+        }
+      }
+      // 迁移旧版 v2 亲密度/节日设置，但统一采用新版精致默认尺寸 96px
+      const legacyRaw = localStorage.getItem(LEGACY_STORAGE_KEY);
+      if (legacyRaw) {
+        const old = JSON.parse(legacyRaw);
+        if (old && typeof old === 'object') {
+          return {
+            ...DEFAULT_PREFS,
+            festivalMode: old.festivalMode && (old.festivalMode === 'auto' || FESTIVALS[old.festivalMode]) ? old.festivalMode : 'auto',
+            affinity: Number(old.affinity) || 0,
+            pats: Number(old.pats) || 0,
+            feeds: Number(old.feeds) || 0,
+            quietMode: !!old.quietMode,
+            soundEnabled: old.muted === true ? false : true,
+          };
+        }
       }
     } catch {}
-    return Object.assign({}, DEFAULT_PREFS);
+    return { ...DEFAULT_PREFS, randomPool: { ...DEFAULT_RANDOM_POOL }, todos: [] };
   }
 
   function savePrefs() {
@@ -549,3070 +527,2782 @@
     } catch {}
   }
 
-  function getPetSize() {
-    const width = Math.round(BASE_WIDTH * clamp(prefs.scale || 1.0, 0.65, 1.45));
-    const height = Math.round(width * ASPECT_H_OVER_W);
-    return { width, height };
+  function getActiveFestivalId() {
+    if (prefs.festivalMode && prefs.festivalMode !== 'auto' && FESTIVALS[prefs.festivalMode]) {
+      return prefs.festivalMode;
+    }
+    return detectAutoFestival(new Date());
   }
 
-  function getViewportBounds() {
-    const { width, height } = getPetSize();
-    const W = Math.max(320, window.innerWidth || 1024);
-    const H = Math.max(240, window.innerHeight || 768);
-    const margin = 10;
+  function getAssetApiBase() {
+    if (typeof window.__agyPetAssetBase === 'string' && window.__agyPetAssetBase.trim()) {
+      return window.__agyPetAssetBase.replace(/\/+$/, '');
+    }
+    return `${LOOPBACK_API}/api/suite/pet-assets`;
+  }
+
+  // ---- 素材清单扫描 + fetch->Blob URL 预加载缓存（复刻 dsh-pet 零闪烁双缓冲秘诀） ----
+  async function fetchAssetBlobUrl(relOrUrl) {
+    if (!relOrUrl) return '';
+    if (blobCache.has(relOrUrl)) return blobCache.get(relOrUrl);
+    if (pendingBlobs.has(relOrUrl)) return pendingBlobs.get(relOrUrl);
+    const fullUrl = relOrUrl.startsWith('http') || relOrUrl.startsWith('blob:') || relOrUrl.startsWith('data:')
+      ? relOrUrl
+      : `${LOOPBACK_API}${relOrUrl}`;
+    const job = fetch(fullUrl)
+      .then((res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.blob();
+      })
+      .then((blob) => {
+        if (disposed) return '';
+        const url = URL.createObjectURL(blob);
+        blobCache.set(relOrUrl, url);
+        return url;
+      })
+      .catch(() => '')
+      .finally(() => {
+        pendingBlobs.delete(relOrUrl);
+      });
+    pendingBlobs.set(relOrUrl, job);
+    return job;
+  }
+
+  async function scanAssets(showToast = false) {
+    const base = getAssetApiBase();
+    try {
+      const res = await fetch(base);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      if (data?.ok && data.assets) {
+        assetManifest = {
+          sprites: data.assets.sprites || {},
+          webm: data.assets.webm || {},
+          sounds: data.assets.sounds || {},
+        };
+        assetsReady = Object.keys(assetManifest.sprites).length > 0 || Object.keys(assetManifest.webm).length > 0;
+        // 优先预热待机、眨眼、思考与狂炫 Token 素材，首帧零白闪
+        const warmup = [
+          assetManifest.sprites.idle,
+          assetManifest.sprites.idle_blink,
+          assetManifest.sprites.think,
+          assetManifest.sprites.happy,
+          prefs.useWebm ? assetManifest.webm.idle : '',
+          prefs.useWebm ? assetManifest.webm.eat_token : '',
+        ].filter(Boolean);
+        await Promise.all(warmup.map((u) => fetchAssetBlobUrl(u)));
+        if (!disposed) {
+          shownMediaKey = '';
+          syncVisualMedia(true);
+          if (showToast) {
+            const sc = Object.keys(assetManifest.sprites).length;
+            const wc = Object.keys(assetManifest.webm).length;
+            showBubble(t(`✨ 已重新扫描素材：${sc} 帧高清立绘 · ${wc} 个 24fps 透明动画`, `✨ Rescanned: ${sc} HD sprites · ${wc} 24fps WebMs`), 3600);
+          }
+        }
+        return true;
+      }
+    } catch {
+      assetsReady = false;
+    }
+    return false;
+  }
+
+  // ---- 音效引擎（优先播放定制 WAV，离线/加载失败自动降级柔和 Web Audio 合成音） ----
+  function getAudioCtx() {
+    if (!audioCtx && typeof (window.AudioContext || window.webkitAudioContext) === 'function') {
+      try {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        audioCtx = new AC();
+      } catch {}
+    }
+    if (audioCtx && audioCtx.state === 'suspended') {
+      audioCtx.resume().catch(() => {});
+    }
+    return audioCtx;
+  }
+
+  function playSynthTone(freqStart, freqEnd, durSec = 0.12, type = 'sine', volScale = 0.25) {
+    if (!prefs.soundEnabled || prefs.dndMode || prefs.quietMode) return;
+    const ctx = getAudioCtx();
+    if (!ctx) return;
+    try {
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freqStart, now);
+      osc.frequency.exponentialRampToValueAtTime(Math.max(40, freqEnd), now + durSec);
+      const vol = Math.max(0.01, Math.min(0.45, (prefs.soundVolume ?? 0.32) * volScale));
+      gain.gain.setValueAtTime(vol, now);
+      gain.gain.exponentialRampToValueAtTime(0.0008, now + durSec);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + durSec + 0.02);
+    } catch {}
+  }
+
+  async function playSound(name) {
+    if (!prefs.soundEnabled || prefs.dndMode || prefs.quietMode || !name) return;
+    const fallbackMap = {
+      nya: () => playSynthTone(580, 860, 0.11, 'sine', 0.24),
+      nom: () => playSynthTone(380, 520, 0.09, 'triangle', 0.22),
+      hiss: () => playSynthTone(720, 260, 0.16, 'sawtooth', 0.16),
+      bonk: () => playSynthTone(460, 150, 0.14, 'triangle', 0.28),
+      palm: () => {
+        playSynthTone(180, 55, 0.34, 'sawtooth', 0.35);
+        setTimeout(() => playSynthTone(120, 42, 0.28, 'sine', 0.4), 70);
+      },
+      alert: () => {
+        playSynthTone(660, 880, 0.12, 'sine', 0.22);
+        setTimeout(() => playSynthTone(880, 1046, 0.14, 'sine', 0.2), 110);
+      },
+      land: () => playSynthTone(220, 120, 0.08, 'sine', 0.18),
+    };
+    const rel = assetManifest.sounds[name];
+    if (!rel) {
+      fallbackMap[name]?.();
+      return;
+    }
+    try {
+      const ctx = getAudioCtx();
+      if (!ctx) {
+        fallbackMap[name]?.();
+        return;
+      }
+      let buf = audioBufferCache.get(name);
+      if (!buf) {
+        const blobUrl = await fetchAssetBlobUrl(rel);
+        if (!blobUrl || disposed) return;
+        const arr = await fetch(blobUrl).then((r) => r.arrayBuffer());
+        buf = await ctx.decodeAudioData(arr);
+        audioBufferCache.set(name, buf);
+      }
+      const src = ctx.createBufferSource();
+      const gain = ctx.createGain();
+      src.buffer = buf;
+      gain.gain.value = Math.max(0.02, Math.min(1, Number(prefs.soundVolume) || 0.32));
+      src.connect(gain);
+      gain.connect(ctx.destination);
+      src.start(0);
+    } catch {
+      fallbackMap[name]?.();
+    }
+  }
+
+  // ---- 离线纯矢量兜底 SVG（仅当本地守护服务离线时兜底显示，0 外链） ----
+  function buildOfflineFallbackSvg() {
+    return `
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="100%" height="100%" aria-hidden="true">
+        <defs>
+          <linearGradient id="agpHair" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#6b82f6"/>
+            <stop offset="55%" stop-color="#9872f5"/>
+            <stop offset="100%" stop-color="#e78ce4"/>
+          </linearGradient>
+          <linearGradient id="agpStar" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stop-color="#8be9fd"/>
+            <stop offset="50%" stop-color="#c084fc"/>
+            <stop offset="100%" stop-color="#f472b6"/>
+          </linearGradient>
+        </defs>
+        <path d="M24 48 C18 72 22 96 36 102 C50 108 70 108 84 102 C98 96 102 72 96 48 C90 24 30 24 24 48 Z" fill="url(#agpHair)" stroke="#3b2c68" stroke-width="2.4"/>
+        <polygon points="34,36 27,14 48,25" fill="#7c87f7" stroke="#3b2c68" stroke-width="2.2"/>
+        <polygon points="86,36 93,14 72,25" fill="#7c87f7" stroke="#3b2c68" stroke-width="2.2"/>
+        <polygon points="35,32 31,20 43,27" fill="#fbcfe8"/>
+        <polygon points="85,32 89,20 77,27" fill="#fbcfe8"/>
+        <path d="M58 18 C54 6 69 4 68 14 C65 10 60 12 61 19" fill="none" stroke="#6b82f6" stroke-width="3" stroke-linecap="round"/>
+        <circle cx="60" cy="54" r="24" fill="#fff3ee" stroke="#473360" stroke-width="2"/>
+        <path d="M36 46 C42 28 78 28 84 46 C76 38 66 42 60 48 C54 42 44 38 36 46 Z" fill="url(#agpHair)" stroke="#3b2c68" stroke-width="1.8"/>
+        <circle cx="49" cy="56" r="5.6" fill="#d9468f"/>
+        <circle cx="47.5" cy="54" r="2" fill="#fff"/>
+        <circle cx="71" cy="56" r="5.6" fill="#f59e0b"/>
+        <circle cx="69.5" cy="54" r="2" fill="#fff"/>
+        <path d="M56 64 Q58 67 60 64 Q62 67 64 64" fill="none" stroke="#6b4456" stroke-width="1.8" stroke-linecap="round"/>
+        <path d="M82 28 L85 37 L94 40 L85 43 L82 52 L79 43 L70 40 L79 37 Z" fill="url(#agpStar)" stroke="#f5c96b" stroke-width="1.5"/>
+        <path d="M44 79 L76 79 L82 108 L38 108 Z" fill="#2c2459" stroke="#3b2c68" stroke-width="2"/>
+        <path d="M60 82 L63 89 L70 92 L63 95 L60 102 L57 95 L50 92 L57 89 Z" fill="url(#agpStar)"/>
+      </svg>`;
+  }
+
+  // ---- 节日专属叠层矢量饰品（精准贴合高清动漫立绘头顶/四周，绝不破坏立绘锐度） ----
+  function buildFestivalOverlaySvg(festId) {
+    if (!festId || festId === 'none') return '';
+    if (festId === 'spring') {
+      return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" class="agp-fest-svg agp-fest-spring">
+        <g class="agp-sway" style="transform-origin:16px 10px">
+          <line x1="16" y1="4" x2="16" y2="16" stroke="#f59e0b" stroke-width="1.6"/>
+          <ellipse cx="16" cy="24" rx="9" ry="10.5" fill="#e11d48" stroke="#fbbf24" stroke-width="1.4"/>
+          <rect x="11" y="13" width="10" height="3" rx="1" fill="#fbbf24"/>
+          <rect x="12" y="34" width="8" height="2.6" rx="1" fill="#fbbf24"/>
+          <line x1="16" y1="37" x2="16" y2="45" stroke="#fbbf24" stroke-width="1.5"/>
+          <text x="16" y="27.5" text-anchor="middle" font-size="8.5" font-weight="700" fill="#fef08a">福</text>
+        </g>
+        <g class="agp-twinkle">
+          <path d="M104 18 L106 23 L111 25 L106 27 L104 32 L102 27 L97 25 L102 23 Z" fill="#fbbf24"/>
+          <circle cx="96" cy="14" r="2" fill="#f43f5e"/>
+          <circle cx="111" cy="34" r="1.8" fill="#fde047"/>
+        </g>
+      </svg>`;
+    }
+    if (festId === 'christmas') {
+      return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" class="agp-fest-svg agp-fest-christmas">
+        <g transform="translate(56, 7) rotate(-8)">
+          <path d="M-19 14 C-14 -4 8 -10 22 4 C14 3 10 9 14 14 Z" fill="#dc2626" stroke="#991b1b" stroke-width="1.3"/>
+          <rect x="-21" y="11" width="38" height="7" rx="3.5" fill="#ffffff" stroke="#e2e8f0" stroke-width="1"/>
+          <circle cx="22" cy="5" r="4.5" fill="#ffffff" stroke="#e2e8f0" stroke-width="1"/>
+        </g>
+        <g class="agp-snow" fill="#ffffff" opacity="0.92">
+          <circle cx="15" cy="24" r="2.2"/>
+          <circle cx="104" cy="20" r="2.5"/>
+          <circle cx="22" cy="56" r="1.7"/>
+          <circle cx="102" cy="64" r="2.0"/>
+          <circle cx="88" cy="12" r="1.5"/>
+        </g>
+      </svg>`;
+    }
+    if (festId === 'midautumn') {
+      return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" class="agp-fest-svg agp-fest-midautumn">
+        <defs>
+          <radialGradient id="agpMoon" cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stop-color="#fef9c3"/>
+            <stop offset="68%" stop-color="#fde047" stop-opacity="0.9"/>
+            <stop offset="100%" stop-color="#f59e0b" stop-opacity="0"/>
+          </radialGradient>
+        </defs>
+        <circle cx="100" cy="20" r="16" fill="url(#agpMoon)"/>
+        <circle cx="100" cy="20" r="9.5" fill="#fef08a" stroke="#f59e0b" stroke-width="1"/>
+        <g class="agp-float-slow" transform="translate(15, 84)">
+          <circle cx="0" cy="0" r="8.5" fill="#d97706" stroke="#fde68a" stroke-width="1.4"/>
+          <circle cx="0" cy="0" r="5.5" fill="none" stroke="#fef3c7" stroke-width="0.9" stroke-dasharray="2 1.5"/>
+        </g>
+      </svg>`;
+    }
+    if (festId === 'halloween') {
+      return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" class="agp-fest-svg agp-fest-halloween">
+        <g transform="translate(58, 5) rotate(-6)">
+          <ellipse cx="0" cy="15" rx="23" ry="5" fill="#312e81" stroke="#c084fc" stroke-width="1.2"/>
+          <path d="M-13 14 L-2 -6 L13 14 Z" fill="#1e1b4b" stroke="#c084fc" stroke-width="1.2"/>
+          <path d="M-11 11 Q0 14 11 11" fill="none" stroke="#f59e0b" stroke-width="2.4"/>
+        </g>
+        <g class="agp-float-slow" transform="translate(102, 34)">
+          <path d="M-7 6 C-7 -4 7 -4 7 6 L7 11 L4 8 L0 11 L-4 8 L-7 11 Z" fill="#ffffff" stroke="#c4b5fd" stroke-width="1"/>
+          <circle cx="-2.5" cy="3" r="1.1" fill="#312e81"/>
+          <circle cx="2.5" cy="3" r="1.1" fill="#312e81"/>
+        </g>
+        <g transform="translate(17, 94)">
+          <ellipse cx="0" cy="0" rx="8.5" ry="7" fill="#f97316" stroke="#9a3412" stroke-width="1.2"/>
+          <rect x="-1.5" y="-10" width="3" height="4" rx="1" fill="#15803d"/>
+          <polygon points="-4,-1 -2,-3 -1,-1" fill="#fef08a"/>
+          <polygon points="1,-1 2,-3 4,-1" fill="#fef08a"/>
+          <path d="M-3.5 2 Q0 5 3.5 2" fill="none" stroke="#fef08a" stroke-width="1.2"/>
+        </g>
+      </svg>`;
+    }
+    if (festId === 'dragonboat') {
+      return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" class="agp-fest-svg agp-fest-dragonboat">
+        <g class="agp-float-slow" transform="translate(18, 88) rotate(-8)">
+          <polygon points="0,-10 10,8 -10,8" fill="#16a34a" stroke="#dcfce7" stroke-width="1.3"/>
+          <line x1="-6" y1="2" x2="6" y2="2" stroke="#facc15" stroke-width="1.3"/>
+          <line x1="0" y1="-8" x2="0" y2="8" stroke="#facc15" stroke-width="1.1"/>
+        </g>
+        <g class="agp-sway" style="transform-origin:104px 18px">
+          <path d="M104 12 C98 18 96 26 98 34 C104 28 108 20 104 12 Z" fill="#22c55e" opacity="0.88"/>
+          <path d="M106 16 C112 21 114 28 112 35 C107 30 104 23 106 16 Z" fill="#15803d" opacity="0.82"/>
+        </g>
+      </svg>`;
+    }
+    if (festId === 'valentine') {
+      return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" class="agp-fest-svg agp-fest-valentine">
+        <g class="agp-float-slow">
+          <path d="M18 30 C18 25 11 25 11 30 C11 35 18 39 18 39 C18 39 25 35 25 30 C25 25 18 25 18 30 Z" fill="#f472b6" opacity="0.92"/>
+          <path d="M102 22 C102 18 97 18 97 22 C97 26 102 29 102 29 C102 29 107 26 107 22 C107 18 102 18 102 22 Z" fill="#fb7185" opacity="0.9"/>
+          <path d="M105 78 C105 75 101 75 101 78 C101 81 105 83.5 105 83.5 C105 83.5 109 81 109 78 C109 75 105 75 105 78 Z" fill="#fbbf24" opacity="0.88"/>
+        </g>
+      </svg>`;
+    }
+    if (festId === 'birthday') {
+      return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" class="agp-fest-svg agp-fest-birthday">
+        <g transform="translate(58, 6) rotate(-5)">
+          <polygon points="-13,14 -15,2 -5,8 0,-2 5,8 15,2 13,14" fill="#fbbf24" stroke="#b45309" stroke-width="1.2"/>
+          <circle cx="0" cy="7" r="2" fill="#f43f5e"/>
+          <circle cx="-7" cy="9" r="1.6" fill="#60a5fa"/>
+          <circle cx="7" cy="9" r="1.6" fill="#c084fc"/>
+        </g>
+        <g class="agp-float-slow" transform="translate(102, 88)">
+          <rect x="-9" y="-2" width="18" height="10" rx="2" fill="#fce7f3" stroke="#ec4899" stroke-width="1.2"/>
+          <rect x="-9" y="-5" width="18" height="4" rx="2" fill="#f472b6"/>
+          <rect x="-1.2" y="-12" width="2.4" height="7" fill="#fef08a"/>
+          <circle cx="0" cy="-14" r="2.2" fill="#fb923c"/>
+        </g>
+      </svg>`;
+    }
+    if (festId === 'latenight') {
+      return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" class="agp-fest-svg agp-fest-latenight">
+        <defs>
+          <radialGradient id="agpLamp" cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stop-color="#fde68a" stop-opacity="0.55"/>
+            <stop offset="100%" stop-color="#f59e0b" stop-opacity="0"/>
+          </radialGradient>
+        </defs>
+        <circle cx="20" cy="20" r="16" fill="url(#agpLamp)"/>
+        <path d="M23 13 A7.5 7.5 0 1 0 26 25 A5.8 5.8 0 1 1 23 13 Z" fill="#fef08a" stroke="#f59e0b" stroke-width="0.9"/>
+        <g class="agp-float-slow" transform="translate(103, 90)">
+          <rect x="-7" y="-4" width="13" height="11" rx="2.5" fill="#fffbeb" stroke="#b45309" stroke-width="1.2"/>
+          <path d="M6 -2 C10 -2 10 5 6 5" fill="none" stroke="#b45309" stroke-width="1.3"/>
+          <path d="M-3 -7 Q-4 -11 -2 -14 M2 -7 Q1 -11 3 -14" fill="none" stroke="#fde68a" stroke-width="1.2" stroke-linecap="round"/>
+        </g>
+      </svg>`;
+    }
+    return '';
+  }
+
+  // ---- 样式注入（双主题自适应 + dsh-pet A/B 双缓冲平滑过渡 + 立体阴影质感 + 统一 z-index 9920-9940） ----
+  function injectStyles() {
+    if (document.getElementById('agy-gemini-pet-style')) return;
+    styleEl = document.createElement('style');
+    styleEl.id = 'agy-gemini-pet-style';
+    styleEl.setAttribute(SKIP_I18N_ATTR, 'true');
+    styleEl.textContent = `
+      #agy-gemini-pet-fx {
+        position: fixed;
+        inset: 0;
+        width: 100vw;
+        height: 100vh;
+        pointer-events: none;
+        z-index: 9920;
+      }
+
+      #agy-gemini-pet-root {
+        position: fixed;
+        left: 0;
+        top: 0;
+        width: ${DEFAULT_SIZE_PX}px;
+        height: ${DEFAULT_SIZE_PX}px;
+        z-index: 9924;
+        user-select: none;
+        -webkit-user-select: none;
+        touch-action: none;
+        cursor: grab;
+        overflow: visible;
+        will-change: transform, opacity;
+        transition: opacity 0.25s ease;
+      }
+      #agy-gemini-pet-root.dragging { cursor: grabbing; }
+      #agy-gemini-pet-root.dnd-mode { opacity: 0.56; }
+      #agy-gemini-pet-root.tucked .agp-stage { opacity: 0.72; }
+
+      #agy-gemini-pet-root .agp-stage {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        pointer-events: auto;
+        transform-origin: center bottom;
+      }
+
+      /* 真实物理接地投影：贴合输入框顶边，随浮空/跳跃动态缩放淡出 */
+      #agy-gemini-pet-root .agp-shadow {
+        position: absolute;
+        left: 50%;
+        bottom: 2%;
+        width: 56%;
+        height: 10%;
+        transform: translateX(-50%);
+        border-radius: 50%;
+        background: radial-gradient(ellipse at center, rgba(42, 24, 78, 0.28) 0%, rgba(76, 48, 128, 0.12) 55%, transparent 76%);
+        filter: blur(2.5px);
+        pointer-events: none;
+        transition: opacity 0.22s ease, transform 0.22s ease;
+        z-index: 1;
+      }
+      #agy-gemini-pet-root.is-dark .agp-shadow {
+        background: radial-gradient(ellipse at center, rgba(168, 134, 255, 0.34) 0%, rgba(120, 82, 220, 0.14) 58%, transparent 78%);
+      }
+
+      /* 质感立绘容器：多层次柔光描边投影（浅色立体通透，深色星光背光防融底） */
+      #agy-gemini-pet-root .agp-visual {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        transform-origin: center bottom;
+        pointer-events: none;
+        z-index: 2;
+        will-change: transform;
+        filter:
+          drop-shadow(0 5px 10px rgba(36, 20, 68, 0.18))
+          drop-shadow(0 1px 2px rgba(132, 92, 224, 0.14));
+      }
+      #agy-gemini-pet-root.is-dark .agp-visual {
+        filter:
+          drop-shadow(0 6px 14px rgba(12, 8, 28, 0.56))
+          drop-shadow(0 0 8px rgba(186, 152, 255, 0.24));
+      }
+
+      /* dsh-pet A/B 双缓冲切换层：平滑淡入淡出 0 闪烁 */
+      #agy-gemini-pet-root .agp-slot {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        opacity: 0;
+        transition: opacity 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+        pointer-events: none;
+      }
+      #agy-gemini-pet-root .agp-slot.is-front { opacity: 1; }
+      #agy-gemini-pet-root .agp-media {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+        image-rendering: auto;
+        -webkit-user-drag: none;
+        pointer-events: none;
+        display: none;
+        transform: translateZ(0);
+      }
+      #agy-gemini-pet-root .agp-media.is-active { display: block; }
+
+      #agy-gemini-pet-root .agp-fallback {
+        position: absolute;
+        inset: 4%;
+        width: 92%;
+        height: 92%;
+        pointer-events: none;
+        display: none;
+      }
+      #agy-gemini-pet-root.use-fallback .agp-fallback { display: block; }
+
+      #agy-gemini-pet-root .agp-fest-overlay {
+        position: absolute;
+        inset: -8% -8% -4% -8%;
+        pointer-events: none;
+        z-index: 4;
+      }
+      #agy-gemini-pet-root .agp-fest-svg { width: 100%; height: 100%; overflow: visible; }
+
+      @keyframes agpBreathe {
+        0%, 100% { transform: translateY(0px) scaleY(1); }
+        50% { transform: translateY(-1.8px) scaleY(1.012); }
+      }
+      @keyframes agpThink {
+        0%, 100% { transform: translateY(0px) rotate(-1deg); }
+        50% { transform: translateY(-4.5px) rotate(1.4deg); }
+      }
+      @keyframes agpWait {
+        0%, 100% { transform: translateY(0px) scale(1); }
+        42% { transform: translateY(-5.5px) scale(1.028); }
+      }
+      @keyframes agpSleep {
+        0%, 100% { transform: scaleY(1) scaleX(1); }
+        50% { transform: scaleY(1.035) scaleX(0.985); }
+      }
+      @keyframes agpAngry {
+        0%, 100% { transform: translateX(0) rotate(0deg); }
+        25% { transform: translateX(-3px) rotate(-2.4deg); }
+        75% { transform: translateX(3px) rotate(2.4deg); }
+      }
+      @keyframes agpPalm {
+        0% { transform: translateY(-8px) scale(1.06); }
+        20% { transform: translateY(4px) scale(1.13, 0.87); }
+        38% { transform: translate(-5px, 1px) rotate(-3.5deg); }
+        56% { transform: translate(5px, -1px) rotate(3.5deg); }
+        76% { transform: translate(-3px, 1px) rotate(-1.8deg); }
+        100% { transform: translate(0, 0) scale(1); }
+      }
+      @keyframes agpEat {
+        0%, 100% { transform: translateY(0px) rotate(0deg); }
+        50% { transform: translateY(-2px) rotate(1.4deg); }
+      }
+      @keyframes agpSway {
+        0%, 100% { transform: rotate(-6deg); }
+        50% { transform: rotate(6deg); }
+      }
+      @keyframes agpFloatSlow {
+        0%, 100% { transform: translateY(0px); }
+        50% { transform: translateY(-4px); }
+      }
+      @keyframes agpTwinkle {
+        0%, 100% { opacity: 0.72; transform: scale(0.95); }
+        50% { opacity: 1; transform: scale(1.08); }
+      }
+
+      #agy-gemini-pet-root .agp-visual.anim-idle { animation: agpBreathe 3.0s ease-in-out infinite; }
+      #agy-gemini-pet-root .agp-visual.anim-think { animation: agpThink 2.2s ease-in-out infinite; }
+      #agy-gemini-pet-root .agp-visual.anim-wait { animation: agpWait 1.15s ease-in-out infinite; }
+      #agy-gemini-pet-root .agp-visual.anim-sleep { animation: agpSleep 3.5s ease-in-out infinite; }
+      #agy-gemini-pet-root .agp-visual.anim-angry { animation: agpAngry 0.24s ease-in-out 4; }
+      #agy-gemini-pet-root .agp-visual.anim-palm { animation: agpPalm 0.55s cubic-bezier(0.22, 1, 0.36, 1) 2; }
+      #agy-gemini-pet-root .agp-visual.anim-eat { animation: agpEat 0.58s ease-in-out infinite; }
+      #agy-gemini-pet-root .agp-sway { animation: agpSway 2.8s ease-in-out infinite; }
+      #agy-gemini-pet-root .agp-float-slow { animation: agpFloatSlow 2.6s ease-in-out infinite; }
+      #agy-gemini-pet-root .agp-twinkle { animation: agpTwinkle 2.1s ease-in-out infinite; transform-origin: center; }
+
+      /* 状态徽章 */
+      #agy-gemini-pet-root .agp-status-pill {
+        position: absolute;
+        right: -4px;
+        top: -4px;
+        padding: 1px 6px;
+        border-radius: 999px;
+        font-size: 9.5px;
+        font-weight: 600;
+        color: #f8f4ff;
+        background: linear-gradient(145deg, rgba(108, 76, 198, 0.88), rgba(66, 44, 134, 0.88));
+        border: 1px solid rgba(212, 190, 255, 0.56);
+        box-shadow: 0 2px 8px rgba(34, 18, 76, 0.28);
+        opacity: 0;
+        transform: scale(0.85);
+        transition: opacity 0.18s ease, transform 0.18s ease;
+        pointer-events: none;
+        z-index: 6;
+        white-space: nowrap;
+      }
+      #agy-gemini-pet-root .agp-status-pill.show { opacity: 1; transform: scale(1); }
+      #agy-gemini-pet-root .agp-status-pill.is-alert {
+        color: #fff3d6;
+        border-color: rgba(246, 206, 126, 0.82);
+        background: linear-gradient(145deg, rgba(176, 98, 44, 0.92), rgba(114, 54, 42, 0.92));
+      }
+
+      /* 紫水晶磨砂对话气泡（浅/深双主题优雅自适应，锚定头顶绝不挡悬停工具条） */
+      #agy-gemini-pet-root .agp-bubble {
+        position: absolute;
+        left: 50%;
+        bottom: calc(100% + 10px);
+        transform: translateX(-50%) translateY(6px) scale(0.94);
+        width: max-content;
+        min-width: 92px;
+        max-width: 224px;
+        box-sizing: content-box;
+        padding: 6px 11px 7px;
+        border-radius: 13px;
+        background: rgba(255, 252, 255, 0.94);
+        color: #2b2144;
+        border: 1px solid rgba(154, 122, 232, 0.36);
+        box-shadow: 0 6px 18px rgba(54, 34, 108, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+        backdrop-filter: blur(10px);
+        font-family: "Microsoft YaHei UI", "PingFang SC", "Segoe UI", system-ui, sans-serif;
+        font-size: 11.5px;
+        font-weight: 500;
+        line-height: 1.48;
+        text-align: center;
+        overflow-wrap: break-word;
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 0.2s ease, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+        z-index: 7;
+      }
+      #agy-gemini-pet-root.is-dark .agp-bubble {
+        background:
+          radial-gradient(100% 80% at 18% 0%, rgba(196, 162, 255, 0.24), transparent 62%),
+          linear-gradient(150deg, rgba(64, 44, 118, var(--agp-bubble-alpha, 0.84)), rgba(36, 24, 74, var(--agp-bubble-alpha, 0.86)));
+        color: #f7f2ff;
+        border-color: rgba(202, 178, 255, 0.52);
+        box-shadow: 0 6px 20px rgba(18, 10, 44, 0.44), inset 0 1px 0 rgba(244, 232, 255, 0.26);
+        text-shadow: 0 1px 2px rgba(20, 10, 48, 0.5);
+      }
+      #agy-gemini-pet-root .agp-bubble::before {
+        content: "✦";
+        position: absolute;
+        top: -7px;
+        left: 50%;
+        transform: translateX(-50%);
+        font-size: 9px;
+        line-height: 12px;
+        color: #d97706;
+        text-shadow: 0 0 6px rgba(217, 119, 6, 0.45);
+      }
+      #agy-gemini-pet-root.is-dark .agp-bubble::before {
+        color: #f6e2b4;
+        text-shadow: 0 0 8px rgba(196, 162, 255, 0.85);
+      }
+      #agy-gemini-pet-root .agp-bubble.show {
+        opacity: 1;
+        transform: translateX(-50%) translateY(0) scale(1);
+      }
+      #agy-gemini-pet-root .agp-bubble.is-alert {
+        border-color: rgba(235, 166, 74, 0.82);
+        box-shadow: 0 6px 20px rgba(217, 119, 6, 0.24);
+      }
+
+      /* 精致悬停微工具条（移至底部或偏侧，绝不遮挡头顶气泡） */
+      #agy-gemini-pet-root .agp-quickbar {
+        position: absolute;
+        left: 50%;
+        top: calc(100% + 2px);
+        transform: translateX(-50%) translateY(-4px);
+        display: flex;
+        align-items: center;
+        gap: 3px;
+        padding: 3px 5px;
+        border-radius: 999px;
+        background: rgba(255, 253, 250, 0.94);
+        border: 1px solid rgba(154, 122, 232, 0.34);
+        box-shadow: 0 4px 12px rgba(38, 22, 74, 0.14);
+        backdrop-filter: blur(8px);
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 0.16s ease, transform 0.16s ease;
+        z-index: 8;
+        white-space: nowrap;
+      }
+      #agy-gemini-pet-root.is-dark .agp-quickbar {
+        background: rgba(34, 26, 62, 0.92);
+        border-color: rgba(196, 172, 255, 0.42);
+        box-shadow: 0 4px 14px rgba(0, 0, 0, 0.42);
+      }
+      #agy-gemini-pet-root:hover .agp-quickbar,
+      #agy-gemini-pet-root .agp-quickbar:hover {
+        opacity: 1;
+        pointer-events: auto;
+        transform: translateX(-50%) translateY(0);
+      }
+      #agy-gemini-pet-root.dragging .agp-quickbar { opacity: 0 !important; pointer-events: none !important; }
+      #agy-gemini-pet-root .agp-qbtn {
+        width: 22px;
+        height: 22px;
+        border: none;
+        border-radius: 50%;
+        background: transparent;
+        color: #4b3d6e;
+        font-size: 12px;
+        line-height: 1;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        padding: 0;
+        transition: background 0.14s ease, transform 0.12s ease;
+      }
+      #agy-gemini-pet-root.is-dark .agp-qbtn { color: #ede5ff; }
+      #agy-gemini-pet-root .agp-qbtn:hover {
+        background: rgba(148, 114, 240, 0.18);
+        transform: scale(1.12);
+      }
+
+      /* 飘浮表情粒子层 */
+      #agy-gemini-pet-particles {
+        position: fixed;
+        inset: 0;
+        pointer-events: none;
+        z-index: 9930;
+        overflow: hidden;
+      }
+      .agp-particle {
+        position: fixed;
+        pointer-events: none;
+        font-size: 14px;
+        font-weight: 700;
+        will-change: transform, opacity;
+        animation: agpParticleFly 0.88s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+      }
+      @keyframes agpParticleFly {
+        0% { opacity: 1; transform: translate(0, 0) scale(0.72); }
+        100% { opacity: 0; transform: translate(var(--dx, 0px), var(--dy, -46px)) scale(1.22); }
+      }
+
+      /* 全能互动、随机动作池与设置浮层菜单（z-index: 9940，侧向避让绝不盖住猫娘） */
+      #agy-gemini-pet-menu {
+        position: fixed;
+        width: 316px;
+        max-width: calc(100vw - 24px);
+        max-height: min(520px, calc(100vh - 28px));
+        display: none;
+        flex-direction: column;
+        border-radius: 16px;
+        background: rgba(252, 250, 247, 0.97);
+        color: #241d36;
+        border: 1px solid rgba(154, 122, 232, 0.34);
+        box-shadow: 0 18px 46px rgba(34, 20, 68, 0.22), 0 2px 8px rgba(34, 20, 68, 0.08);
+        backdrop-filter: blur(14px);
+        font-family: "Microsoft YaHei UI", "PingFang SC", "Segoe UI", system-ui, sans-serif;
+        font-size: 12px;
+        z-index: 9940;
+        overflow: hidden;
+      }
+      #agy-gemini-pet-menu.open { display: flex; }
+      #agy-gemini-pet-menu.is-dark {
+        background: rgba(28, 24, 44, 0.97);
+        color: #f3eeff;
+        border-color: rgba(188, 162, 255, 0.36);
+        box-shadow: 0 18px 50px rgba(0, 0, 0, 0.56);
+        color-scheme: dark;
+      }
+      #agy-gemini-pet-menu * { box-sizing: border-box; }
+      .agp-m-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 10px 12px 8px;
+        border-bottom: 1px solid rgba(148, 118, 224, 0.16);
+      }
+      .agp-m-title {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-weight: 700;
+        font-size: 13px;
+      }
+      .agp-m-aff {
+        font-size: 11px;
+        font-weight: 600;
+        color: #d9468f;
+        background: rgba(217, 70, 143, 0.12);
+        padding: 2px 7px;
+        border-radius: 999px;
+      }
+      .agp-m-close {
+        border: none;
+        background: transparent;
+        color: inherit;
+        opacity: 0.65;
+        cursor: pointer;
+        font-size: 15px;
+        width: 24px;
+        height: 24px;
+        border-radius: 8px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .agp-m-close:hover { opacity: 1; background: rgba(148, 118, 224, 0.14); }
+      .agp-m-tabs {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 4px;
+        padding: 7px 10px;
+        border-bottom: 1px solid rgba(148, 118, 224, 0.14);
+      }
+      .agp-m-tab {
+        border: 1px solid transparent;
+        background: transparent;
+        color: inherit;
+        opacity: 0.72;
+        padding: 5px 4px;
+        border-radius: 9px;
+        font-size: 11.5px;
+        font-weight: 600;
+        cursor: pointer;
+        transition: all 0.14s ease;
+      }
+      .agp-m-tab.active {
+        opacity: 1;
+        background: rgba(139, 92, 246, 0.16);
+        border-color: rgba(139, 92, 246, 0.42);
+        color: #6d28d9;
+      }
+      #agy-gemini-pet-menu.is-dark .agp-m-tab.active {
+        color: #e2d4ff;
+        background: rgba(167, 139, 250, 0.22);
+      }
+      .agp-m-body {
+        padding: 10px 12px 12px;
+        overflow-y: auto;
+        display: flex;
+        flex-direction: column;
+        gap: 9px;
+      }
+      .agp-m-section-label {
+        font-size: 11px;
+        font-weight: 700;
+        opacity: 0.68;
+        letter-spacing: 0.02em;
+        margin-top: 2px;
+      }
+      .agp-m-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+      .agp-m-chip-bar {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 5px;
+      }
+      .agp-chip {
+        border: 1px solid rgba(148, 118, 224, 0.26);
+        background: rgba(148, 118, 224, 0.07);
+        color: inherit;
+        border-radius: 999px;
+        padding: 4px 9px;
+        font-size: 11px;
+        cursor: pointer;
+        transition: all 0.14s ease;
+      }
+      .agp-chip:hover {
+        background: rgba(148, 118, 224, 0.18);
+        border-color: rgba(148, 118, 224, 0.5);
+      }
+      .agp-chip.active {
+        background: linear-gradient(135deg, #7c3aed, #db2777);
+        border-color: transparent;
+        color: #fff;
+        font-weight: 600;
+      }
+      .agp-pool-list {
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+      }
+      .agp-pool-item {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        padding: 6px 8px;
+        border-radius: 10px;
+        border: 1px solid rgba(148, 118, 224, 0.18);
+        background: rgba(148, 118, 224, 0.05);
+      }
+      .agp-pool-item label {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        cursor: pointer;
+      }
+      .agp-pool-item input[type="checkbox"] {
+        accent-color: #7c3aed;
+        width: 14px;
+        height: 14px;
+        cursor: pointer;
+        flex: none;
+      }
+      .agp-pool-text {
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+      }
+      .agp-pool-name {
+        font-weight: 600;
+        font-size: 11.5px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .agp-pool-desc {
+        font-size: 10px;
+        opacity: 0.68;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .agp-try-btn {
+        flex: none;
+        border: 1px solid rgba(148, 118, 224, 0.34);
+        background: rgba(148, 118, 224, 0.12);
+        color: inherit;
+        border-radius: 8px;
+        padding: 3px 7px;
+        font-size: 10.5px;
+        cursor: pointer;
+      }
+      .agp-try-btn:hover {
+        background: #7c3aed;
+        border-color: #7c3aed;
+        color: #fff;
+      }
+      .agp-btn-grid {
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        gap: 6px;
+      }
+      .agp-action-btn {
+        border: 1px solid rgba(148, 118, 224, 0.24);
+        background: rgba(148, 118, 224, 0.08);
+        color: inherit;
+        border-radius: 10px;
+        padding: 6px 8px;
+        font-size: 11.5px;
+        font-weight: 500;
+        text-align: left;
+        cursor: pointer;
+        transition: all 0.14s ease;
+      }
+      .agp-action-btn:hover {
+        background: rgba(139, 92, 246, 0.18);
+        border-color: rgba(139, 92, 246, 0.48);
+      }
+      .agp-switch-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 5px 8px;
+        border-radius: 10px;
+        background: rgba(148, 118, 224, 0.06);
+      }
+      .agp-switch-row input[type="checkbox"] {
+        accent-color: #7c3aed;
+        width: 15px;
+        height: 15px;
+        cursor: pointer;
+      }
+      .agp-range-box {
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+        padding: 7px 9px;
+        border-radius: 10px;
+        background: rgba(148, 118, 224, 0.06);
+      }
+      .agp-range-box input[type="range"] {
+        width: 100%;
+        accent-color: #7c3aed;
+        cursor: pointer;
+      }
+      .agp-todo-form {
+        display: flex;
+        gap: 5px;
+      }
+      .agp-todo-input {
+        flex: 1;
+        min-width: 0;
+        padding: 5px 8px;
+        border-radius: 8px;
+        border: 1px solid rgba(148, 118, 224, 0.34);
+        background: rgba(255, 255, 255, 0.72);
+        color: inherit;
+        font-size: 11.5px;
+        outline: none;
+      }
+      #agy-gemini-pet-menu.is-dark .agp-todo-input {
+        background: rgba(16, 12, 32, 0.65);
+      }
+      .agp-todo-list {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+      .agp-todo-item {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        padding: 4px 8px;
+        border-radius: 8px;
+        background: rgba(148, 118, 224, 0.1);
+        font-size: 11px;
+        cursor: pointer;
+      }
+      .agp-todo-item:hover { text-decoration: line-through; opacity: 0.8; }
+
+      @media (prefers-reduced-motion: reduce) {
+        #agy-gemini-pet-root .agp-slot { transition: none; }
+        #agy-gemini-pet-root .agp-visual { animation: none !important; }
+      }
+    `;
+    document.head.appendChild(styleEl);
+  }
+
+  // ---- A/B 双缓冲渲染切换（复刻 dsh-pet 零闪烁质感核心） ----
+  function resolveVisualAction() {
+    const now = Date.now();
+    let desired = 'idle';
+    if (sleeping) desired = 'sleep';
+    else if (overrideAction && now < overrideUntil) desired = overrideAction;
+    else if (isDragging) desired = 'drag';
+    else if (workState !== 'idle') desired = workState;
+    else if (isFalling && Math.abs(vy) > 130) desired = 'drag';
+    else if (roamMode === 'walk') desired = 'walk';
+    else desired = 'idle';
+
+    // 省电静帧或无待机 WebM 时自然眨眼
+    const hasIdleWebm = prefs.useWebm && !!assetManifest.webm.idle;
+    if (desired === 'idle' && !hasIdleWebm && assetManifest.sprites.idle_blink) {
+      if (now >= nextBlinkAt) {
+        blinkUntil = now + 140;
+        nextBlinkAt = now + (Math.random() < 0.22 ? 320 : 3200 + Math.random() * 2800);
+      }
+      if (now < blinkUntil) return { actionId: 'idle', spriteKey: 'idle_blink', preferWebm: false };
+    }
+
+    const actDef = ACTIONS[desired] || ACTIONS.idle;
     return {
-      W,
-      H,
-      width,
-      height,
-      minX: margin,
-      minY: margin,
-      maxX: Math.max(margin, W - width - margin),
-      maxY: Math.max(margin, H - height - margin)
+      actionId: desired,
+      spriteKey: actDef.sprite || 'idle',
+      webmKey: actDef.webm || actDef.sprite || 'idle',
+      preferWebm: !!(prefs.useWebm && assetManifest.webm[actDef.webm || actDef.sprite || 'idle']),
     };
   }
 
-  // ---- Locate Antigravity Chat Composer Box for Default Top-Right Perch ----
-  function findVisibleComposer() {
-    const candidates = document.querySelectorAll('[data-testid="agent-input-box"]');
-    let best = null;
-    let bestScore = -1;
-    for (const el of candidates) {
-      if (el.closest('#agy-suite-backdrop, #agy-command-palette-backdrop, #agy-prompt-vault-backdrop, #agy-pinboard-backdrop')) continue;
-      const r = el.getBoundingClientRect();
-      if (r.width < 120 || r.height < 28 || r.bottom <= 0 || r.top >= window.innerHeight) continue;
-      // Prefer the largest / rightmost visible active composer
-      const score = r.width * 2 + r.right;
-      if (score > bestScore) {
-        bestScore = score;
-        best = el;
-      }
-    }
-    return best;
-  }
+  async function syncVisualMedia(force = false) {
+    if (disposed || !rootEl || !visualEl) return;
+    const plan = resolveVisualAction();
+    currentAction = plan.actionId;
 
-  function computeComposerAnchor() {
-    const b = getViewportBounds();
-    const composer = findVisibleComposer();
-    if (!composer) {
-      return {
-        docked: false,
-        x: clamp(b.W - b.width - 24, b.minX, b.maxX),
-        y: clamp(b.H - b.height - 96, b.minY, b.maxY)
+    const actDef = ACTIONS[plan.actionId] || ACTIONS.idle;
+    const animClass = plan.preferWebm ? '' : (actDef.animClass || '');
+    visualEl.className = `agp-visual${animClass ? ' ' + animClass : ''}`;
+
+    const webmRel = plan.preferWebm ? assetManifest.webm[plan.webmKey] : '';
+    const spriteRel = assetManifest.sprites[plan.spriteKey] || assetManifest.sprites.idle || '';
+    const mediaRel = webmRel || spriteRel;
+
+    if (!mediaRel) {
+      rootEl.classList.add('use-fallback');
+      return;
+    }
+    rootEl.classList.remove('use-fallback');
+
+    const mediaKey = `${webmRel ? 'v' : 'i'}:${mediaRel}`;
+    if (!force && mediaKey === shownMediaKey) return;
+    shownMediaKey = mediaKey;
+
+    const blobUrl = await fetchAssetBlobUrl(mediaRel);
+    if (disposed || !blobUrl || mediaKey !== shownMediaKey) return;
+
+    const nextIdx = activeSlot === 0 ? 1 : 0;
+    const nextSlot = slotEls[nextIdx];
+    const prevSlot = slotEls[activeSlot];
+    if (!nextSlot) return;
+
+    const commitSwap = () => {
+      if (disposed || mediaKey !== shownMediaKey) return;
+      nextSlot.wrap.classList.add('is-front');
+      if (prevSlot && prevSlot !== nextSlot) {
+        prevSlot.wrap.classList.remove('is-front');
+        setTimeout(() => {
+          if (prevSlot && !prevSlot.wrap.classList.contains('is-front')) {
+            try { prevSlot.video.pause(); } catch {}
+          }
+        }, 210);
+      }
+      activeSlot = nextIdx;
+    };
+
+    if (webmRel) {
+      nextSlot.img.classList.remove('is-active');
+      nextSlot.video.classList.add('is-active');
+      nextSlot.video.loop = true;
+      nextSlot.video.muted = true;
+      nextSlot.video.playsInline = true;
+      if (nextSlot.video.src !== blobUrl) {
+        nextSlot.video.src = blobUrl;
+        nextSlot.video.load();
+      }
+      const tryPlay = () => {
+        nextSlot.video.play().then(commitSwap).catch(commitSwap);
       };
+      if (nextSlot.video.readyState >= 2) tryPlay();
+      else nextSlot.video.addEventListener('canplay', tryPlay, { once: true });
+    } else {
+      try { nextSlot.video.pause(); } catch {}
+      nextSlot.video.classList.remove('is-active');
+      nextSlot.img.classList.add('is-active');
+      if (nextSlot.img.src !== blobUrl) {
+        nextSlot.img.onload = commitSwap;
+        nextSlot.img.src = blobUrl;
+        if (nextSlot.img.complete) commitSwap();
+      } else {
+        commitSwap();
+      }
     }
-    const r = composer.getBoundingClientRect();
-    // Perch adorably right on the top-right corner rim of the chat input box,
-    // shoes resting cleanly on the upper border without blocking input text or send button!
-    const feetOverlap = Math.round(b.height * 0.035);
-    const rawX = r.right - b.width + Math.round(b.width * 0.12);
-    const rawY = r.top - b.height + feetOverlap;
+  }
+
+  // ---- 对话气泡 & 表情粒子 ----
+  function pickLine(actionId) {
+    const act = ACTIONS[actionId] || ACTIONS.idle;
+    if (actionId === 'festival') {
+      const fid = getActiveFestivalId();
+      const f = FESTIVALS[fid] || FESTIVALS.none;
+      const arr = isZh() ? f.randomLinesZh : f.randomLinesEn;
+      return arr[Math.floor(Math.random() * arr.length)] || (isZh() ? f.greetingZh : f.greetingEn);
+    }
+    const list = isZh() ? act.linesZh : act.linesEn;
+    if (!Array.isArray(list) || !list.length) return '';
+    return list[Math.floor(Math.random() * list.length)];
+  }
+
+  function showBubble(text, durationMs = 4200, isAlert = false) {
+    if (disposed || !bubbleEl || !text) return;
+    if ((prefs.dndMode || prefs.quietMode) && !isAlert) return;
+    bubbleEl.textContent = text;
+    bubbleEl.classList.toggle('is-alert', !!isAlert);
+    bubbleEl.classList.add('show');
+    clearTimeout(bubbleTimer);
+    bubbleTimer = setTimeout(() => {
+      if (bubbleEl) bubbleEl.classList.remove('show');
+    }, Math.max(1600, durationMs));
+  }
+
+  function setStatusPill(text, isAlert = false) {
+    if (!statusPillEl) return;
+    if (!text) {
+      statusPillEl.classList.remove('show', 'is-alert');
+      statusPillEl.textContent = '';
+      return;
+    }
+    statusPillEl.textContent = text;
+    statusPillEl.classList.toggle('is-alert', !!isAlert);
+    statusPillEl.classList.add('show');
+  }
+
+  function spawnParticles(emojis = ['✦', '★', '♥'], count = 5) {
+    if (disposed || !particlesLayerEl || !rootEl) return;
+    const rect = rootEl.getBoundingClientRect();
+    const cx = rect.left + rect.width * 0.5;
+    const cy = rect.top + rect.height * 0.35;
+    for (let i = 0; i < count; i++) {
+      const p = document.createElement('span');
+      p.className = 'agp-particle';
+      p.textContent = emojis[Math.floor(Math.random() * emojis.length)];
+      p.style.left = `${(cx + (Math.random() * 44 - 22)).toFixed(1)}px`;
+      p.style.top = `${(cy + (Math.random() * 20 - 10)).toFixed(1)}px`;
+      p.style.color = i % 2 === 0 ? '#f472b6' : '#fbbf24';
+      p.style.setProperty('--dx', `${((Math.random() - 0.5) * 76).toFixed(1)}px`);
+      p.style.setProperty('--dy', `${(-34 - Math.random() * 42).toFixed(1)}px`);
+      particlesLayerEl.appendChild(p);
+      setTimeout(() => p.remove(), 900);
+    }
+  }
+
+  // ---- 60fps 反重力星辰拖尾与冲击波 Canvas（空闲自动休眠 0% CPU） ----
+  function resizeFxCanvas() {
+    if (!fxCanvas || !fxCtx) return;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const w = Math.max(1, window.innerWidth);
+    const h = Math.max(1, window.innerHeight);
+    const tw = Math.round(w * dpr);
+    const th = Math.round(h * dpr);
+    if (fxCanvas.width !== tw || fxCanvas.height !== th) {
+      fxCanvas.width = tw;
+      fxCanvas.height = th;
+      fxCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+  }
+
+  function drawFourPointStar(ctx, cx, cy, r, color, alpha, rot) {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(rot);
+    ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+    ctx.fillStyle = color;
+    ctx.shadowColor = color;
+    ctx.shadowBlur = r * 2.2;
+    ctx.beginPath();
+    const inner = r * 0.26;
+    for (let i = 0; i < 8; i++) {
+      const a = (i * Math.PI) / 4;
+      const rad = i % 2 === 0 ? r : inner;
+      const px = Math.cos(a) * rad;
+      const py = Math.sin(a) * rad;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function spawnFxStar(originX, originY, dirX, dirY, intense = false) {
+    const palette = ['#b79dff', '#f497d0', '#fce5a8', '#8db6ff', '#e7c6ff', '#ffffff'];
+    const color = palette[Math.floor(Math.random() * palette.length)];
+    const roll = Math.random();
+    const kind = roll < (intense ? 0.45 : 0.3) ? 'star' : (roll < 0.58 ? 'ring' : 'dot');
+    fxParticles.push({
+      x: originX + (Math.random() - 0.5) * 32,
+      y: originY + (Math.random() - 0.5) * 36,
+      vx: dirX * (42 + Math.random() * 64) + (Math.random() - 0.5) * 26,
+      vy: dirY * (20 + Math.random() * 30) - (14 + Math.random() * 24),
+      size: kind === 'star' ? (intense ? 4.8 + Math.random() * 4.8 : 3.4 + Math.random() * 3.2) : (kind === 'ring' ? 2.8 + Math.random() * 2.8 : 1.8 + Math.random() * 2.4),
+      life: 0,
+      maxLife: 0.58 + Math.random() * 0.55,
+      color,
+      kind,
+      rot: Math.random() * Math.PI,
+      vrot: (Math.random() - 0.5) * 3.4,
+    });
+    if (fxParticles.length > 100) fxParticles.shift();
+  }
+
+  function spawnShockwave(cx, cy) {
+    shockwaves.push({ x: cx, y: cy, r: 10, maxR: Math.max(85, prefs.sizePx * 1.35), life: 0, maxLife: 0.52, color: '#fbbf24' });
+    shockwaves.push({ x: cx, y: cy, r: 6, maxR: Math.max(66, prefs.sizePx * 1.05), life: 0, maxLife: 0.44, color: '#c084fc' });
+    for (let i = 0; i < 16; i++) {
+      const ang = (Math.PI * 2 * i) / 16;
+      spawnFxStar(cx, cy, Math.cos(ang) * 2.2, Math.sin(ang) * 1.8, true);
+    }
+    ensureLoop();
+  }
+
+  function drawRibbon(ctx, pts, colorRgbaFn, baseWidth) {
+    if (pts.length < 2) return;
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1];
+      const b = pts[i];
+      const frac = i / pts.length;
+      const alpha = frac * Math.max(0, 1 - b.life / 0.5) * 0.66;
+      if (alpha <= 0.01) continue;
+      ctx.save();
+      const col = colorRgbaFn(alpha);
+      ctx.strokeStyle = col;
+      ctx.shadowColor = col;
+      ctx.shadowBlur = 8;
+      ctx.lineWidth = 1.4 + frac * baseWidth;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  function renderFx(dt, nowSec) {
+    if (!fxCtx || !fxCanvas) return false;
+    resizeFxCanvas();
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    fxCtx.clearRect(0, 0, w, h);
+
+    const sz = prefs.sizePx;
+    const cx = x + sz * 0.5;
+    const cy = y + sz * 0.54;
+    const footY = y + sz * FEET_RATIO;
+
+    const gliding = roamMode === 'walk' && !sleeping && !isDragging;
+    const flying = isFalling && Math.hypot(vx, vy) > 120;
+    const activeAura = gliding || flying || isDragging;
+
+    fxGlowAlpha += ((activeAura ? 1 : 0) - fxGlowAlpha) * Math.min(1, dt * 7);
+
+    if (fxGlowAlpha > 0.02) {
+      fxCtx.save();
+      const pulse = 1 + Math.sin(nowSec * 5.2) * 0.06;
+      const rx = sz * 0.42 * pulse;
+      const ry = sz * 0.125 * pulse;
+
+      const grad = fxCtx.createRadialGradient(cx, footY, 2, cx, footY, rx * 1.45);
+      grad.addColorStop(0, `rgba(192, 156, 255, ${(0.44 * fxGlowAlpha).toFixed(3)})`);
+      grad.addColorStop(0.55, `rgba(244, 151, 208, ${(0.22 * fxGlowAlpha).toFixed(3)})`);
+      grad.addColorStop(1, 'rgba(130, 100, 255, 0)');
+      fxCtx.fillStyle = grad;
+      fxCtx.beginPath();
+      fxCtx.ellipse(cx, footY, rx * 1.45, ry * 2.0, 0, 0, Math.PI * 2);
+      fxCtx.fill();
+
+      fxCtx.shadowColor = 'rgba(196, 168, 255, 0.85)';
+      fxCtx.shadowBlur = 8;
+      fxCtx.strokeStyle = `rgba(208, 184, 255, ${(0.84 * fxGlowAlpha).toFixed(3)})`;
+      fxCtx.lineWidth = 1.6;
+      fxCtx.beginPath();
+      fxCtx.ellipse(cx, footY, rx, ry, 0, 0, Math.PI * 2);
+      fxCtx.stroke();
+
+      fxCtx.setLineDash([5, 5]);
+      fxCtx.lineDashOffset = -nowSec * 38;
+      fxCtx.shadowColor = 'rgba(250, 224, 150, 0.8)';
+      fxCtx.strokeStyle = `rgba(252, 228, 164, ${(0.82 * fxGlowAlpha).toFixed(3)})`;
+      fxCtx.lineWidth = 1.3;
+      fxCtx.beginPath();
+      fxCtx.ellipse(cx, footY, rx * 0.7, ry * 0.7, 0, 0, Math.PI * 2);
+      fxCtx.stroke();
+      fxCtx.setLineDash([]);
+
+      for (let k = 0; k < 2; k++) {
+        const ang = nowSec * 3.4 + k * Math.PI;
+        drawFourPointStar(fxCtx, cx + Math.cos(ang) * rx, footY + Math.sin(ang) * ry, Math.max(4, sz * 0.048), k === 0 ? '#fce6a6' : '#f4a2d8', fxGlowAlpha * 0.95, nowSec * 2);
+      }
+
+      for (let s = 0; s < 4; s++) {
+        const phase = (nowSec * 1.4 + s * 0.25) % 1;
+        const offsetX = Math.sin(s * 2.1 + nowSec * 0.9) * rx * 0.76;
+        const sy0 = footY - phase * (sz * 0.44);
+        const streakLen = 10 + (1 - phase) * 12;
+        const sa = Math.sin(phase * Math.PI) * 0.55 * fxGlowAlpha;
+        fxCtx.strokeStyle = s % 2 === 0 ? `rgba(206, 182, 255, ${sa.toFixed(3)})` : `rgba(250, 224, 164, ${sa.toFixed(3)})`;
+        fxCtx.lineWidth = 1.2;
+        fxCtx.beginPath();
+        fxCtx.moveTo(cx + offsetX, sy0);
+        fxCtx.lineTo(cx + offsetX, sy0 - streakLen);
+        fxCtx.stroke();
+      }
+      fxCtx.restore();
+    }
+
+    if (gliding || flying) {
+      const trailDir = gliding ? -roamDir : (vx >= 0 ? -1 : 1);
+      const waveA = Math.sin(nowSec * 7.5) * 8;
+      const waveB = Math.cos(nowSec * 7.5) * 8;
+      trailRibbonA.push({ x: cx + trailDir * 10, y: cy + 6 + waveA, life: 0 });
+      trailRibbonB.push({ x: cx + trailDir * 10, y: cy + 12 + waveB, life: 0 });
+      if (trailRibbonA.length > 22) trailRibbonA.shift();
+      if (trailRibbonB.length > 22) trailRibbonB.shift();
+    }
+    for (const arr of [trailRibbonA, trailRibbonB]) {
+      for (let i = arr.length - 1; i >= 0; i--) {
+        arr[i].life += dt;
+        if (arr[i].life > 0.5) arr.splice(i, 1);
+      }
+    }
+    drawRibbon(fxCtx, trailRibbonA, (a) => `rgba(184, 152, 255, ${a.toFixed(3)})`, 5.0);
+    drawRibbon(fxCtx, trailRibbonB, (a) => `rgba(246, 168, 222, ${(a * 0.85).toFixed(3)})`, 3.6);
+
+    const spawnRate = flying ? 44 : gliding ? 30 : (isDragging ? 20 : 0);
+    fxSpawnAcc += spawnRate * dt;
+    while (fxSpawnAcc >= 1) {
+      fxSpawnAcc -= 1;
+      if (gliding) spawnFxStar(cx - roamDir * 12, cy + 8, -roamDir, 0, true);
+      else if (flying) {
+        const spd = Math.hypot(vx, vy) || 1;
+        spawnFxStar(cx, cy, -vx / spd, -vy / spd, true);
+      } else if (isDragging) spawnFxStar(cx, footY - 8, 0, 0.5, true);
+    }
+
+    for (let i = shockwaves.length - 1; i >= 0; i--) {
+      const sw = shockwaves[i];
+      sw.life += dt;
+      if (sw.life >= sw.maxLife) {
+        shockwaves.splice(i, 1);
+        continue;
+      }
+      const p = sw.life / sw.maxLife;
+      const rad = sw.r + (sw.maxR - sw.r) * (1 - Math.pow(1 - p, 3));
+      fxCtx.save();
+      fxCtx.globalAlpha = Math.max(0, (1 - p) * 0.85);
+      fxCtx.strokeStyle = sw.color;
+      fxCtx.shadowColor = sw.color;
+      fxCtx.shadowBlur = 12;
+      fxCtx.lineWidth = 3.2 * (1 - p * 0.65);
+      fxCtx.beginPath();
+      fxCtx.arc(sw.x, sw.y, rad, 0, Math.PI * 2);
+      fxCtx.stroke();
+      fxCtx.restore();
+    }
+
+    for (let i = fxParticles.length - 1; i >= 0; i--) {
+      const p = fxParticles[i];
+      p.life += dt;
+      if (p.life >= p.maxLife) {
+        fxParticles.splice(i, 1);
+        continue;
+      }
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.vx *= Math.pow(0.94, dt * 60);
+      p.vy -= 16 * dt;
+      p.rot += p.vrot * dt;
+      const prog = p.life / p.maxLife;
+      const alpha = prog < 0.18 ? (prog / 0.18) : (1 - (prog - 0.18) / 0.82);
+      const psz = p.size * (1 - prog * 0.28);
+      if (p.kind === 'star') drawFourPointStar(fxCtx, p.x, p.y, psz, p.color, alpha * 0.95, p.rot);
+      else if (p.kind === 'ring') {
+        fxCtx.save();
+        fxCtx.globalAlpha = Math.max(0, alpha * 0.78);
+        fxCtx.strokeStyle = p.color;
+        fxCtx.lineWidth = 1.2;
+        fxCtx.beginPath();
+        fxCtx.arc(p.x, p.y, psz, 0, Math.PI * 2);
+        fxCtx.stroke();
+        fxCtx.restore();
+      } else {
+        fxCtx.save();
+        fxCtx.globalAlpha = Math.max(0, alpha * 0.88);
+        fxCtx.fillStyle = p.color;
+        fxCtx.beginPath();
+        fxCtx.arc(p.x, p.y, psz, 0, Math.PI * 2);
+        fxCtx.fill();
+        fxCtx.restore();
+      }
+    }
+
+    return activeAura || fxGlowAlpha > 0.02 || fxParticles.length > 0 || trailRibbonA.length > 0 || shockwaves.length > 0;
+  }
+
+  // ---- 停靠定位（默认精准贴靠聊天输入框右上方，支持任意拖拽与一键回位） ----
+  function findComposerRect() {
+    const selectors = [
+      '[data-testid="agent-input-box"]',
+      'form textarea[placeholder]',
+      '[contenteditable="true"][role="textbox"]',
+      '.chat-input-box',
+      'textarea',
+    ];
+    for (const sel of selectors) {
+      const nodes = document.querySelectorAll(sel);
+      for (const el of nodes) {
+        const r = el.getBoundingClientRect();
+        if (r.width >= 220 && r.height >= 30 && r.bottom > 120 && r.top < window.innerHeight) {
+          // 若命中内部 textbox，尽量向上找到外层圆角输入框容器
+          const container = el.closest('[data-testid="agent-input-box"], form, .rounded-2xl, .rounded-xl') || el;
+          const cr = container.getBoundingClientRect();
+          if (cr.width >= 220 && cr.width <= window.innerWidth * 0.96 && cr.height <= 360) {
+            return cr;
+          }
+          return r;
+        }
+      }
+    }
+    return null;
+  }
+
+  function clampCoords(nx, ny) {
+    const sz = prefs.sizePx;
+    const pad = 6;
+    const maxX = Math.max(pad, window.innerWidth - sz - pad);
+    const maxY = Math.max(pad, window.innerHeight - sz - pad);
     return {
-      docked: true,
-      composer,
-      x: clamp(rawX, b.minX, b.maxX),
-      y: clamp(rawY, b.minY, b.maxY)
+      x: Math.max(pad, Math.min(maxX, nx)),
+      y: Math.max(pad, Math.min(maxY, ny)),
     };
   }
 
-  function observeComposer(el) {
-    if (observedComposerEl === el) return;
-    if (composerResizeObserver) {
-      try { composerResizeObserver.disconnect(); } catch {}
-      composerResizeObserver = null;
-    }
-    observedComposerEl = el || null;
-    if (el && typeof ResizeObserver === 'function') {
-      composerResizeObserver = new ResizeObserver(() => scheduleLayoutSync());
-      try { composerResizeObserver.observe(el); } catch {}
-    }
-  }
-
-  // ---- Pure Physics Helpers (Over-damped Spring + Parabolic Throw + Squash) ----
-  function springStep(v, x, target, dt) {
-    return v + ((target - x) * SPRING_K - v * SPRING_C) * dt;
-  }
-
-  function softClampSpeed(speed) {
-    if (speed <= 0) return 0;
-    return MAX_THROW_SPEED * (1 - Math.exp(-speed / MAX_THROW_SPEED));
-  }
-
-  function trimTrail(trail, now) {
-    const cutoff = now - TRAIL_KEEP_MS;
-    let i = 0;
-    while (i < trail.length && trail[i].t < cutoff) i++;
-    return i === 0 ? trail : trail.slice(i);
-  }
-
-  function estimateReleaseVelocity(trail, now) {
-    if (!trail.length) return null;
-    const last = trail[trail.length - 1];
-    if (now - last.t > RELEASE_STALE_MS) return null;
-    const win = trail.filter((s) => now - s.t <= RELEASE_WINDOW_MS);
-    if (win.length < 2) return null;
-    const first = win[0];
-    const end = win[win.length - 1];
-    const spanMs = end.t - first.t;
-    if (spanMs < MIN_SPAN_MS) return null;
-    const baseVx = ((end.x - first.x) / spanMs) * 1000;
-    const baseVy = ((end.y - first.y) / spanMs) * 1000;
-    const baseSpeed = Math.hypot(baseVx, baseVy);
-    if (baseSpeed < 1e-6) return null;
-    const segSpeeds = [];
-    let px = first.x, py = first.y, pt = first.t;
-    for (let i = 1; i < win.length; i++) {
-      const s = win[i];
-      const dt = s.t - pt;
-      if (dt >= SEG_MIN_DT_MS) {
-        segSpeeds.push({ speed: (Math.hypot(s.x - px, s.y - py) / dt) * 1000, tEnd: s.t });
-        px = s.x; py = s.y; pt = s.t;
-      }
-    }
-    const peakSpeed = segSpeeds.length ? Math.max(...segSpeeds.map((v) => v.speed)) : baseSpeed;
-    let accel = 0;
-    if (segSpeeds.length >= 2) {
-      const sLast = segSpeeds[segSpeeds.length - 1];
-      const sFirst = segSpeeds[0];
-      accel = (sLast.speed - sFirst.speed) / Math.max((sLast.tEnd - sFirst.tEnd) / 1000, MIN_SPAN_MS / 1000);
-    }
-    const speedBeforeClamp =
-      ((1 - PEAK_WEIGHT) * baseSpeed + PEAK_WEIGHT * peakSpeed) *
-      (1 + Math.min(Math.max(accel, 0) / ACCEL_REF, 1) * ACCEL_GAIN_MAX);
-    const speed = softClampSpeed(speedBeforeClamp);
-    if (speed < DEAD_ZONE_SPEED) return null;
-    return { vx: (baseVx / baseSpeed) * speed, vy: (baseVy / baseSpeed) * speed };
-  }
-
-  function squashScale(u, depth) {
-    if (u < 0.45) {
-      const p = u / 0.45;
-      return 1 - (1 - depth) * p * p;
-    }
-    const p = (u - 0.45) / 0.55;
-    const c1 = 1.70158;
-    const c3 = c1 + 1;
-    const f = 1 + c3 * Math.pow(p - 1, 3) + c1 * Math.pow(p - 1, 2);
-    return Math.min(1.1, depth + (1 - depth) * Math.max(f, 0));
-  }
-
-  function landingSquash(impactSpeed) {
-    const tNorm = clamp((Math.abs(impactSpeed) - 300) / 1200, 0, 1);
-    return Math.min(0.84, 1 - tNorm * (1 - SQ_SQUASH));
-  }
-
-  // ---- Scoped Dual-Theme Styles (Claude Warm Parchment Light + Warm Charcoal Dark) ----
-  const style = document.createElement('style');
-  style.id = 'agy-gemini-pet-style';
-  style.setAttribute(SKIP_I18N_ATTR, 'true');
-  style.textContent = `
-    #agy-gemini-pet-root {
-      --gp-w: ${BASE_WIDTH}px;
-      --gp-h: ${Math.round(BASE_WIDTH * ASPECT_H_OVER_W)}px;
-      --gp-surface: rgba(252, 250, 245, 0.96);
-      --gp-surface-hover: rgba(240, 237, 229, 0.95);
-      --gp-border: rgba(45, 39, 92, 0.14);
-      --gp-text: #1B1A26;
-      --gp-muted: #6C6974;
-      --gp-accent: #6E6AF2;
-      --gp-accent-warm: #D97757;
-      --gp-shadow: 0 12px 32px rgba(34, 28, 72, 0.14), 0 2px 6px rgba(34, 28, 72, 0.07);
-      --gp-glow: rgba(128, 122, 246, 0.24);
-      position: fixed;
-      left: 0;
-      top: 0;
-      width: var(--gp-w);
-      height: var(--gp-h);
-      z-index: 9920;
-      pointer-events: none;
-      user-select: none;
-      -webkit-user-select: none;
-      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
-      will-change: transform;
-    }
-    body.theme-dark #agy-gemini-pet-root,
-    html.dark #agy-gemini-pet-root,
-    html.theme-dark #agy-gemini-pet-root,
-    body.dark #agy-gemini-pet-root,
-    .vscode-dark #agy-gemini-pet-root {
-      --gp-surface: rgba(34, 33, 31, 0.95);
-      --gp-surface-hover: rgba(52, 50, 46, 0.96);
-      --gp-border: rgba(236, 233, 226, 0.16);
-      --gp-text: #ECE9E2;
-      --gp-muted: #A4A096;
-      --gp-accent: #9E96FF;
-      --gp-accent-warm: #EA8B6C;
-      --gp-shadow: 0 16px 40px rgba(0, 0, 0, 0.58), 0 2px 8px rgba(0, 0, 0, 0.35);
-      --gp-glow: rgba(154, 134, 255, 0.34);
-    }
-
-    #agy-gemini-pet-root .gp-stage {
-      position: relative;
-      width: 100%;
-      height: 100%;
-      pointer-events: none;
-    }
-
-    #agy-gemini-pet-root .gp-hit {
-      position: absolute;
-      left: 12%;
-      right: 10%;
-      top: 0%;
-      bottom: 4%;
-      border-radius: 38% 38% 24% 24%;
-      pointer-events: auto;
-      cursor: grab;
-      touch-action: none;
-      -webkit-touch-callout: none;
-      outline: none;
-    }
-    #agy-gemini-pet-root .gp-hit:focus-visible {
-      box-shadow: 0 0 0 2px var(--gp-accent);
-    }
-    #agy-gemini-pet-root[data-dragging="true"] .gp-hit { cursor: grabbing; }
-    #agy-gemini-pet-root[data-tucked="true"] .gp-hit { cursor: pointer; }
-
-    #agy-gemini-pet-root .gp-svg-wrap {
-      position: absolute;
-      inset: 0;
-      pointer-events: none;
-      transform-origin: 50% 94%;
-    }
-    #agy-gemini-pet-root .gp-svg-flip {
-      width: 100%;
-      height: 100%;
-      transform-origin: center;
-      transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
-    }
-    #agy-gemini-pet-root[data-facing="right"] .gp-svg-flip { transform: scaleX(-1); }
-    #agy-gemini-pet-root[data-facing="right"] .gp-no-flip {
-      transform-box: fill-box;
-      transform-origin: center;
-      transform: scaleX(-1);
-    }
-
-    #agy-gemini-pet-root svg.gp-svg {
-      width: 100%;
-      height: 100%;
-      overflow: visible;
-      display: block;
-      filter: drop-shadow(0 5px 11px rgba(42, 32, 84, 0.16));
-    }
-    body.theme-dark #agy-gemini-pet-root svg.gp-svg,
-    html.dark #agy-gemini-pet-root svg.gp-svg,
-    body.dark #agy-gemini-pet-root svg.gp-svg {
-      filter: drop-shadow(0 8px 18px rgba(0, 0, 0, 0.56)) drop-shadow(0 0 11px var(--gp-glow));
-    }
-
-    #agy-gemini-pet-root .gp-dark-aura { opacity: 0.22; transition: opacity 0.25s ease; }
-    body.theme-dark #agy-gemini-pet-root .gp-dark-aura,
-    html.dark #agy-gemini-pet-root .gp-dark-aura,
-    body.dark #agy-gemini-pet-root .gp-dark-aura { opacity: 0.68; }
-
-    /* ---- Layered Skeletal Rig Defaults ---- */
-    #agy-gemini-pet-root .gp-body-group { transform-origin: 110px 238px; animation: gpBreathe 3.2s ease-in-out infinite; }
-    #agy-gemini-pet-root .gp-head-group { transform-origin: 110px 128px; animation: gpHeadFloat 3.2s ease-in-out infinite; transition: transform 0.25s ease; }
-    #agy-gemini-pet-root .gp-hair-back { transform-origin: 110px 104px; animation: gpHairSway 3.6s ease-in-out infinite; }
-    #agy-gemini-pet-root .gp-tail-group { transform-origin: 138px 190px; animation: gpTailWag 3.4s ease-in-out infinite; }
-    #agy-gemini-pet-root .gp-ear-l { transform-origin: 64px 66px; transition: transform 0.18s ease; }
-    #agy-gemini-pet-root .gp-ear-r { transform-origin: 156px 66px; transition: transform 0.18s ease; }
-    #agy-gemini-pet-root .gp-ahoge { transform-origin: 96px 34px; animation: gpAhogeBob 2.6s ease-in-out infinite; }
-    #agy-gemini-pet-root .gp-star-clip { transform-origin: 158px 67px; animation: gpStarPulse 2.8s ease-in-out infinite; }
-    #agy-gemini-pet-root .gp-star-tassel { transform-origin: 162px 84px; animation: gpTasselSway 3.2s ease-in-out infinite; }
-    #agy-gemini-pet-root .gp-coattails { transform-origin: 110px 168px; animation: gpSkirtSway 3.4s ease-in-out infinite; }
-    #agy-gemini-pet-root .gp-arm-l { transform-origin: 84px 140px; transition: transform 0.22s ease; }
-    #agy-gemini-pet-root .gp-arm-r { transform-origin: 136px 140px; transition: transform 0.22s ease; }
-    #agy-gemini-pet-root .gp-legs-group { transform-origin: 110px 200px; }
-    #agy-gemini-pet-root .gp-shadow { transform-origin: 110px 248px; transition: transform 0.2s ease, opacity 0.2s ease; }
-
-    /* Blink & Ear Twitch */
-    #agy-gemini-pet-root .gp-eyelids { transform-origin: 110px 82px; transform: scaleY(0); transition: transform 0.08s ease; }
-    #agy-gemini-pet-root[data-blinking="true"] .gp-eyelids { transform: scaleY(1); }
-    #agy-gemini-pet-root[data-twitch="left"] .gp-ear-l { animation: gpEarTwitchL 0.34s ease-in-out; }
-    #agy-gemini-pet-root[data-twitch="right"] .gp-ear-r { animation: gpEarTwitchR 0.34s ease-in-out; }
-
-    /* Layer Toggles: Eyes / Mouth / Props / Festivals */
-    #agy-gemini-pet-root .gp-eye-layer,
-    #agy-gemini-pet-root .gp-mouth-layer,
-    #agy-gemini-pet-root .gp-prop-layer,
-    #agy-gemini-pet-root .gp-fest-layer { display: none; }
-
-    #agy-gemini-pet-root[data-eye="normal"] .gp-eye-normal { display: block; }
-    #agy-gemini-pet-root[data-eye="happy"] .gp-eye-happy { display: block; }
-    #agy-gemini-pet-root[data-eye="sleep"] .gp-eye-sleep { display: block; }
-    #agy-gemini-pet-root[data-eye="star"] .gp-eye-star { display: block; }
-    #agy-gemini-pet-root[data-eye="focus"] .gp-eye-focus { display: block; }
-    #agy-gemini-pet-root[data-eye="dizzy"] .gp-eye-dizzy { display: block; }
-    #agy-gemini-pet-root[data-eye="squint"] .gp-eye-squint { display: block; }
-    #agy-gemini-pet-root[data-eye="wide"] .gp-eye-wide { display: block; }
-
-    #agy-gemini-pet-root[data-mouth="cat"] .gp-mouth-cat { display: block; }
-    #agy-gemini-pet-root[data-mouth="happy"] .gp-mouth-happy { display: block; }
-    #agy-gemini-pet-root[data-mouth="o"] .gp-mouth-o { display: block; }
-    #agy-gemini-pet-root[data-mouth="wavy"] .gp-mouth-wavy { display: block; }
-    #agy-gemini-pet-root[data-mouth="munch"] .gp-mouth-munch { display: block; }
-
-    #agy-gemini-pet-root[data-prop="keyboard"] .gp-prop-keyboard { display: block; }
-    #agy-gemini-pet-root[data-prop="book"] .gp-prop-book { display: block; }
-    #agy-gemini-pet-root[data-prop="goggles"] .gp-prop-goggles { display: block; }
-    #agy-gemini-pet-root[data-prop="fish"] .gp-prop-fish { display: block; }
-    #agy-gemini-pet-root[data-prop="yarn"] .gp-prop-yarn { display: block; }
-    #agy-gemini-pet-root[data-prop="coffee"] .gp-prop-coffee { display: block; }
-    #agy-gemini-pet-root[data-prop="zzz"] .gp-prop-zzz { display: block; }
-    #agy-gemini-pet-root[data-prop="alert"] .gp-prop-alert { display: block; }
-    #agy-gemini-pet-root[data-prop="waiting"] .gp-prop-waiting { display: block; }
-    #agy-gemini-pet-root[data-prop="hearts"] .gp-prop-hearts { display: block; }
-    #agy-gemini-pet-root[data-prop="confetti"] .gp-prop-confetti { display: block; }
-    #agy-gemini-pet-root[data-prop="curious"] .gp-prop-curious { display: block; }
-
-    #agy-gemini-pet-root[data-festival="spring"] .gp-fest-spring { display: block; }
-    #agy-gemini-pet-root[data-festival="christmas"] .gp-fest-christmas { display: block; }
-    #agy-gemini-pet-root[data-festival="midautumn"] .gp-fest-midautumn { display: block; }
-    #agy-gemini-pet-root[data-festival="halloween"] .gp-fest-halloween { display: block; }
-    #agy-gemini-pet-root[data-festival="birthday"] .gp-fest-birthday { display: block; }
-    #agy-gemini-pet-root[data-festival="latenight"] .gp-fest-latenight { display: block; }
-
-    /* ---- Action Choreography ---- */
-    #agy-gemini-pet-root[data-mood="wave"] .gp-arm-r { animation: gpWaveArmR 0.62s ease-in-out infinite; }
-    #agy-gemini-pet-root[data-mood="wave"] .gp-head-group { animation: gpCuriousTilt 1.6s ease-in-out infinite; }
-    #agy-gemini-pet-root[data-mood="wave"] .gp-tail-group { animation: gpTailFast 0.8s ease-in-out infinite; }
-
-    #agy-gemini-pet-root[data-mood="stretch"] .gp-body-group { animation: gpStretchBody 2.6s ease-in-out infinite; }
-    #agy-gemini-pet-root[data-mood="stretch"] .gp-arm-l { animation: gpStretchArmL 2.6s ease-in-out infinite; }
-    #agy-gemini-pet-root[data-mood="stretch"] .gp-arm-r { animation: gpStretchArmR 2.6s ease-in-out infinite; }
-    #agy-gemini-pet-root[data-mood="stretch"] .gp-tail-group { animation: gpTailAlert 2.6s ease-in-out infinite; }
-
-    #agy-gemini-pet-root[data-mood="sleep"] .gp-body-group { animation: gpSleepBreathe 4.6s ease-in-out infinite; }
-    #agy-gemini-pet-root[data-mood="sleep"] .gp-head-group { animation: gpSleepNod 4.6s ease-in-out infinite; }
-    #agy-gemini-pet-root[data-mood="sleep"] .gp-tail-group { animation: gpTailSleep 5.2s ease-in-out infinite; }
-    #agy-gemini-pet-root[data-mood="sleep"] .gp-ahoge { animation: gpAhogeSleep 4.6s ease-in-out infinite; }
-
-    #agy-gemini-pet-root[data-mood="curious"] .gp-head-group { animation: gpCuriousTilt 2.4s ease-in-out infinite; }
-    #agy-gemini-pet-root[data-mood="curious"] .gp-ear-l { transform: rotate(-6deg); }
-    #agy-gemini-pet-root[data-mood="curious"] .gp-ear-r { transform: rotate(8deg); }
-
-    #agy-gemini-pet-root[data-mood="typing"] .gp-arm-l { animation: gpTypeArmL 0.24s ease-in-out infinite; }
-    #agy-gemini-pet-root[data-mood="typing"] .gp-arm-r { animation: gpTypeArmR 0.24s ease-in-out 0.12s infinite; }
-    #agy-gemini-pet-root[data-mood="typing"] .gp-head-group { animation: gpTypeHead 0.48s ease-in-out infinite; }
-    #agy-gemini-pet-root[data-mood="typing"] .gp-tail-group { animation: gpTailFast 0.9s ease-in-out infinite; }
-    #agy-gemini-pet-root[data-mood="typing"] .gp-star-clip { animation: gpStarPulseFast 0.8s ease-in-out infinite; }
-    #agy-gemini-pet-root[data-mood="typing"] .gp-kbd-glow { animation: gpKbdBlink 0.45s steps(2) infinite; }
-
-    #agy-gemini-pet-root[data-mood="reading"] .gp-head-group { animation: gpReadScan 2.6s ease-in-out infinite; }
-    #agy-gemini-pet-root[data-mood="reading"] .gp-star-clip { animation: gpStarSpin 4.2s linear infinite; }
-    #agy-gemini-pet-root[data-mood="reading"] .gp-arm-l { transform: translate(6px, 8px) rotate(-20deg); }
-    #agy-gemini-pet-root[data-mood="reading"] .gp-arm-r { transform: translate(-8px, 6px) rotate(18deg); }
-
-    #agy-gemini-pet-root[data-mood="tool"] .gp-head-group { animation: gpToolBob 1.1s ease-in-out infinite; }
-    #agy-gemini-pet-root[data-mood="tool"] .gp-arm-r { animation: gpWrenchArmR 0.72s ease-in-out infinite; }
-    #agy-gemini-pet-root[data-mood="tool"] .gp-gear-big { transform-origin: 176px 162px; animation: gpSpinCW 2.2s linear infinite; }
-    #agy-gemini-pet-root[data-mood="tool"] .gp-gear-small { transform-origin: 194px 179px; animation: gpSpinCCW 1.4s linear infinite; }
-    #agy-gemini-pet-root[data-mood="tool"] .gp-tail-group { animation: gpTailFast 1.2s ease-in-out infinite; }
-
-    #agy-gemini-pet-root[data-mood="waiting"] .gp-head-group { animation: gpWaitLook 2.2s ease-in-out infinite; }
-    #agy-gemini-pet-root[data-mood="waiting"] .gp-arm-r { animation: gpWaveArmR 1.05s ease-in-out infinite; }
-    #agy-gemini-pet-root[data-mood="waiting"] .gp-wait-sign { transform-origin: 162px 158px; animation: gpWaitSignBob 1.05s ease-in-out infinite; }
-
-    #agy-gemini-pet-root[data-mood="cheer"] .gp-body-group { animation: gpCheerJump 0.56s ease-in-out infinite; }
-    #agy-gemini-pet-root[data-mood="cheer"] .gp-head-group { animation: gpCheerJump 0.56s ease-in-out infinite; }
-    #agy-gemini-pet-root[data-mood="cheer"] .gp-arm-l { animation: gpCheerArmL 0.56s ease-in-out infinite; }
-    #agy-gemini-pet-root[data-mood="cheer"] .gp-arm-r { animation: gpCheerArmR 0.56s ease-in-out infinite; }
-    #agy-gemini-pet-root[data-mood="cheer"] .gp-tail-group { animation: gpTailFast 0.52s ease-in-out infinite; }
-    #agy-gemini-pet-root[data-mood="cheer"] .gp-star-clip { animation: gpStarPulseFast 0.6s ease-in-out infinite; }
-    #agy-gemini-pet-root[data-mood="cheer"] .gp-blush { opacity: 0.94; }
-
-    #agy-gemini-pet-root[data-mood="dizzy"] .gp-head-group { animation: gpDizzyShake 0.44s ease-in-out infinite; }
-    #agy-gemini-pet-root[data-mood="dizzy"] .gp-ear-l { transform: rotate(-20deg) translateY(5px); }
-    #agy-gemini-pet-root[data-mood="dizzy"] .gp-ear-r { transform: rotate(20deg) translateY(5px); }
-    #agy-gemini-pet-root[data-mood="dizzy"] .gp-spiral-l { transform-origin: 84px 96px; animation: gpSpinCW 1.1s linear infinite; }
-    #agy-gemini-pet-root[data-mood="dizzy"] .gp-spiral-r { transform-origin: 136px 96px; animation: gpSpinCCW 1.1s linear infinite; }
-    #agy-gemini-pet-root[data-mood="dizzy"] .gp-tail-group { animation: gpTailBristle 0.36s ease-in-out infinite; }
-    #agy-gemini-pet-root[data-mood="dizzy"] .gp-dizzy-orbit { transform-origin: 110px 42px; animation: gpDizzyOrbit 1.8s linear infinite; }
-
-    #agy-gemini-pet-root[data-mood="purr"] .gp-body-group { animation: gpPurrPulse 0.72s ease-in-out infinite; }
-    #agy-gemini-pet-root[data-mood="purr"] .gp-head-group { animation: gpPurrNuzzle 1.1s ease-in-out infinite; }
-    #agy-gemini-pet-root[data-mood="purr"] .gp-ear-l { transform: rotate(-10deg) translateY(2px); }
-    #agy-gemini-pet-root[data-mood="purr"] .gp-ear-r { transform: rotate(10deg) translateY(2px); }
-    #agy-gemini-pet-root[data-mood="purr"] .gp-blush { opacity: 0.96; }
-
-    #agy-gemini-pet-root[data-mood="feed"] .gp-head-group { animation: gpMunchHead 0.36s ease-in-out infinite; }
-    #agy-gemini-pet-root[data-mood="feed"] .gp-arm-l { transform: translate(10px, 2px) rotate(-14deg); }
-    #agy-gemini-pet-root[data-mood="feed"] .gp-arm-r { transform: translate(-18px, -4px) rotate(32deg); }
-    #agy-gemini-pet-root[data-mood="feed"] .gp-fish-item { transform-origin: 110px 142px; animation: gpFishMunch 0.36s ease-in-out infinite; }
-    #agy-gemini-pet-root[data-mood="feed"] .gp-mouth-munch-el { transform-origin: 110px 114px; animation: gpMouthChomp 0.36s ease-in-out infinite; }
-    #agy-gemini-pet-root[data-mood="feed"] .gp-blush { opacity: 0.88; }
-
-    #agy-gemini-pet-root[data-mood="yarn"] .gp-arm-l { animation: gpBatArmL 0.48s ease-in-out infinite; }
-    #agy-gemini-pet-root[data-mood="yarn"] .gp-yarn-ball { transform-origin: 36px 220px; animation: gpYarnBounce 0.48s ease-in-out infinite; }
-    #agy-gemini-pet-root[data-mood="yarn"] .gp-head-group { animation: gpYarnLook 0.96s ease-in-out infinite; }
-    #agy-gemini-pet-root[data-mood="yarn"] .gp-tail-group { animation: gpTailFast 0.7s ease-in-out infinite; }
-
-    #agy-gemini-pet-root[data-mood="coffee"] .gp-head-group { animation: gpPurrNuzzle 2.2s ease-in-out infinite; }
-    #agy-gemini-pet-root[data-mood="coffee"] .gp-arm-r { transform: translate(-14px, -6px) rotate(26deg); }
-    #agy-gemini-pet-root[data-mood="coffee"] .gp-steam-1 { animation: gpFloatUp 2.2s ease-out infinite; }
-    #agy-gemini-pet-root[data-mood="coffee"] .gp-steam-2 { animation: gpFloatUp 2.2s ease-out 0.9s infinite; }
-
-    #agy-gemini-pet-root[data-mood="roam"] .gp-body-group { animation: gpWalkBounce 0.36s ease-in-out infinite; }
-    #agy-gemini-pet-root[data-mood="roam"] .gp-head-group { animation: gpWalkBounce 0.36s ease-in-out infinite; }
-    #agy-gemini-pet-root[data-mood="roam"] .gp-arm-r { animation: gpWalkArm 0.36s ease-in-out infinite; }
-
-    #agy-gemini-pet-root[data-mood="drag"] .gp-legs-group { animation: gpDangleLegs 0.36s ease-in-out infinite; }
-    #agy-gemini-pet-root[data-mood="drag"] .gp-arm-l { transform: translate(-4px, -8px) rotate(18deg); }
-    #agy-gemini-pet-root[data-mood="drag"] .gp-arm-r { transform: translate(4px, -10px) rotate(-22deg); }
-    #agy-gemini-pet-root[data-mood="drag"] .gp-shadow { transform: scale(0.5); opacity: 0.22; }
-    #agy-gemini-pet-root[data-mood="drag"] .gp-tail-group { animation: gpTailFast 0.6s ease-in-out infinite; }
-
-    #agy-gemini-pet-root[data-tucked="true"] .gp-svg-wrap { transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1); }
-    #agy-gemini-pet-root[data-tucked="true"][data-dock="right"] .gp-svg-wrap { transform: translateX(48%) rotate(-14deg); }
-    #agy-gemini-pet-root[data-tucked="true"][data-dock="left"] .gp-svg-wrap { transform: translateX(-48%) rotate(14deg); }
-    #agy-gemini-pet-root[data-tucked="true"][data-dock="right"]:hover .gp-svg-wrap { transform: translateX(30%) rotate(-9deg); }
-    #agy-gemini-pet-root[data-tucked="true"][data-dock="left"]:hover .gp-svg-wrap { transform: translateX(-30%) rotate(9deg); }
-
-    /* Floating Prop & Festival Micro-Animations */
-    #agy-gemini-pet-root .gp-zzz-1 { animation: gpFloatUp 2.6s ease-in-out infinite; }
-    #agy-gemini-pet-root .gp-zzz-2 { animation: gpFloatUp 2.6s ease-in-out 0.8s infinite; }
-    #agy-gemini-pet-root .gp-zzz-3 { animation: gpFloatUp 2.6s ease-in-out 1.6s infinite; }
-    #agy-gemini-pet-root .gp-heart-1 { animation: gpFloatUp 1.6s ease-out infinite; }
-    #agy-gemini-pet-root .gp-heart-2 { animation: gpFloatUp 1.6s ease-out 0.55s infinite; }
-    #agy-gemini-pet-root .gp-heart-3 { animation: gpFloatUp 1.6s ease-out 1.1s infinite; }
-    #agy-gemini-pet-root .gp-confetti-el { animation: gpConfettiFloat 1.5s ease-out infinite; }
-    #agy-gemini-pet-root .gp-snow-1 { animation: gpSnowFall 3.0s linear infinite; }
-    #agy-gemini-pet-root .gp-snow-2 { animation: gpSnowFall 3.4s linear 1.1s infinite; }
-    #agy-gemini-pet-root .gp-snow-3 { animation: gpSnowFall 2.8s linear 2.0s infinite; }
-    #agy-gemini-pet-root .gp-lantern { transform-origin: 19px 26px; animation: gpTasselSway 2.8s ease-in-out infinite; }
-    #agy-gemini-pet-root .gp-pumpkin { animation: gpStarFloat 2.4s ease-in-out infinite; }
-    #agy-gemini-pet-root .gp-ghost { animation: gpStarFloat 2.0s ease-in-out 0.6s infinite; }
-
-    /* ---- Speech Bubble ---- */
-    #agy-gemini-pet-root .gp-bubble {
-      position: absolute;
-      left: 50%;
-      bottom: calc(100% + 6px);
-      transform: translate(-50%, 6px) scale(0.95);
-      width: max-content;
-      min-width: 96px;
-      max-width: 268px;
-      padding: 7px 12px;
-      border-radius: 13px;
-      background: var(--gp-surface);
-      color: var(--gp-text);
-      border: 1px solid var(--gp-border);
-      box-shadow: var(--gp-shadow);
-      backdrop-filter: blur(10px);
-      -webkit-backdrop-filter: blur(10px);
-      font-size: 12px;
-      line-height: 1.48;
-      font-weight: 500;
-      text-align: left;
-      text-wrap: balance;
-      pointer-events: none;
-      opacity: 0;
-      transition: opacity 0.2s ease, bottom 0.18s ease, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
-      z-index: 4;
-      white-space: normal;
-      overflow-wrap: break-word;
-    }
-    /* Dodge hover micro-quickbar cleanly with zero overlap */
-    #agy-gemini-pet-root[data-hovered="true"]:not([data-dragging="true"]):not([data-tucked="true"]) .gp-bubble:not([data-pos="below"]) {
-      bottom: calc(100% + 44px);
-    }
-    #agy-gemini-pet-root .gp-bubble::after {
-      content: "";
-      position: absolute;
-      left: var(--gp-tail-x, 50%);
-      bottom: -6px;
-      width: 10px;
-      height: 10px;
-      background: var(--gp-surface);
-      border-right: 1px solid var(--gp-border);
-      border-bottom: 1px solid var(--gp-border);
-      transform: translateX(-50%) rotate(45deg);
-    }
-    #agy-gemini-pet-root .gp-bubble[data-pos="below"] {
-      bottom: auto;
-      top: calc(100% + 6px);
-      transform: translate(-50%, -6px) scale(0.95);
-    }
-    #agy-gemini-pet-root .gp-bubble[data-pos="below"]::after {
-      bottom: auto;
-      top: -6px;
-      border-right: none;
-      border-bottom: none;
-      border-left: 1px solid var(--gp-border);
-      border-top: 1px solid var(--gp-border);
-    }
-    #agy-gemini-pet-root .gp-bubble.is-on {
-      opacity: 1;
-      transform: translate(var(--gp-shift-x, -50%), 0) scale(1);
-    }
-    #agy-gemini-pet-root .gp-bubble-badge {
-      display: inline-block;
-      margin-right: 4px;
-      color: var(--gp-accent);
-      font-weight: 700;
-    }
-
-    /* ---- Hover Micro Quick-Dock ---- */
-    #agy-gemini-pet-root .gp-quickbar {
-      position: absolute;
-      left: 50%;
-      top: -2px;
-      transform: translate(-50%, -100%) translateY(4px);
-      display: flex;
-      align-items: center;
-      gap: 2px;
-      padding: 3px 5px;
-      border-radius: 999px;
-      background: var(--gp-surface);
-      border: 1px solid var(--gp-border);
-      box-shadow: var(--gp-shadow);
-      backdrop-filter: blur(8px);
-      -webkit-backdrop-filter: blur(8px);
-      pointer-events: none;
-      opacity: 0;
-      transition: opacity 0.18s ease, transform 0.18s ease;
-      z-index: 6;
-    }
-    /* Invisible pointer bridge between pet top and quickbar so hover never drops */
-    #agy-gemini-pet-root .gp-quickbar::after {
-      content: "";
-      position: absolute;
-      left: -8px;
-      right: -8px;
-      top: 100%;
-      height: 18px;
-    }
-    #agy-gemini-pet-root[data-hovered="true"]:not([data-dragging="true"]):not([data-tucked="true"]) .gp-quickbar {
-      opacity: 1;
-      pointer-events: auto;
-      transform: translate(-50%, -100%) translateY(-2px);
-    }
-    #agy-gemini-pet-root .gp-qbtn {
-      width: 24px;
-      height: 24px;
-      border: 0;
-      border-radius: 999px;
-      background: transparent;
-      color: var(--gp-text);
-      font-size: 12px;
-      line-height: 1;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      cursor: pointer;
-      padding: 0;
-      transition: background 0.14s ease, transform 0.14s ease, color 0.14s ease;
-    }
-    #agy-gemini-pet-root .gp-qbtn:hover,
-    #agy-gemini-pet-root .gp-qbtn:focus-visible {
-      background: var(--gp-surface-hover);
-      color: var(--gp-accent);
-      transform: scale(1.1);
-      outline: none;
-    }
-
-    #agy-gemini-pet-root .gp-peek-tag {
-      position: absolute;
-      top: 46%;
-      transform: translateY(-50%);
-      padding: 3px 8px;
-      border-radius: 999px;
-      background: var(--gp-surface);
-      border: 1px solid var(--gp-border);
-      box-shadow: var(--gp-shadow);
-      color: var(--gp-text);
-      font-size: 11px;
-      font-weight: 600;
-      white-space: nowrap;
-      pointer-events: none;
-      opacity: 0;
-      transition: opacity 0.16s ease;
-    }
-    #agy-gemini-pet-root[data-tucked="true"][data-dock="right"] .gp-peek-tag { right: 86%; }
-    #agy-gemini-pet-root[data-tucked="true"][data-dock="left"] .gp-peek-tag { left: 86%; }
-    #agy-gemini-pet-root[data-tucked="true"]:hover .gp-peek-tag { opacity: 1; }
-
-    /* ---- Quick Interaction & Festival Context Menu ---- */
-    #agy-gemini-pet-menu {
-      --gp-m-bg: rgba(252, 250, 245, 0.98);
-      --gp-m-hover: rgba(110, 106, 242, 0.12);
-      --gp-m-border: rgba(45, 39, 92, 0.13);
-      --gp-m-text: #1B1A26;
-      --gp-m-muted: #6F6C74;
-      --gp-m-accent: #6E6AF2;
-      --gp-m-shadow: 0 18px 46px rgba(24, 22, 54, 0.22), 0 2px 8px rgba(24, 22, 54, 0.08);
-      position: fixed;
-      z-index: 9940;
-      width: 244px;
-      max-height: min(78vh, 560px);
-      overflow-y: auto;
-      padding: 6px;
-      border-radius: 14px;
-      background: var(--gp-m-bg);
-      color: var(--gp-m-text);
-      border: 1px solid var(--gp-m-border);
-      box-shadow: var(--gp-m-shadow);
-      backdrop-filter: blur(12px);
-      -webkit-backdrop-filter: blur(12px);
-      font: 12px/1.4 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
-      user-select: none;
-      animation: gpMenuPop 0.14s cubic-bezier(0.16, 1, 0.3, 1) both;
-      scrollbar-width: thin;
-      scrollbar-color: rgba(128, 128, 148, 0.32) transparent;
-    }
-    #agy-gemini-pet-menu::-webkit-scrollbar { width: 6px; height: 6px; }
-    #agy-gemini-pet-menu::-webkit-scrollbar-track { background: transparent; }
-    #agy-gemini-pet-menu::-webkit-scrollbar-thumb {
-      background: rgba(128, 128, 148, 0.28);
-      border-radius: 999px;
-    }
-    #agy-gemini-pet-menu::-webkit-scrollbar-thumb:hover {
-      background: rgba(128, 128, 180, 0.5);
-    }
-    body.theme-dark #agy-gemini-pet-menu,
-    html.dark #agy-gemini-pet-menu,
-    html.theme-dark #agy-gemini-pet-menu,
-    body.dark #agy-gemini-pet-menu,
-    .vscode-dark #agy-gemini-pet-menu {
-      --gp-m-bg: rgba(34, 33, 31, 0.97);
-      --gp-m-hover: rgba(158, 150, 255, 0.16);
-      --gp-m-border: rgba(236, 233, 226, 0.15);
-      --gp-m-text: #ECE9E2;
-      --gp-m-muted: #A19D93;
-      --gp-m-accent: #9E96FF;
-      --gp-m-shadow: 0 22px 54px rgba(0, 0, 0, 0.64);
-    }
-    #agy-gemini-pet-menu * { box-sizing: border-box; }
-    #agy-gemini-pet-menu .gp-m-header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 6px 8px 7px;
-      border-bottom: 1px solid var(--gp-m-border);
-      margin-bottom: 4px;
-    }
-    #agy-gemini-pet-menu .gp-m-title { font-weight: 700; font-size: 12.5px; display: flex; align-items: center; gap: 5px; }
-    #agy-gemini-pet-menu .gp-m-affinity { font-size: 11px; color: var(--gp-m-accent); font-weight: 600; font-variant-numeric: tabular-nums; }
-    #agy-gemini-pet-menu .gp-m-sec { padding: 5px 8px 3px; font-size: 10.5px; font-weight: 600; letter-spacing: 0.04em; color: var(--gp-m-muted); text-transform: uppercase; }
-    #agy-gemini-pet-menu .gp-m-sep { height: 1px; background: var(--gp-m-border); margin: 4px 6px; }
-    #agy-gemini-pet-menu .gp-m-item {
-      width: 100%;
-      border: 0;
-      background: transparent;
-      color: inherit;
-      font: inherit;
-      text-align: left;
-      padding: 5.5px 9px;
-      border-radius: 8px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      cursor: pointer;
-      transition: background 0.12s ease, color 0.12s ease;
-    }
-    #agy-gemini-pet-menu .gp-m-item:hover,
-    #agy-gemini-pet-menu .gp-m-item:focus-visible { background: var(--gp-m-hover); color: var(--gp-m-accent); outline: none; }
-    #agy-gemini-pet-menu .gp-m-check { font-size: 11px; font-weight: 700; color: var(--gp-m-accent); }
-    #agy-gemini-pet-menu .gp-m-pills { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 3px 6px 5px; }
-    #agy-gemini-pet-menu .gp-m-pill {
-      border: 1px solid var(--gp-m-border);
-      background: transparent;
-      color: inherit;
-      border-radius: 7px;
-      padding: 4px 0;
-      font: 500 11.5px system-ui, sans-serif;
-      cursor: pointer;
-      transition: all 0.12s ease;
-    }
-    #agy-gemini-pet-menu .gp-m-pill:hover { border-color: var(--gp-m-accent); color: var(--gp-m-accent); }
-    #agy-gemini-pet-menu .gp-m-pill[data-active="true"] { background: var(--gp-m-accent); border-color: var(--gp-m-accent); color: #ffffff; }
-    #agy-gemini-pet-menu .gp-m-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; padding: 2px 4px; }
-    #agy-gemini-pet-menu .gp-m-chip {
-      border: 1px solid transparent;
-      background: transparent;
-      color: inherit;
-      border-radius: 7px;
-      padding: 4.5px 6px;
-      font: 500 11px system-ui, sans-serif;
-      text-align: left;
-      cursor: pointer;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
-    }
-    #agy-gemini-pet-menu .gp-m-chip:hover { background: var(--gp-m-hover); color: var(--gp-m-accent); }
-    #agy-gemini-pet-menu .gp-m-chip[data-active="true"] { border-color: var(--gp-m-accent); background: var(--gp-m-hover); color: var(--gp-m-accent); }
-
-    /* ---- Particle Burst Layer ---- */
-    #agy-gemini-pet-particles { position: fixed; inset: 0; z-index: 9930; pointer-events: none; overflow: hidden; }
-    .gp-particle { position: fixed; left: 0; top: 0; pointer-events: none; will-change: transform, opacity; font-weight: 700; line-height: 1; }
-
-    /* ---- Keyframes ---- */
-    @keyframes gpBreathe { 0%, 100% { transform: scale(1, 1); } 50% { transform: scale(1.018, 0.985); } }
-    @keyframes gpHeadFloat { 0%, 100% { transform: translateY(0px) rotate(0deg); } 50% { transform: translateY(1.8px) rotate(0.9deg); } }
-    @keyframes gpHairSway { 0%, 100% { transform: rotate(-1.2deg); } 50% { transform: rotate(1.4deg); } }
-    @keyframes gpSkirtSway { 0%, 100% { transform: rotate(-1.5deg); } 50% { transform: rotate(1.5deg); } }
-    @keyframes gpTailWag { 0%, 100% { transform: rotate(-7deg); } 50% { transform: rotate(9deg); } }
-    @keyframes gpTailFast { 0%, 100% { transform: rotate(-15deg); } 50% { transform: rotate(17deg); } }
-    @keyframes gpTailSleep { 0%, 100% { transform: rotate(-14deg); } 50% { transform: rotate(-9deg); } }
-    @keyframes gpTailAlert { 0%, 100% { transform: rotate(-10deg); } 50% { transform: rotate(-24deg) scaleY(1.06); } }
-    @keyframes gpTailBristle { 0%, 100% { transform: rotate(-22deg) scale(1.05); } 50% { transform: rotate(-12deg) scale(1.1); } }
-    @keyframes gpAhogeBob { 0%, 100% { transform: rotate(-4deg); } 50% { transform: rotate(9deg); } }
-    @keyframes gpAhogeSleep { 0%, 100% { transform: rotate(-14deg); } 50% { transform: rotate(-9deg); } }
-    @keyframes gpEarTwitchL { 0%, 100% { transform: rotate(0deg); } 35% { transform: rotate(-14deg); } 70% { transform: rotate(4deg); } }
-    @keyframes gpEarTwitchR { 0%, 100% { transform: rotate(0deg); } 35% { transform: rotate(14deg); } 70% { transform: rotate(-4deg); } }
-    @keyframes gpStarPulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.07); } }
-    @keyframes gpStarPulseFast { 0%, 100% { transform: scale(0.96); } 50% { transform: scale(1.16); } }
-    @keyframes gpStarSpin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
-    @keyframes gpTasselSway { 0%, 100% { transform: rotate(-6deg); } 50% { transform: rotate(7deg); } }
-    @keyframes gpWaveArmR { 0%, 100% { transform: translate(4px, -18px) rotate(-52deg); } 50% { transform: translate(8px, -24px) rotate(-86deg); } }
-    @keyframes gpWaitSignBob { 0%, 100% { transform: rotate(-6deg) translateY(0px); } 50% { transform: rotate(8deg) translateY(-5px); } }
-    @keyframes gpStretchBody { 0%, 100% { transform: scale(1, 1); } 40%, 60% { transform: scale(1.06, 0.92) translateY(3px); } }
-    @keyframes gpStretchArmL { 0%, 100% { transform: rotate(0deg); } 40%, 60% { transform: translate(-6px, -14px) rotate(48deg); } }
-    @keyframes gpStretchArmR { 0%, 100% { transform: rotate(0deg); } 40%, 60% { transform: translate(6px, -18px) rotate(-62deg); } }
-    @keyframes gpSleepBreathe { 0%, 100% { transform: scale(1.03, 0.96) translateY(3px); } 50% { transform: scale(1.07, 0.92) translateY(5px); } }
-    @keyframes gpSleepNod { 0%, 100% { transform: translateY(7px) rotate(-6deg); } 50% { transform: translateY(10px) rotate(-9deg); } }
-    @keyframes gpCuriousTilt { 0%, 100% { transform: rotate(-11deg) translateY(-1px); } 50% { transform: rotate(9deg) translateY(-2px); } }
-    @keyframes gpTypeArmL { 0%, 100% { transform: translate(11px, 16px) rotate(-32deg); } 50% { transform: translate(11px, 21px) rotate(-20deg); } }
-    @keyframes gpTypeArmR { 0%, 100% { transform: translate(-15px, 6px) rotate(34deg); } 50% { transform: translate(-15px, 12px) rotate(22deg); } }
-    @keyframes gpTypeHead { 0%, 100% { transform: translateY(2px) rotate(-2deg); } 50% { transform: translateY(4px) rotate(2deg); } }
-    @keyframes gpKbdBlink { 0% { opacity: 0.58; } 100% { opacity: 1; } }
-    @keyframes gpReadScan { 0%, 100% { transform: translateY(3px) rotate(-4deg); } 50% { transform: translateY(3px) rotate(4deg); } }
-    @keyframes gpToolBob { 0%, 100% { transform: translateY(0px) rotate(-2deg); } 50% { transform: translateY(2.5px) rotate(3deg); } }
-    @keyframes gpWrenchArmR { 0%, 100% { transform: translate(1px, -6px) rotate(-24deg); } 50% { transform: translate(4px, -12px) rotate(-44deg); } }
-    @keyframes gpSpinCW { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
-    @keyframes gpSpinCCW { from { transform: rotate(0deg); } to { transform: rotate(-360deg); } }
-    @keyframes gpWaitLook { 0%, 100% { transform: rotate(-6deg); } 50% { transform: rotate(6deg) translateY(-2px); } }
-    @keyframes gpCheerJump { 0%, 100% { transform: translateY(0px) scale(1.02, 0.97); } 45% { transform: translateY(-11px) scale(0.98, 1.04); } }
-    @keyframes gpCheerArmL { 0%, 100% { transform: rotate(16deg); } 50% { transform: translate(-2px, -4px) rotate(34deg); } }
-    @keyframes gpCheerArmR { 0%, 100% { transform: rotate(-28deg); } 50% { transform: translate(2px, -6px) rotate(-52deg); } }
-    @keyframes gpDizzyShake { 0%, 100% { transform: translateX(-2.5px) rotate(-5deg); } 50% { transform: translateX(2.5px) rotate(5deg); } }
-    @keyframes gpDizzyOrbit { 0%, 100% { transform: rotate(-9deg) translateY(0px); } 50% { transform: rotate(9deg) translateY(-3px); } }
-    @keyframes gpPurrPulse { 0%, 100% { transform: scale(1.02, 0.98); } 50% { transform: scale(1.05, 0.95); } }
-    @keyframes gpPurrNuzzle { 0%, 100% { transform: translateY(2px) rotate(-5deg); } 50% { transform: translateY(4px) rotate(5deg); } }
-    @keyframes gpMunchHead { 0%, 100% { transform: translateY(0px); } 50% { transform: translateY(3px); } }
-    @keyframes gpFishMunch { 0%, 100% { transform: translateY(0px) rotate(-4deg); } 50% { transform: translateY(-4px) rotate(4deg); } }
-    @keyframes gpMouthChomp { 0%, 100% { transform: scaleY(0.55); } 50% { transform: scaleY(1.18); } }
-    @keyframes gpBatArmL { 0%, 100% { transform: translate(-6px, 8px) rotate(16deg); } 50% { transform: translate(-14px, 14px) rotate(38deg); } }
-    @keyframes gpYarnBounce { 0%, 100% { transform: translate(0px, 0px) rotate(0deg); } 45% { transform: translate(-8px, -14px) rotate(-65deg); } }
-    @keyframes gpYarnLook { 0%, 100% { transform: rotate(-9deg) translateY(2px); } 50% { transform: rotate(-3deg) translateY(-1px); } }
-    @keyframes gpWalkBounce { 0%, 100% { transform: translateY(0px); } 50% { transform: translateY(-5px); } }
-    @keyframes gpWalkArm { 0%, 100% { transform: rotate(-8deg); } 50% { transform: rotate(12deg); } }
-    @keyframes gpDangleLegs { 0%, 100% { transform: rotate(-6deg); } 50% { transform: rotate(6deg); } }
-    @keyframes gpStarFloat { 0%, 100% { transform: translateY(0px); } 50% { transform: translateY(-5px); } }
-    @keyframes gpFloatUp { 0% { opacity: 0; transform: translateY(8px) scale(0.74); } 25% { opacity: 1; } 100% { opacity: 0; transform: translateY(-22px) scale(1.1); } }
-    @keyframes gpConfettiFloat { 0% { opacity: 0; transform: translateY(6px) scale(0.6) rotate(0deg); } 30% { opacity: 1; } 100% { opacity: 0; transform: translateY(-26px) scale(1.15) rotate(120deg); } }
-    @keyframes gpSnowFall { 0% { opacity: 0; transform: translate(0px, -10px); } 20% { opacity: 0.95; } 100% { opacity: 0; transform: translate(-12px, 56px); } }
-    @keyframes gpMenuPop { from { opacity: 0.92; transform: scale(0.97) translateY(3px); } to { opacity: 1; transform: scale(1) translateY(0); } }
-
-    @media (prefers-reduced-motion: reduce) {
-      #agy-gemini-pet-root *, #agy-gemini-pet-menu { animation: none !important; transition: none !important; }
-    }
-  `;
-  (document.head || document.documentElement).appendChild(style);
-
-  // ---- Original High-Craft Layered Vector SVG: Chibi Heterochromia Neko Gemini-chan ----
-  const GEMINI_CHAN_SVG = `
-    <svg class="gp-svg" viewBox="0 0 236 260" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-      <defs>
-        <radialGradient id="gpAuraGlow" cx="50%" cy="46%" r="52%">
-          <stop offset="0%" stop-color="#8A82FF" stop-opacity="0.44"/>
-          <stop offset="55%" stop-color="#C982F5" stop-opacity="0.20"/>
-          <stop offset="100%" stop-color="#C982F5" stop-opacity="0"/>
-        </radialGradient>
-        <!-- Signature Periwinkle-Blue -> Orchid-Violet -> Cotton-Candy Lavender Hair -->
-        <linearGradient id="gpHairBackGrad" x1="20%" y1="0%" x2="80%" y2="100%">
-          <stop offset="0%" stop-color="#6B79ED"/>
-          <stop offset="46%" stop-color="#9A7BF2"/>
-          <stop offset="78%" stop-color="#CB84F5"/>
-          <stop offset="100%" stop-color="#E799FA"/>
-        </linearGradient>
-        <linearGradient id="gpHairFrontGrad" x1="18%" y1="0%" x2="82%" y2="100%">
-          <stop offset="0%" stop-color="#7684F4"/>
-          <stop offset="52%" stop-color="#8F82F3"/>
-          <stop offset="100%" stop-color="#BC86F5"/>
-        </linearGradient>
-        <linearGradient id="gpEarGrad" x1="20%" y1="0%" x2="80%" y2="100%">
-          <stop offset="0%" stop-color="#8C7AF0"/>
-          <stop offset="60%" stop-color="#757EEF"/>
-          <stop offset="100%" stop-color="#9E8BF5"/>
-        </linearGradient>
-        <linearGradient id="gpInnerEarPink" x1="0%" y1="0%" x2="0%" y2="100%">
-          <stop offset="0%" stop-color="#F29DB9"/>
-          <stop offset="100%" stop-color="#FAD4E2"/>
-        </linearGradient>
-        <linearGradient id="gpTailGrad" x1="0%" y1="100%" x2="100%" y2="0%">
-          <stop offset="0%" stop-color="#7B6FE8"/>
-          <stop offset="42%" stop-color="#B084F4"/>
-          <stop offset="76%" stop-color="#9AA6FA"/>
-          <stop offset="100%" stop-color="#9AC8FF"/>
-        </linearGradient>
-        <linearGradient id="gpSkinGrad" x1="50%" y1="0%" x2="50%" y2="100%">
-          <stop offset="0%" stop-color="#FFF7F1"/>
-          <stop offset="78%" stop-color="#FFF1E7"/>
-          <stop offset="100%" stop-color="#F8DFD2"/>
-        </linearGradient>
-        <!-- Signature Heterochromia: Viewer Left = Magenta-Pink, Viewer Right = Warm Amber-Gold -->
-        <linearGradient id="gpEyePink" x1="0%" y1="0%" x2="0%" y2="100%">
-          <stop offset="0%" stop-color="#4A1142"/>
-          <stop offset="38%" stop-color="#AE2476"/>
-          <stop offset="76%" stop-color="#EC5CA7"/>
-          <stop offset="100%" stop-color="#FFB6DE"/>
-        </linearGradient>
-        <linearGradient id="gpEyeAmber" x1="0%" y1="0%" x2="0%" y2="100%">
-          <stop offset="0%" stop-color="#4E270E"/>
-          <stop offset="38%" stop-color="#B86B1A"/>
-          <stop offset="76%" stop-color="#F4BC41"/>
-          <stop offset="100%" stop-color="#FFF099"/>
-        </linearGradient>
-        <!-- Holographic Iridescent Starlight & Platform Sole -->
-        <linearGradient id="gpHoloCyanPink" x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stop-color="#A8F5FF"/>
-          <stop offset="35%" stop-color="#93B7FF"/>
-          <stop offset="70%" stop-color="#D794FF"/>
-          <stop offset="100%" stop-color="#FFAFE0"/>
-        </linearGradient>
-        <linearGradient id="gpHoloSole" x1="0%" y1="0%" x2="100%" y2="0%">
-          <stop offset="0%" stop-color="#8A76E8"/>
-          <stop offset="32%" stop-color="#9CEFFF"/>
-          <stop offset="68%" stop-color="#E2A4FF"/>
-          <stop offset="100%" stop-color="#8B7CE8"/>
-        </linearGradient>
-        <linearGradient id="gpDressIndigo" x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stop-color="#3A3474"/>
-          <stop offset="55%" stop-color="#292458"/>
-          <stop offset="100%" stop-color="#1E1A44"/>
-        </linearGradient>
-        <linearGradient id="gpRibbonPurple" x1="0%" y1="0%" x2="100%" y2="0%">
-          <stop offset="0%" stop-color="#906AF0"/>
-          <stop offset="50%" stop-color="#C98BFF"/>
-          <stop offset="100%" stop-color="#877CF2"/>
-        </linearGradient>
-        <linearGradient id="gpGold" x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stop-color="#FFF0A8"/>
-          <stop offset="55%" stop-color="#E8B85B"/>
-          <stop offset="100%" stop-color="#B87E3B"/>
-        </linearGradient>
-        <linearGradient id="gpGoggleLens" x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stop-color="#76EEFF" stop-opacity="0.34"/>
-          <stop offset="100%" stop-color="#8B72F6" stop-opacity="0.40"/>
-        </linearGradient>
-        <linearGradient id="gpFishGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stop-color="#FFE28F"/>
-          <stop offset="55%" stop-color="#F2A455"/>
-          <stop offset="100%" stop-color="#D97252"/>
-        </linearGradient>
-        <linearGradient id="gpYarnGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stop-color="#79A9FF"/>
-          <stop offset="55%" stop-color="#9D76F2"/>
-          <stop offset="100%" stop-color="#EB80B2"/>
-        </linearGradient>
-        <radialGradient id="gpMoonGlow" cx="50%" cy="50%" r="50%">
-          <stop offset="0%" stop-color="#FFF8C4" stop-opacity="0.92"/>
-          <stop offset="68%" stop-color="#FFE082" stop-opacity="0.45"/>
-          <stop offset="100%" stop-color="#FFE082" stop-opacity="0"/>
-        </radialGradient>
-        <radialGradient id="gpWarmLamp" cx="50%" cy="50%" r="50%">
-          <stop offset="0%" stop-color="#FFD88A" stop-opacity="0.52"/>
-          <stop offset="100%" stop-color="#FFD88A" stop-opacity="0"/>
-        </radialGradient>
-      </defs>
-
-      <!-- Soft Starlight Ambient Glow -->
-      <circle class="gp-dark-aura" cx="110" cy="122" r="88" fill="url(#gpAuraGlow)"/>
-
-      <!-- Festival Background Auras (Mid-Autumn Moon / Late-Night Warm Lamp) -->
-      <g class="gp-fest-layer gp-fest-midautumn">
-        <circle cx="110" cy="76" r="72" fill="url(#gpMoonGlow)"/>
-        <circle cx="42" cy="48" r="22" fill="#FFF4B0" stroke="#E8B85B" stroke-width="1.8"/>
-        <circle cx="36" cy="44" r="3" fill="#F2D27A" opacity="0.55"/>
-        <circle cx="48" cy="54" r="4.5" fill="#F2D27A" opacity="0.45"/>
-      </g>
-      <g class="gp-fest-layer gp-fest-latenight">
-        <circle cx="110" cy="128" r="86" fill="url(#gpWarmLamp)"/>
-        <path d="M 38 30 A 13 13 0 1 0 51 44 A 10 10 0 1 1 38 30 Z" fill="#FFE08A" stroke="#C9923C" stroke-width="1.4"/>
-      </g>
-
-      <!-- Ground Contact Shadow -->
-      <ellipse class="gp-shadow" cx="110" cy="249" rx="44" ry="7.5" fill="rgba(32, 26, 68, 0.22)"/>
-
-      <!-- 2. Lush Long Wavy Periwinkle-to-Pink Back Hair -->
-      <g class="gp-hair-back">
-        <!-- Left cascading waves -->
-        <path d="M 64 84 C 42 96, 30 118, 20 132 C 14 140, 26 144, 34 139 C 22 156, 14 176, 26 190 C 33 198, 46 190, 46 181 C 44 195, 56 202, 68 194 C 77 188, 78 168, 80 152 Z"
-              fill="url(#gpHairBackGrad)" stroke="#3B2D4E" stroke-width="2.4" stroke-linejoin="round"/>
-        <!-- Right cascading waves (framed to let the big fluffy cat tail shine prominently!) -->
-        <path d="M 156 84 C 174 96, 187 116, 195 130 C 200 138, 188 142, 180 137 C 190 152, 191 171, 179 183 C 172 190, 163 185, 160 175 C 158 187, 148 194, 140 185 L 138 148 Z"
-              fill="url(#gpHairBackGrad)" stroke="#3B2D4E" stroke-width="2.4" stroke-linejoin="round"/>
-        <!-- Inner volume & curl lines -->
-        <path d="M 38 146 C 32 162, 34 178, 43 182 M 54 150 C 49 166, 52 182, 62 184 M 172 142 C 177 156, 175 170, 167 174"
-              fill="none" stroke="#6E5AC4" stroke-width="1.6" stroke-linecap="round" opacity="0.52"/>
-      </g>
-
-      <!-- 1. Fluffy Blue-Violet Gradient Big Cat Tail (Proudly Sweeping Out to Viewer Right with Sky-Blue Tip!) -->
-      <g class="gp-tail-group">
-        <path d="M 136 186 C 172 204, 218 190, 224 154 C 228 128, 206 112, 188 122 C 178 128, 177 142, 188 146 C 196 148, 202 142, 204 152 C 206 170, 182 184, 140 176 Z"
-              fill="url(#gpTailGrad)" stroke="#3B2D4E" stroke-width="2.5" stroke-linejoin="round"/>
-        <!-- Fluffy sky-blue tail tip fur highlights -->
-        <path d="M 192 121 C 201 117, 212 120, 217 128" fill="none" stroke="#CBE7FF" stroke-width="2.8" stroke-linecap="round" opacity="0.9"/>
-        <path d="M 183 132 L 178 136 L 185 140" fill="#A6CEFF" stroke="#3B2D4E" stroke-width="1.8" stroke-linejoin="round"/>
-        <path d="M 214 148 C 218 156, 214 166, 208 172" fill="none" stroke="#D5A6FF" stroke-width="2" stroke-linecap="round" opacity="0.72"/>
-      </g>
-
-      <!-- 3. Twin Curly Side Hair Buns -->
-      <g class="gp-head-group">
-        <g class="gp-bun-l">
-          <circle cx="43" cy="84" r="16" fill="url(#gpHairFrontGrad)" stroke="#3B2D4E" stroke-width="2.4"/>
-          <path d="M 32 79 C 38 72, 48 74, 51 82 M 34 90 C 41 94, 49 91, 52 84" fill="none" stroke="#4D4894" stroke-width="1.7" stroke-linecap="round"/>
-          <path d="M 31 94 C 24 98, 22 106, 28 108" fill="none" stroke="#3B2D4E" stroke-width="2.1" stroke-linecap="round"/>
-        </g>
-        <g class="gp-bun-r">
-          <circle cx="177" cy="79" r="16" fill="url(#gpHairFrontGrad)" stroke="#3B2D4E" stroke-width="2.4"/>
-          <path d="M 168 73 C 175 68, 184 72, 187 80 M 169 85 C 176 90, 185 87, 188 80" fill="none" stroke="#4D4894" stroke-width="1.7" stroke-linecap="round"/>
-          <path d="M 189 90 C 196 94, 197 102, 191 104" fill="none" stroke="#3B2D4E" stroke-width="2.1" stroke-linecap="round"/>
-        </g>
-      </g>
-
-      <!-- 4. Body, Starry Idol Dress, Swallowtail Coattails, Legs, Socks & Platform Shoes -->
-      <g class="gp-body-group">
-        <!-- Starry Midnight-Indigo Swallowtail Coattails + Dangling Holographic Stars -->
-        <g class="gp-coattails">
-          <path d="M 86 164 L 54 202 L 78 208 L 96 186 Z" fill="url(#gpDressIndigo)" stroke="#3B2D4E" stroke-width="2.3" stroke-linejoin="round"/>
-          <path d="M 134 164 L 166 202 L 142 208 L 124 186 Z" fill="url(#gpDressIndigo)" stroke="#3B2D4E" stroke-width="2.3" stroke-linejoin="round"/>
-          <path d="M 62 198 L 76 203 M 158 198 L 144 203" stroke="#C598FF" stroke-width="1.8" stroke-linecap="round"/>
-          <!-- Left & Right Dangling Coattail Gemini Stars -->
-          <path d="M 55 204 Q 57.5 212 65 214.5 Q 57.5 217 55 225 Q 52.5 217 45 214.5 Q 52.5 212 55 204 Z"
-                fill="url(#gpHoloCyanPink)" stroke="#B5844A" stroke-width="1.5"/>
-          <path d="M 165 204 Q 167.5 212 175 214.5 Q 167.5 217 165 225 Q 162.5 217 155 214.5 Q 162.5 212 165 204 Z"
-                fill="url(#gpHoloCyanPink)" stroke="#B5844A" stroke-width="1.5"/>
-        </g>
-
-        <!-- Chibi Legs, Thigh Star Strap, Slouchy White Socks & Platform Shoes -->
-        <g class="gp-legs-group">
-          <!-- Left & Right Chibi Legs -->
-          <path d="M 83 188 L 83 216 Q 94 220 105 216 L 105 188 Z" fill="url(#gpSkinGrad)" stroke="#3B2D4E" stroke-width="2.2"/>
-          <path d="M 115 188 L 115 216 Q 126 220 137 216 L 137 188 Z" fill="url(#gpSkinGrad)" stroke="#3B2D4E" stroke-width="2.2"/>
-          <!-- Left Thigh Indigo Band + Tiny Dangling Star -->
-          <path d="M 83 199 Q 94 203 105 199" fill="none" stroke="#2D275E" stroke-width="3.6" stroke-linecap="round"/>
-          <path d="M 94 195 Q 95.8 199.6 100.2 201 Q 95.8 202.4 94 207 Q 92.2 202.4 87.8 201 Q 92.2 199.6 94 195 Z"
-                fill="url(#gpHoloCyanPink)" stroke="#B5844A" stroke-width="1.1"/>
-
-          <!-- Scrunched Loose White Socks (堆堆白袜) -->
-          <path d="M 80 212 C 78 220, 82 223, 79 231 C 79 235, 108 235, 108 231 C 106 223, 109 220, 107 212 Q 94 216 80 212 Z"
-                fill="#FFFFFF" stroke="#3B2D4E" stroke-width="2.2" stroke-linejoin="round"/>
-          <path d="M 84 221 Q 94 224 104 221 M 83 227 Q 94 230 105 227" fill="none" stroke="#D5D2E6" stroke-width="1.5" stroke-linecap="round"/>
-          <path d="M 113 212 C 111 220, 114 223, 112 231 C 112 235, 141 235, 141 231 C 138 223, 142 220, 140 212 Q 126 216 113 212 Z"
-                fill="#FFFFFF" stroke="#3B2D4E" stroke-width="2.2" stroke-linejoin="round"/>
-          <path d="M 116 221 Q 126 224 136 221 M 115 227 Q 126 230 137 227" fill="none" stroke="#D5D2E6" stroke-width="1.5" stroke-linecap="round"/>
-          <!-- Side Indigo Sock Bows -->
-          <path d="M 79 222 L 73 218 L 74 227 L 79 224 L 74 234 L 78 235 L 81 226 Z" fill="#322C68" stroke="#3B2D4E" stroke-width="1.5" stroke-linejoin="round"/>
-          <path d="M 141 222 L 147 218 L 146 227 L 141 224 L 146 234 L 142 235 L 139 226 Z" fill="#322C68" stroke="#3B2D4E" stroke-width="1.5" stroke-linejoin="round"/>
-
-          <!-- Chunky Holographic Platform Mary-Jane Shoes -->
-          <rect x="80" y="231" width="27" height="16" rx="8" fill="url(#gpDressIndigo)" stroke="#3B2D4E" stroke-width="2.2"/>
-          <path d="M 80 240 Q 93.5 245 107 240 L 107 245 Q 93.5 250 80 245 Z" fill="url(#gpHoloSole)" stroke="#3B2D4E" stroke-width="1.8"/>
-          <path d="M 81 235 Q 93.5 231 106 235" fill="none" stroke="#A682F5" stroke-width="3.2" stroke-linecap="round"/>
-          <rect x="113" y="231" width="27" height="16" rx="8" fill="url(#gpDressIndigo)" stroke="#3B2D4E" stroke-width="2.2"/>
-          <path d="M 113 240 Q 126.5 245 140 240 L 140 245 Q 126.5 250 113 245 Z" fill="url(#gpHoloSole)" stroke="#3B2D4E" stroke-width="1.8"/>
-          <path d="M 114 235 Q 126.5 231 139 235" fill="none" stroke="#A682F5" stroke-width="3.2" stroke-linecap="round"/>
-        </g>
-
-        <!-- Neck & Bare Chibi Shoulders -->
-        <path d="M 96 125 L 96 134 C 84 136, 78 142, 78 150 L 142 150 C 142 142, 136 136, 124 134 L 124 125 Z"
-              fill="url(#gpSkinGrad)" stroke="#3B2D4E" stroke-width="2.1"/>
-
-        <!-- White Ruffled Lace Underskirt -->
-        <path d="M 76 174 C 72 184, 72 192, 80 194 C 86 196, 92 192, 97 195 C 103 198, 117 198, 123 195 C 128 192, 134 196, 140 194 C 148 192, 148 184, 144 174 Z"
-              fill="#FFFFFF" stroke="#3B2D4E" stroke-width="2.2" stroke-linejoin="round"/>
-        <path d="M 86 184 L 85 193 M 98 185 L 98 195 M 110 186 L 110 196 M 122 185 L 122 195 M 134 184 L 135 193"
-              stroke="#D5D2E8" stroke-width="1.5" stroke-linecap="round"/>
-
-        <!-- Exposed Cute Chibi Waist / Midriff -->
-        <path d="M 88 154 L 84 174 L 136 174 L 132 154 Z" fill="url(#gpSkinGrad)" stroke="#3B2D4E" stroke-width="2"/>
-        <path d="M 110 165 L 110 167" stroke="#E0B6A6" stroke-width="1.6" stroke-linecap="round"/>
-
-        <!-- Starry Indigo Skirt Front Tab & Waist Chain -->
-        <path d="M 83 171 Q 110 181 137 171 L 134 189 Q 110 197 86 189 Z"
-              fill="url(#gpDressIndigo)" stroke="#3B2D4E" stroke-width="2.2" stroke-linejoin="round"/>
-        <path d="M 88 175 Q 110 189 132 175" fill="none" stroke="url(#gpGold)" stroke-width="1.7" stroke-dasharray="2.5 2"/>
-        <!-- Waist Center & Right Hip Star Charms -->
-        <path d="M 110 170 Q 112 175.5 117.5 177.5 Q 112 179.5 110 185 Q 108 179.5 102.5 177.5 Q 108 175.5 110 170 Z"
-              fill="url(#gpHoloCyanPink)" stroke="#B5844A" stroke-width="1.3"/>
-        <path d="M 134 174 Q 136.5 180.5 143 183 Q 136.5 185.5 134 192 Q 131.5 185.5 125 183 Q 131.5 180.5 134 174 Z"
-              fill="url(#gpHoloCyanPink)" stroke="#B5844A" stroke-width="1.3"/>
-
-        <!-- Starry Indigo Halter Top + White Diamond Cutout + Purple Cross Ribbons -->
-        <path d="M 96 128 L 124 128 L 132 158 L 110 153 L 88 158 Z"
-              fill="url(#gpDressIndigo)" stroke="#3B2D4E" stroke-width="2.2" stroke-linejoin="round"/>
-        <!-- White Chest Cutout Diamond -->
-        <path d="M 110 135 L 121 144 L 110 151 L 99 144 Z" fill="#FFFFFF"/>
-        <!-- Purple Crossed Star Ribbon Belt -->
-        <path d="M 84 162 L 110 151 L 136 162 L 133 168 L 110 158 L 87 168 Z"
-              fill="url(#gpRibbonPurple)" stroke="#3B2D4E" stroke-width="1.9" stroke-linejoin="round"/>
-        <!-- Collar & Chest Stacked Iridescent Gemini Stars -->
-        <path d="M 110 130 Q 112 135.5 117.5 137.5 Q 112 139.5 110 145 Q 108 139.5 102.5 137.5 Q 108 135.5 110 130 Z"
-              fill="url(#gpHoloCyanPink)" stroke="#B5844A" stroke-width="1.3"/>
-        <path d="M 110 149 Q 112 154.5 117.5 156.5 Q 112 158.5 110 164 Q 108 158.5 102.5 156.5 Q 108 154.5 110 149 Z"
-              fill="url(#gpHoloCyanPink)" stroke="#B5844A" stroke-width="1.3"/>
-
-        <!-- Left Puffy Idol Sleeve & Cute Raised Hand (Viewer Left) -->
-        <g class="gp-arm-l">
-          <path d="M 83 144 C 66 144, 58 156, 65 167 C 71 174, 83 172, 87 162 Z"
-                fill="#FFFFFF" stroke="#3B2D4E" stroke-width="2.2" stroke-linejoin="round"/>
-          <!-- Indigo Cuff + Mini Star -->
-          <path d="M 67 146 C 72 154, 81 155, 87 149 L 84 140 C 78 145, 72 144, 69 139 Z"
-                fill="url(#gpDressIndigo)" stroke="#3B2D4E" stroke-width="2"/>
-          <path d="M 73 146 Q 74.5 149.5 78 150.5 Q 74.5 151.5 73 155 Q 71.5 151.5 68 150.5 Q 71.5 149.5 73 146 Z" fill="url(#gpHoloCyanPink)"/>
-          <!-- Cute Chibi Hand Pointing Near Cheek -->
-          <path d="M 73 141 C 72 132, 79 124, 84 120 C 87 118, 90 121, 87 126 L 85 130 C 90 131, 91 139, 84 143 Z"
-                fill="url(#gpSkinGrad)" stroke="#3B2D4E" stroke-width="2" stroke-linejoin="round"/>
-        </g>
-
-        <!-- Right Puffy Idol Sleeve & Playful Open Hand (Viewer Right) -->
-        <g class="gp-arm-r">
-          <path d="M 134 141 C 149 142, 161 154, 165 168 C 156 174, 143 170, 136 158 Z"
-                fill="#FFFFFF" stroke="#3B2D4E" stroke-width="2.2" stroke-linejoin="round"/>
-          <!-- Upper Arm Indigo Star Strap & Wrist Cuff -->
-          <path d="M 136 148 Q 146 154 152 148 L 156 155 Q 147 161 139 156 Z" fill="url(#gpDressIndigo)" stroke="#3B2D4E" stroke-width="1.9"/>
-          <path d="M 150 165 L 164 160 L 169 169 L 156 174 Z" fill="url(#gpDressIndigo)" stroke="#3B2D4E" stroke-width="2" stroke-linejoin="round"/>
-          <path d="M 159 163 Q 160.3 166.3 163.5 167.3 Q 160.3 168.3 159 171.5 Q 157.7 168.3 154.5 167.3 Q 157.7 166.3 159 163 Z" fill="url(#gpHoloCyanPink)"/>
-          <!-- Open Cute Chibi Hand -->
-          <path d="M 164 170 C 170 170, 178 171, 180 174 C 181 177, 174 177, 171 177 C 174 180, 174 184, 170 184 C 167 184, 165 180, 164 183 C 162 185, 159 182, 160 177 Z"
-                fill="url(#gpSkinGrad)" stroke="#3B2D4E" stroke-width="1.9" stroke-linejoin="round"/>
-        </g>
-      </g>
-
-      <!-- 5. Articulated Head, Plush Cat Ears, Bangs, Heterochromia Eyes & Oversized Gemini Star Hairpin -->
-      <g class="gp-head-group">
-        <!-- Iconic Bouncy Periwinkle Ahoge (呆毛) -->
-        <path class="gp-ahoge" d="M 96 36 C 80 26, 82 8, 102 6 C 110 5, 114 10, 108 13 C 96 13, 92 24, 100 35 Z"
-              fill="url(#gpHairFrontGrad)" stroke="#3B2D4E" stroke-width="2.4" stroke-linejoin="round"/>
-
-        <!-- Plush Left Cat Ear -->
-        <g class="gp-ear-l">
-          <path d="M 52 74 C 41 53, 38 34, 42 29 C 52 28, 72 34, 83 45 Z"
-                fill="url(#gpEarGrad)" stroke="#3B2D4E" stroke-width="2.6" stroke-linejoin="round"/>
-          <path d="M 54 67 C 46 51, 44 39, 47 36 C 55 37, 68 43, 75 51 Z" fill="url(#gpInnerEarPink)"/>
-          <!-- Fluffy White Inner Ear Fur Tufts -->
-          <path d="M 55 68 L 51 58 L 58 58 L 53 48 L 62 50 L 60 42 L 73 53 Z"
-                fill="#FFFFFF" stroke="#6E5A82" stroke-width="1.3" stroke-linejoin="round"/>
-        </g>
-
-        <!-- Plush Right Cat Ear -->
-        <g class="gp-ear-r">
-          <path d="M 168 74 C 179 53, 180 24, 174 19 C 162 21, 142 32, 132 45 Z"
-                fill="url(#gpEarGrad)" stroke="#3B2D4E" stroke-width="2.6" stroke-linejoin="round"/>
-          <path d="M 165 66 C 173 49, 174 33, 170 29 C 161 32, 148 41, 141 51 Z" fill="url(#gpInnerEarPink)"/>
-          <!-- Fluffy White Inner Ear Fur Tufts -->
-          <path d="M 163 66 L 169 55 L 162 55 L 167 45 L 158 47 L 160 39 L 146 53 Z"
-                fill="#FFFFFF" stroke="#6E5A82" stroke-width="1.3" stroke-linejoin="round"/>
-        </g>
-
-        <!-- Soft Plump Chibi Face -->
-        <path d="M 110 38 C 145 38, 166 60, 166 90 C 166 116, 142 131, 110 131 C 78 131, 54 116, 54 90 C 54 60, 75 38, 110 38 Z"
-              fill="url(#gpSkinGrad)" stroke="#3B2D4E" stroke-width="2.5"/>
-
-        <!-- Soft Rosy Anime Blush Cheeks -->
-        <g class="gp-blush" opacity="0.62">
-          <ellipse cx="75" cy="112" rx="11.5" ry="6" fill="#F59AB0"/>
-          <ellipse cx="145" cy="112" rx="11.5" ry="6" fill="#F59AB0"/>
-        </g>
-
-        <!-- Delicate Eyebrows -->
-        <path d="M 73 75 Q 84 70 94 74" fill="none" stroke="#685E99" stroke-width="2" stroke-linecap="round"/>
-        <path d="M 126 74 Q 136 70 147 75" fill="none" stroke="#685E99" stroke-width="2" stroke-linecap="round"/>
-
-        <!-- ===== EYE EXPRESSION LAYERS (HETEROCHROMIA: PINK LEFT / AMBER-GOLD RIGHT) ===== -->
-        <!-- 1. Normal Iconic Heterochromia Eyes (Larger Glossy Star-Catchlight Irises) -->
-        <g class="gp-eye-layer gp-eye-normal">
-          <!-- Sclera -->
-          <ellipse cx="84" cy="96" rx="15" ry="14" fill="#FFFFFF"/>
-          <ellipse cx="136" cy="96" rx="15" ry="14" fill="#FFFFFF"/>
-          <!-- Moving Pupils & Irises -->
-          <g class="gp-pupils">
-            <!-- Viewer Left: Vivid Magenta-Rose Iris -->
-            <ellipse cx="86" cy="96.5" rx="10.8" ry="12" fill="url(#gpEyePink)"/>
-            <ellipse cx="86" cy="95.8" rx="5" ry="5.8" fill="#460F3E"/>
-            <path d="M 79.5 103.5 Q 86 108 92.5 103.5" fill="none" stroke="#FFD6EC" stroke-width="2.3" stroke-linecap="round"/>
-            <circle cx="81.2" cy="90" r="3.6" fill="#FFFFFF"/>
-            <path d="M 91.5 91 Q 92.3 93.2 94.5 94 Q 92.3 94.8 91.5 97 Q 90.7 94.8 88.5 94 Q 90.7 93.2 91.5 91 Z" fill="#FFFFFF"/>
-            <circle cx="91.2" cy="102" r="1.6" fill="#FFFFFF"/>
-            <!-- Viewer Right: Radiant Warm Amber-Gold Iris -->
-            <ellipse cx="134" cy="96.5" rx="10.8" ry="12" fill="url(#gpEyeAmber)"/>
-            <ellipse cx="134" cy="95.8" rx="5" ry="5.8" fill="#4E250B"/>
-            <path d="M 127.5 103.5 Q 134 108 140.5 103.5" fill="none" stroke="#FFF6B8" stroke-width="2.3" stroke-linecap="round"/>
-            <circle cx="129.2" cy="90" r="3.6" fill="#FFFFFF"/>
-            <path d="M 139.5 91 Q 140.3 93.2 142.5 94 Q 140.3 94.8 139.5 97 Q 138.7 94.8 136.5 94 Q 138.7 93.2 139.5 91 Z" fill="#FFFFFF"/>
-            <circle cx="139.2" cy="102" r="1.6" fill="#FFFFFF"/>
-          </g>
-          <!-- Sculpted Thick Anime Eyelashes -->
-          <path d="M 65 93 C 71 81, 91 80, 99 88" fill="none" stroke="#38253C" stroke-width="4.2" stroke-linecap="round"/>
-          <path d="M 65 93 L 61 89 M 68 99 L 64 99" stroke="#38253C" stroke-width="2" stroke-linecap="round"/>
-          <path d="M 155 93 C 149 81, 129 80, 121 88" fill="none" stroke="#38253C" stroke-width="4.2" stroke-linecap="round"/>
-          <path d="M 155 93 L 159 89 M 152 99 L 156 99" stroke="#38253C" stroke-width="2" stroke-linecap="round"/>
-          <path d="M 74 108 Q 84 111 94 107" fill="none" stroke="#6E4E68" stroke-width="1.4" stroke-linecap="round" opacity="0.65"/>
-          <path d="M 126 107 Q 136 111 146 108" fill="none" stroke="#6E4E68" stroke-width="1.4" stroke-linecap="round" opacity="0.65"/>
-          <!-- Smooth Blink Eyelids -->
-          <g class="gp-eyelids">
-            <rect x="64" y="80" width="38" height="33" rx="14" fill="url(#gpSkinGrad)"/>
-            <rect x="118" y="80" width="38" height="33" rx="14" fill="url(#gpSkinGrad)"/>
-            <path d="M 68 97 Q 84 105 99 97" fill="none" stroke="#38253C" stroke-width="3.2" stroke-linecap="round"/>
-            <path d="M 121 97 Q 136 105 152 97" fill="none" stroke="#38253C" stroke-width="3.2" stroke-linecap="round"/>
-          </g>
-        </g>
-
-        <!-- 2. Happy Curved Blush Eyes (^ ^) -->
-        <g class="gp-eye-layer gp-eye-happy">
-          <path d="M 69 98 Q 84 82 98 98" fill="none" stroke="#38253C" stroke-width="3.8" stroke-linecap="round"/>
-          <path d="M 122 98 Q 136 82 151 98" fill="none" stroke="#38253C" stroke-width="3.8" stroke-linecap="round"/>
-        </g>
-
-        <!-- 3. Peaceful Sleeping Eyes (u u) -->
-        <g class="gp-eye-layer gp-eye-sleep">
-          <path d="M 70 96 Q 84 106 98 96" fill="none" stroke="#38253C" stroke-width="3.2" stroke-linecap="round"/>
-          <path d="M 122 96 Q 136 106 150 96" fill="none" stroke="#38253C" stroke-width="3.2" stroke-linecap="round"/>
-        </g>
-
-        <!-- 4. Dazzling Heterochromia 4-Point Star Eyes (Cheer) -->
-        <g class="gp-eye-layer gp-eye-star">
-          <path d="M 84 82 Q 87.2 92.8 98 96 Q 87.2 99.2 84 110 Q 80.8 99.2 70 96 Q 80.8 92.8 84 82 Z"
-                fill="url(#gpEyePink)" stroke="#38253C" stroke-width="1.8"/>
-          <circle cx="84" cy="96" r="3" fill="#FFFFFF"/>
-          <path d="M 136 82 Q 139.2 92.8 150 96 Q 139.2 99.2 136 110 Q 132.8 99.2 122 96 Q 132.8 92.8 136 82 Z"
-                fill="url(#gpEyeAmber)" stroke="#38253C" stroke-width="1.8"/>
-          <circle cx="136" cy="96" r="3" fill="#FFFFFF"/>
-        </g>
-
-        <!-- 5. Focused Coding / Reading / Tool Heterochromia Eyes (Expressive Arched Lashes + Star Catchlights) -->
-        <g class="gp-eye-layer gp-eye-focus">
-          <ellipse cx="84" cy="96.5" rx="14.2" ry="12.6" fill="#FFFFFF"/>
-          <ellipse cx="136" cy="96.5" rx="14.2" ry="12.6" fill="#FFFFFF"/>
-          <g class="gp-pupils">
-            <ellipse cx="86" cy="97" rx="10" ry="10.8" fill="url(#gpEyePink)"/>
-            <ellipse cx="86" cy="96.8" rx="4.4" ry="5" fill="#460F3E"/>
-            <path d="M 80 103.5 Q 86 107.2 92 103.5" fill="none" stroke="#FFD6EC" stroke-width="2" stroke-linecap="round"/>
-            <circle cx="81.6" cy="91.8" r="3.1" fill="#FFFFFF"/>
-            <path d="M 91.2 92 Q 91.9 94 93.9 94.7 Q 91.9 95.4 91.2 97.4 Q 90.5 95.4 88.5 94.7 Q 90.5 94 91.2 92 Z" fill="#FFFFFF"/>
-            <ellipse cx="134" cy="97" rx="10" ry="10.8" fill="url(#gpEyeAmber)"/>
-            <ellipse cx="134" cy="96.8" rx="4.4" ry="5" fill="#4E250B"/>
-            <path d="M 128 103.5 Q 134 107.2 140 103.5" fill="none" stroke="#FFF6B8" stroke-width="2" stroke-linecap="round"/>
-            <circle cx="129.6" cy="91.8" r="3.1" fill="#FFFFFF"/>
-            <path d="M 139.2 92 Q 139.9 94 141.9 94.7 Q 139.9 95.4 139.2 97.4 Q 138.5 95.4 136.5 94.7 Q 138.5 94 139.2 92 Z" fill="#FFFFFF"/>
-          </g>
-          <path d="M 66 92 C 72 83, 90 83, 99 90" fill="none" stroke="#38253C" stroke-width="3.8" stroke-linecap="round"/>
-          <path d="M 66 92 L 62 88" stroke="#38253C" stroke-width="1.9" stroke-linecap="round"/>
-          <path d="M 154 92 C 148 83, 130 83, 121 90" fill="none" stroke="#38253C" stroke-width="3.8" stroke-linecap="round"/>
-          <path d="M 154 92 L 158 88" stroke="#38253C" stroke-width="1.9" stroke-linecap="round"/>
-        </g>
-
-        <!-- 6. Dizzy Swirl Eyes (@ @) -->
-        <g class="gp-eye-layer gp-eye-dizzy">
-          <g class="gp-spiral-l" fill="none" stroke="#38253C" stroke-width="2.6" stroke-linecap="round">
-            <path d="M 84 96 C 84 92, 89 92, 89 96 C 89 101, 79 102, 78 96 C 77 88, 92 86, 94 96"/>
-          </g>
-          <g class="gp-spiral-r" fill="none" stroke="#38253C" stroke-width="2.6" stroke-linecap="round">
-            <path d="M 136 96 C 136 92, 131 92, 131 96 C 131 101, 141 102, 142 96 C 143 88, 128 86, 126 96"/>
-          </g>
-        </g>
-
-        <!-- 7. Happy Squint Eyes (> <) -->
-        <g class="gp-eye-layer gp-eye-squint">
-          <path d="M 72 89 L 94 96 L 72 103" fill="none" stroke="#38253C" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
-          <path d="M 148 89 L 126 96 L 148 103" fill="none" stroke="#38253C" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
-        </g>
-
-        <!-- 8. Wide Sparkly Pleading / Playful Heterochromia Eyes -->
-        <g class="gp-eye-layer gp-eye-wide">
-          <circle cx="84" cy="96" r="14" fill="#FFFFFF" stroke="#38253C" stroke-width="2.6"/>
-          <circle cx="136" cy="96" r="14" fill="#FFFFFF" stroke="#38253C" stroke-width="2.6"/>
-          <circle cx="85" cy="96.5" r="10.5" fill="url(#gpEyePink)"/>
-          <circle cx="135" cy="96.5" r="10.5" fill="url(#gpEyeAmber)"/>
-          <circle cx="80.5" cy="91" r="4" fill="#FFFFFF"/>
-          <circle cx="90" cy="102" r="2" fill="#FFFFFF"/>
-          <circle cx="130.5" cy="91" r="4" fill="#FFFFFF"/>
-          <circle cx="140" cy="102" r="2" fill="#FFFFFF"/>
-        </g>
-
-        <!-- ===== MOUTH EXPRESSION LAYERS ===== -->
-        <g class="gp-mouth-layer gp-mouth-cat">
-          <path d="M 103 111.5 Q 106.5 115 110 111.8 Q 113.5 115 117 111.5" fill="none" stroke="#5E4054" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
-        </g>
-        <g class="gp-mouth-layer gp-mouth-happy">
-          <path d="M 102 110.5 Q 106 113.5 110 110.5 Q 114 113.5 118 110.5 Q 116 121 110 121 Q 104 121 102 110.5 Z"
-                fill="#F07C98" stroke="#5E4054" stroke-width="1.9" stroke-linejoin="round"/>
-          <ellipse cx="110" cy="118.2" rx="4" ry="2.2" fill="#FFB5C8"/>
-        </g>
-        <g class="gp-mouth-layer gp-mouth-o">
-          <ellipse cx="110" cy="114" rx="3.8" ry="4.4" fill="#F28FA5" stroke="#5E4054" stroke-width="1.9"/>
-        </g>
-        <g class="gp-mouth-layer gp-mouth-wavy">
-          <path d="M 101 114 Q 105.5 110 110 114 Q 114.5 118 119 114" fill="none" stroke="#5E4054" stroke-width="2.2" stroke-linecap="round"/>
-        </g>
-        <g class="gp-mouth-layer gp-mouth-munch">
-          <ellipse class="gp-mouth-munch-el" cx="110" cy="114.5" rx="5.5" ry="4.8" fill="#F07C98" stroke="#5E4054" stroke-width="1.9"/>
-        </g>
-
-        <!-- Lush Layered Front Bangs & Face-Framing Sidelocks (Over Forehead & Ears Base) -->
-        <path d="M 110 30
-                 C 146 30, 174 58, 172 104
-                 C 170 118, 162 126, 152 132
-                 C 158 114, 158 92, 148 76
-                 C 143 84, 134 90, 126 78
-                 C 122 88, 114 96, 108 99
-                 C 104 91, 102 84, 98 92
-                 C 89 96, 82 86, 78 74
-                 C 68 88, 63 108, 68 128
-                 C 56 122, 48 110, 48 92
-                 C 48 56, 74 30, 110 30 Z"
-              fill="url(#gpHairFrontGrad)" stroke="#3B2D4E" stroke-width="2.5" stroke-linejoin="round"/>
-        <!-- Glossy Anime Hair Highlights -->
-        <path d="M 78 59 C 86 52, 95 58, 96 68 C 91 65, 84 65, 78 69 Z" fill="#C9D8FF" opacity="0.82"/>
-        <path d="M 115 56 C 124 52, 134 57, 138 66 C 130 63, 122 63, 115 66 Z" fill="#D5D2FF" opacity="0.78"/>
-        <path d="M 103 44 C 107 52, 112 64, 111 76 M 88 48 C 84 58, 82 70, 84 80 M 132 48 C 138 58, 142 70, 140 80"
-              fill="none" stroke="#5A58B2" stroke-width="1.5" stroke-linecap="round" opacity="0.55"/>
-
-        <!-- Signature Oversized Gold-Rimmed Holographic Gemini 4-Point Star Hairpin + Dangling Tassel -->
-        <g class="gp-star-tassel">
-          <line x1="163" y1="84" x2="163" y2="112" stroke="url(#gpGold)" stroke-width="1.7"/>
-          <path d="M 163 86 Q 164.8 90.5 169 92 Q 164.8 93.5 163 98 Q 161.2 93.5 157 92 Q 161.2 90.5 163 86 Z"
-                fill="url(#gpHoloCyanPink)" stroke="#B5844A" stroke-width="1.3"/>
-          <path d="M 163 106 Q 165.4 112.5 171.5 114.5 Q 165.4 116.5 163 123 Q 160.6 116.5 154.5 114.5 Q 160.6 112.5 163 106 Z"
-                fill="url(#gpHoloCyanPink)" stroke="#B5844A" stroke-width="1.4"/>
-        </g>
-        <g class="gp-star-clip">
-          <!-- Big Faceted 4-Point Gemini Hairpin -->
-          <path d="M 159 43 L 165 61 L 183 67 L 165 73 L 159 91 L 153 73 L 135 67 L 153 61 Z"
-                fill="url(#gpHoloCyanPink)" stroke="url(#gpGold)" stroke-width="2.4" stroke-linejoin="round"/>
-          <!-- Facet Inner Sheen Lines -->
-          <path d="M 159 46 L 159 67 L 138 67 Z" fill="#C4FAFF" opacity="0.72"/>
-          <path d="M 159 46 L 159 67 L 180 67 Z" fill="#FFCEEC" opacity="0.65"/>
-          <path d="M 159 88 L 159 67 L 180 67 Z" fill="#B996FF" opacity="0.62"/>
-          <path d="M 159 88 L 159 67 L 138 67 Z" fill="#89C4FF" opacity="0.62"/>
-          <!-- Companion Mini Stars -->
-          <path d="M 145 71 Q 147 76.5 152.5 78.5 Q 147 80.5 145 86 Q 143 80.5 137.5 78.5 Q 143 76.5 145 71 Z"
-                fill="url(#gpHoloCyanPink)" stroke="#B5844A" stroke-width="1.4"/>
-          <path d="M 174 71 Q 175.4 74.8 179.2 76.2 Q 175.4 77.6 174 81.4 Q 172.6 77.6 168.8 76.2 Q 172.6 74.8 174 71 Z"
-                fill="url(#gpHoloCyanPink)" stroke="#B5844A" stroke-width="1.2"/>
-        </g>
-
-        <!-- ===== HEAD-MOUNTED ACTION PROPS ===== -->
-        <!-- Reading Gold Round Glasses -->
-        <g class="gp-prop-layer gp-prop-book">
-          <circle cx="84" cy="96" r="16.5" fill="rgba(160, 190, 255, 0.14)" stroke="#D97757" stroke-width="2.2"/>
-          <circle cx="136" cy="96" r="16.5" fill="rgba(235, 190, 140, 0.14)" stroke="#D97757" stroke-width="2.2"/>
-          <path d="M 100.5 96 Q 110 92.5 119.5 96" fill="none" stroke="#D97757" stroke-width="2.2"/>
-        </g>
-
-        <!-- Cyber Starlight Goggles (Tool Mode) -->
-        <g class="gp-prop-layer gp-prop-goggles">
-          <path d="M 52 90 L 66 91 M 154 91 L 168 90" stroke="#363268" stroke-width="4.5" stroke-linecap="round"/>
-          <rect x="65" y="81" width="38" height="27" rx="10" fill="url(#gpGoggleLens)" stroke="#363268" stroke-width="2.6"/>
-          <rect x="117" y="81" width="38" height="27" rx="10" fill="url(#gpGoggleLens)" stroke="#363268" stroke-width="2.6"/>
-          <path d="M 103 94 Q 110 91 117 94" fill="none" stroke="#363268" stroke-width="3.2"/>
-          <path d="M 73 87 L 82 87 L 75 101" fill="none" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" opacity="0.78"/>
-          <path d="M 125 87 L 134 87 L 127 101" fill="none" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" opacity="0.78"/>
-        </g>
-
-        <!-- Sleep Zzz (wrapped with .gp-no-flip so facing=right never mirrors letters) -->
-        <g class="gp-prop-layer gp-prop-zzz" fill="#7D86FA" font-weight="800" font-family="system-ui, sans-serif">
-          <g class="gp-zzz-1"><text class="gp-no-flip" x="158" y="64" font-size="15">Z</text></g>
-          <g class="gp-zzz-2"><text class="gp-no-flip" x="172" y="48" font-size="18" fill="#B57DF5">z</text></g>
-          <g class="gp-zzz-3"><text class="gp-no-flip" x="186" y="34" font-size="13" fill="#6BB6FF">z</text></g>
-        </g>
-
-        <!-- Dizzy Orbit Stars & Sweat Drop -->
-        <g class="gp-prop-layer gp-prop-alert">
-          <g class="gp-dizzy-orbit">
-            <ellipse cx="110" cy="36" rx="40" ry="8" fill="none" stroke="#F4A261" stroke-width="1.8" stroke-dasharray="5 5"/>
-            <path d="M 70 31 Q 71.8 35.2 76 36.5 Q 71.8 37.8 70 42 Q 68.2 37.8 64 36.5 Q 68.2 35.2 70 31 Z" fill="#FFD166"/>
-            <path d="M 150 31 Q 151.8 35.2 156 36.5 Q 151.8 37.8 150 42 Q 148.2 37.8 144 36.5 Q 148.2 35.2 150 31 Z" fill="#EC6888"/>
-          </g>
-          <path d="M 164 78 Q 170 88 164 93 Q 158 88 164 78 Z" fill="#78CEFF" stroke="#3B2D4E" stroke-width="1.5"/>
-        </g>
-
-        <!-- Curious Floating Sparkle Question -->
-        <g class="gp-prop-layer gp-prop-curious">
-          <text class="gp-no-flip" x="168" y="54" font-size="22" font-weight="800" fill="url(#gpHairBackGrad)">?</text>
-        </g>
-
-        <!-- Purr Floating Hearts -->
-        <g class="gp-prop-layer gp-prop-hearts">
-          <path class="gp-heart-1" d="M 52 58 C 52 53, 45 53, 45 58 C 45 63, 52 68, 52 68 C 52 68, 59 63, 59 58 C 59 53, 52 53, 52 58 Z" fill="#F26CA4"/>
-          <path class="gp-heart-2" d="M 168 48 C 168 44, 162 44, 162 48 C 162 52, 168 56, 168 56 C 168 56, 174 52, 174 48 C 174 44, 168 44, 168 48 Z" fill="#A67CF5"/>
-          <path class="gp-heart-3" d="M 136 28 C 136 25, 132 25, 132 28 C 132 31, 136 34, 136 34 C 136 34, 140 31, 140 28 C 140 25, 136 25, 136 28 Z" fill="#FF98BE"/>
-        </g>
-
-        <!-- Cheer Confetti Stars -->
-        <g class="gp-prop-layer gp-prop-confetti">
-          <path class="gp-confetti-el" d="M 38 56 Q 40.5 63 47.5 65.5 Q 40.5 68 38 75 Q 35.5 68 28.5 65.5 Q 35.5 63 38 56 Z" fill="#70A8FF"/>
-          <path class="gp-confetti-el" d="M 184 52 Q 186.5 59 193.5 61.5 Q 186.5 64 184 71 Q 181.5 64 174.5 61.5 Q 181.5 59 184 52 Z" fill="#FFD166"/>
-          <path class="gp-confetti-el" d="M 44 102 Q 46 107 51 108.5 Q 46 110 44 115 Q 42 110 37 108.5 Q 42 107 44 102 Z" fill="#F26CA4"/>
-        </g>
-
-        <!-- ===== FESTIVAL COSTUME HEAD OVERLAYS ===== -->
-        <!-- 1. Christmas Plush Santa Hat + Snowflakes (perched cleanly between cat ears) -->
-        <g class="gp-fest-layer gp-fest-christmas">
-          <path d="M 74 37 C 82 8, 120 0, 149 18 C 138 20, 134 30, 144 38 Z" fill="#D94148" stroke="#3B2D4E" stroke-width="2.3" stroke-linejoin="round"/>
-          <rect x="70" y="31" width="76" height="13" rx="6.5" fill="#FFFFFF" stroke="#3B2D4E" stroke-width="2.1" transform="rotate(-6 108 37)"/>
-          <circle cx="151" cy="21" r="8" fill="#FFFFFF" stroke="#3B2D4E" stroke-width="2"/>
-          <g fill="#FFFFFF" opacity="0.92">
-            <text class="gp-snow-1" x="28" y="34" font-size="14">❄</text>
-            <text class="gp-snow-2" x="190" y="30" font-size="12">❄</text>
-            <text class="gp-snow-3" x="122" y="14" font-size="10">✦</text>
-          </g>
-        </g>
-
-        <!-- 2. Halloween Starry Witch Hat + Floating Mini Pumpkin & Cute Ghost -->
-        <g class="gp-fest-layer gp-fest-halloween">
-          <ellipse cx="106" cy="34" rx="48" ry="11" fill="#2E2252" stroke="#3B2D4E" stroke-width="2.3" transform="rotate(-7 106 34)"/>
-          <path d="M 78 32 L 106 -2 L 136 28 Z" fill="#3C296B" stroke="#3B2D4E" stroke-width="2.3" stroke-linejoin="round"/>
-          <path d="M 83 27 Q 108 20 132 24" fill="none" stroke="#F49D37" stroke-width="4.6" stroke-linecap="round"/>
-          <rect x="101" y="18" width="10" height="8.5" rx="2" fill="url(#gpGold)" stroke="#3B2D4E" stroke-width="1.5"/>
-          <!-- Cute Floating Mini Ghost -->
-          <g class="gp-ghost">
-            <path d="M 184 44 C 184 33, 202 33, 202 44 L 202 58 L 197 54 L 193 58 L 189 54 L 184 58 Z"
-                  fill="#FFFDF9" stroke="#3B2D4E" stroke-width="1.8" stroke-linejoin="round"/>
-            <circle cx="190" cy="44" r="1.6" fill="#3B2D4E"/>
-            <circle cx="196" cy="44" r="1.6" fill="#3B2D4E"/>
-          </g>
-        </g>
-
-        <!-- 3. Spring Festival Red-Gold Lantern + Fireworks (shifted clear of left cat ear & bun) -->
-        <g class="gp-fest-layer gp-fest-spring">
-          <g class="gp-lantern">
-            <line x1="19" y1="10" x2="19" y2="28" stroke="#E5B24C" stroke-width="2"/>
-            <ellipse cx="19" cy="42" rx="13.5" ry="12.5" fill="#E03E36" stroke="#8C1D18" stroke-width="2"/>
-            <path d="M 13 30 Q 10 42 13 54 M 25 30 Q 28 42 25 54" fill="none" stroke="#F6C85F" stroke-width="1.3"/>
-            <rect x="13" y="27" width="12" height="3.8" rx="1.4" fill="#F6C85F"/>
-            <rect x="13" y="53" width="12" height="3.8" rx="1.4" fill="#F6C85F"/>
-            <line x1="19" y1="57" x2="19" y2="70" stroke="#E03E36" stroke-width="2.3" stroke-linecap="round"/>
-            <text class="gp-no-flip" x="19" y="46" text-anchor="middle" font-size="10.5" font-weight="800" fill="#FFE699">福</text>
-          </g>
-          <path class="gp-confetti-el" d="M 192 22 Q 195 29 202 32 Q 195 35 192 42 Q 189 35 182 32 Q 189 29 192 22 Z" fill="#FFD166"/>
-          <path class="gp-confetti-el" d="M 168 14 Q 170 19 175 21 Q 170 23 168 28 Q 166 23 161 21 Q 166 19 168 14 Z" fill="#FF6B6B"/>
-        </g>
-
-        <!-- 4. Birthday / Celebration Mini Crown -->
-        <g class="gp-fest-layer gp-fest-birthday">
-          <path d="M 86 38 L 82 18 L 96 28 L 106 12 L 116 28 L 130 18 L 126 38 Z"
-                fill="url(#gpGold)" stroke="#6B4423" stroke-width="2" stroke-linejoin="round"/>
-          <circle cx="106" cy="27" r="3.5" fill="#F26CA4"/>
-          <circle cx="92" cy="31" r="2.5" fill="#78C2FF"/>
-          <circle cx="120" cy="31" r="2.5" fill="#C485FF"/>
-        </g>
-      </g>
-
-      <!-- ===== FOREGROUND ACTION & FESTIVAL PROPS ===== -->
-      <!-- Holographic Mini Keyboard (Typing — raised to meet both typing hands cleanly) -->
-      <g class="gp-prop-layer gp-prop-keyboard">
-        <path d="M 56 174 L 66 160 L 154 160 L 164 174 C 165 178, 161 181, 156 181 L 64 181 C 59 181, 55 178, 56 174 Z"
-              fill="#262254" stroke="#7E86FA" stroke-width="2"/>
-        <g class="gp-kbd-glow" fill="#9AE8FF">
-          <rect x="70" y="164" width="9" height="4" rx="1.2"/>
-          <rect x="82" y="164" width="9" height="4" rx="1.2" fill="#D59EFF"/>
-          <rect x="94" y="164" width="9" height="4" rx="1.2"/>
-          <rect x="106" y="164" width="9" height="4" rx="1.2" fill="#FFA6CC"/>
-          <rect x="118" y="164" width="9" height="4" rx="1.2"/>
-          <rect x="130" y="164" width="15" height="4" rx="1.2" fill="#B596FF"/>
-          <rect x="76" y="171.5" width="12" height="4" rx="1.2" fill="#D59EFF"/>
-          <rect x="92" y="171.5" width="36" height="4" rx="1.4" fill="#FFFFFF" opacity="0.92"/>
-          <rect x="132" y="171.5" width="12" height="4" rx="1.2"/>
-        </g>
-      </g>
-
-      <!-- Starlight Grimoire / Book (Reading) -->
-      <g class="gp-prop-layer gp-prop-book">
-        <path d="M 74 166 Q 92 159 110 167 Q 128 159 146 166 L 142 191 Q 125 185 110 192 Q 95 185 78 191 Z"
-              fill="#FFFDF8" stroke="#4D4894" stroke-width="2.2" stroke-linejoin="round"/>
-        <path d="M 110 167 L 110 192" stroke="#7C78C4" stroke-width="1.8"/>
-        <path d="M 83 173 L 102 172 M 84 180 L 101 179 M 118 172 L 137 173 M 119 179 L 136 180"
-              stroke="#9792D6" stroke-width="1.8" stroke-linecap="round"/>
-      </g>
-
-      <!-- Spinning Precision Gears + Star Magic Wand (Tool Mode) -->
-      <g class="gp-prop-layer gp-prop-goggles">
-        <g class="gp-gear-big" fill="url(#gpHoloCyanPink)" stroke="#3B2D4E" stroke-width="1.7">
-          <path d="M 174 147 L 178 147 L 179 151 L 184 153 L 187 150 L 190 153 L 187 156 L 189 161 L 193 162 L 193 166 L 189 167 L 187 172 L 190 175 L 187 178 L 184 175 L 179 177 L 178 181 L 174 181 L 173 177 L 168 175 L 165 178 L 162 175 L 165 172 L 163 167 L 159 166 L 159 162 L 163 161 L 165 156 L 162 153 L 165 150 L 168 153 L 173 151 Z"/>
-          <circle cx="176" cy="164" r="6" fill="#FAF9F5"/>
-        </g>
-        <g class="gp-gear-small" fill="url(#gpGold)" stroke="#3B2D4E" stroke-width="1.5">
-          <circle cx="194" cy="179" r="9.2" stroke-dasharray="4 2.6"/>
-          <circle cx="194" cy="179" r="3.8" fill="#FAF9F5"/>
-        </g>
-      </g>
-
-      <!-- Starlight Dried Fish Snack (Feed) -->
-      <g class="gp-prop-layer gp-prop-fish">
-        <g class="gp-fish-item">
-          <path d="M 88 144 C 96 133, 118 133, 128 144 C 118 155, 96 155, 88 144 Z"
-                fill="url(#gpFishGrad)" stroke="#4C3529" stroke-width="2.1"/>
-          <path d="M 126 144 L 139 135 L 136 144 L 139 153 Z"
-                fill="#E89352" stroke="#4C3529" stroke-width="1.9" stroke-linejoin="round"/>
-          <circle cx="97" cy="142" r="2.1" fill="#3B2920"/>
-          <path d="M 108 139 Q 109.5 142.8 113.3 144 Q 109.5 145.2 108 149 Q 106.5 145.2 102.7 144 Q 106.5 142.8 108 139 Z" fill="#FFF8D6"/>
-        </g>
-      </g>
-
-      <!-- Aurora Yarn Ball (Yarn Play) -->
-      <g class="gp-prop-layer gp-prop-yarn">
-        <path d="M 50 232 Q 66 239 76 234" fill="none" stroke="#9B7BF2" stroke-width="2.4" stroke-linecap="round"/>
-        <g class="gp-yarn-ball">
-          <circle cx="36" cy="222" r="16" fill="url(#gpYarnGrad)" stroke="#3B2D4E" stroke-width="2.3"/>
-          <path d="M 24 216 Q 36 212 48 220 M 22 224 Q 36 221 50 228 M 30 208 Q 37 222 31 236 M 41 208 Q 46 221 39 236"
-                fill="none" stroke="rgba(255,255,255,0.65)" stroke-width="1.8" stroke-linecap="round"/>
-        </g>
-      </g>
-
-      <!-- Cozy Steaming Starlight Coffee Mug (Coffee Action & Late-Night Mode) -->
-      <g class="gp-prop-layer gp-prop-coffee">
-        <path class="gp-steam-1" d="M 140 144 Q 136 138 140 132" fill="none" stroke="#E8C89E" stroke-width="2" stroke-linecap="round"/>
-        <path class="gp-steam-2" d="M 148 144 Q 152 137 148 130" fill="none" stroke="#E8C89E" stroke-width="2" stroke-linecap="round"/>
-        <rect x="131" y="148" width="24" height="22" rx="5" fill="#FFF8EF" stroke="#4D3B32" stroke-width="2.1"/>
-        <path d="M 155 153 C 162 153, 162 164, 155 164" fill="none" stroke="#4D3B32" stroke-width="2.1"/>
-        <path d="M 143 154 Q 144.3 157.8 148 159 Q 144.3 160.2 143 164 Q 141.7 160.2 138 159 Q 141.7 157.8 143 154 Z" fill="#D97757"/>
-      </g>
-
-      <!-- Waiting Gemini Star Sign -->
-      <g class="gp-prop-layer gp-prop-waiting">
-        <g class="gp-wait-sign">
-          <line x1="162" y1="174" x2="162" y2="140" stroke="#5A58A6" stroke-width="2.6" stroke-linecap="round"/>
-          <rect x="145" y="114" width="34" height="26" rx="8" fill="url(#gpDressIndigo)" stroke="url(#gpGold)" stroke-width="2"/>
-          <path d="M 162 119 Q 164 125.5 170.5 127.5 Q 164 129.5 162 136 Q 160 129.5 153.5 127.5 Q 160 125.5 162 119 Z" fill="url(#gpHoloCyanPink)"/>
-        </g>
-      </g>
-
-      <!-- Festival Foreground Items (Halloween Pumpkin / Mid-Autumn Mooncake / Birthday Cake / Late-Night Mini Cup) -->
-      <g class="gp-fest-layer gp-fest-halloween">
-        <g class="gp-pumpkin">
-          <ellipse cx="36" cy="218" rx="16" ry="13" fill="#F28524" stroke="#4A2711" stroke-width="2.1"/>
-          <path d="M 36 205 L 38 199" stroke="#4D7C2C" stroke-width="3" stroke-linecap="round"/>
-          <polygon points="29,215 33,212 33,217" fill="#FFE66D"/>
-          <polygon points="43,215 39,212 39,217" fill="#FFE66D"/>
-          <path d="M 29 222 L 32 225 L 36 222 L 40 225 L 43 222" fill="none" stroke="#FFE66D" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-        </g>
-      </g>
-      <g class="gp-fest-layer gp-fest-midautumn">
-        <circle cx="38" cy="218" r="14" fill="#E6A141" stroke="#6E4418" stroke-width="2"/>
-        <circle cx="38" cy="218" r="10.5" fill="none" stroke="#FFE29A" stroke-width="1.3" stroke-dasharray="3 2"/>
-        <text class="gp-no-flip" x="38" y="222" text-anchor="middle" font-size="11" font-weight="800" fill="#6E4418">月</text>
-      </g>
-      <g class="gp-fest-layer gp-fest-birthday">
-        <rect x="22" y="216" width="30" height="18" rx="4" fill="#FFF5F8" stroke="#5A3948" stroke-width="2"/>
-        <path d="M 22 222 Q 29 227 37 222 Q 45 227 52 222" fill="none" stroke="#F26CA4" stroke-width="3"/>
-        <line x1="37" y1="216" x2="37" y2="205" stroke="#78B4FF" stroke-width="2.6"/>
-        <path d="M 37 198 Q 41 203 37 206 Q 33 203 37 198 Z" fill="#FFD166"/>
-      </g>
-      <!-- Cozy Warm Starlight Desk Lamp (Late-Night Theme — pairs naturally with held coffee mug, zero duplicate cups!) -->
-      <g class="gp-fest-layer gp-fest-latenight">
-        <ellipse cx="36" cy="222" rx="22" ry="18" fill="url(#gpWarmLamp)"/>
-        <path d="M 25 215 L 30 202 L 42 202 L 47 215 Z" fill="#FFE6A3" stroke="#6B4A2E" stroke-width="2" stroke-linejoin="round"/>
-        <line x1="36" y1="215" x2="36" y2="233" stroke="#8C6542" stroke-width="2.6" stroke-linecap="round"/>
-        <ellipse cx="36" cy="235" rx="10" ry="3.4" fill="url(#gpGold)" stroke="#6B4A2E" stroke-width="1.8"/>
-      </g>
-    </svg>
-  `;
-
-  // ---- Build DOM (ALL nodes tagged data-ag-localization-skip="true") ----
-  const root = document.createElement('div');
-  root.id = 'agy-gemini-pet-root';
-  root.setAttribute(SKIP_I18N_ATTR, 'true');
-  root.setAttribute('role', 'region');
-  root.setAttribute('aria-label', t('Gemini 娘桌面宠物', 'Gemini Companion Pet'));
-  root.dataset.mood = state.mood;
-  root.dataset.facing = state.facing;
-  root.dataset.eye = ACTIONS[state.mood].eye;
-  root.dataset.mouth = ACTIONS[state.mood].mouth;
-  root.dataset.prop = ACTIONS[state.mood].prop || '';
-  root.dataset.festival = activeFestival;
-  root.dataset.tucked = String(Boolean(prefs.tucked));
-  root.dataset.dock = prefs.dockSide || 'right';
-  root.dataset.dragging = 'false';
-  root.dataset.hovered = 'false';
-  root.dataset.blinking = 'false';
-
-  const stage = document.createElement('div');
-  stage.className = 'gp-stage';
-
-  const bubble = document.createElement('div');
-  bubble.className = 'gp-bubble';
-  bubble.setAttribute('role', 'status');
-  bubble.setAttribute('aria-live', 'polite');
-  const bubbleBadge = document.createElement('span');
-  bubbleBadge.className = 'gp-bubble-badge';
-  bubbleBadge.textContent = '✦';
-  const bubbleSpan = document.createElement('span');
-  bubble.append(bubbleBadge, bubbleSpan);
-
-  const svgWrap = document.createElement('div');
-  svgWrap.className = 'gp-svg-wrap';
-  const svgFlip = document.createElement('div');
-  svgFlip.className = 'gp-svg-flip';
-  svgFlip.innerHTML = GEMINI_CHAN_SVG;
-  svgWrap.appendChild(svgFlip);
-
-  const hit = document.createElement('div');
-  hit.className = 'gp-hit';
-  hit.tabIndex = 0;
-  hit.setAttribute('role', 'button');
-  hit.setAttribute('aria-label', t('与 Gemini 娘互动（点击摸头、双击投喂、拖拽移动、右键动作与节日菜单）', 'Interact with Gemini-chan (click to pat, double-click to feed, drag to move, right-click for actions & festivals)'));
-
-  const peekTag = document.createElement('div');
-  peekTag.className = 'gp-peek-tag';
-  peekTag.textContent = t('点我出来 ✦', 'Pop out ✦');
-
-  const quickbar = document.createElement('div');
-  quickbar.className = 'gp-quickbar';
-
-  function makeQuickBtn(icon, zhTitle, enTitle, onClick) {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'gp-qbtn';
-    b.textContent = icon;
-    b.dataset.zhTitle = zhTitle;
-    b.dataset.enTitle = enTitle;
-    b.title = t(zhTitle, enTitle);
-    b.setAttribute('aria-label', t(zhTitle, enTitle));
-    b.addEventListener('click', (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      onClick(e);
-    });
-    return b;
-  }
-
-  const qPat = makeQuickBtn('♥', '摸头呼噜', 'Head Pat', () => playAction('pat'));
-  const qFish = makeQuickBtn('🐟', '投喂星光小鱼干', 'Feed Starlight Snack', () => playAction('feed'));
-  const qFest = makeQuickBtn('🎉', '切换节日装扮', 'Cycle Festival Theme', () => cycleFestival());
-  const qHome = makeQuickBtn('⌖', '回正到输入框右上方', 'Dock Above Chat Box', () => resetPosition());
-  const qTuck = makeQuickBtn('⇥', '贴边躲藏收起', 'Tuck to Edge', () => setTucked(true));
-  const qMenu = makeQuickBtn('⋯', '全部动作与节日菜单', 'Actions & Festivals Menu', (e) => {
-    const r = root.getBoundingClientRect();
-    openMenu(e.clientX || r.left, e.clientY || r.top);
-  });
-  quickbar.append(qPat, qFish, qFest, qHome, qTuck, qMenu);
-
-  stage.append(bubble, svgWrap, hit, peekTag, quickbar);
-  root.appendChild(stage);
-
-  const particleLayer = document.createElement('div');
-  particleLayer.id = 'agy-gemini-pet-particles';
-  particleLayer.setAttribute(SKIP_I18N_ATTR, 'true');
-
-  (document.body || document.documentElement).append(root, particleLayer);
-
-  const pupilGroups = [...root.querySelectorAll('.gp-pupils')];
-
-  // ---- Positioning, Composer Perch & Viewport Clamping ----
-  function applyScaleStyle() {
-    const { width, height } = getPetSize();
-    root.style.setProperty('--gp-w', width + 'px');
-    root.style.setProperty('--gp-h', height + 'px');
-  }
-
-  function writePosition(x, y, persistFreeRatio = false) {
-    const b = getViewportBounds();
-    const cx = clamp(Number.isFinite(x) ? x : b.maxX - 12, b.minX, b.maxX);
-    const cy = clamp(Number.isFinite(y) ? y : Math.max(b.minY, b.H - b.height - 96), b.minY, b.maxY);
-    state.x = cx;
-    state.y = cy;
-    if (prefs.tucked) {
-      const dockX = prefs.dockSide === 'left' ? 0 : b.W - b.width;
-      root.style.transform = `translate3d(${Math.round(dockX)}px, ${Math.round(cy)}px, 0)`;
-    } else {
-      root.style.transform = `translate3d(${Math.round(cx)}px, ${Math.round(cy)}px, 0)`;
-    }
-    if (persistFreeRatio) {
-      prefs.positionMode = 'free';
-      state.dockedToComposer = false;
-      prefs.rx = clamp((cx + b.width / 2) / b.W, 0.04, 0.96);
-      prefs.ry = clamp((cy + b.height / 2) / b.H, 0.06, 0.94);
-      savePrefs();
-    }
-    repositionBubble();
-  }
-
-  function syncDockedLayout() {
-    layoutRaf = null;
-    if (disposed || drag.active || throwState || state.mood === 'roam') return;
-    applyScaleStyle();
-    if (prefs.positionMode === 'composer' && !prefs.tucked) {
-      const anchor = computeComposerAnchor();
-      state.dockedToComposer = anchor.docked;
-      observeComposer(anchor.composer || null);
-      writePosition(anchor.x, anchor.y, false);
-    } else {
-      observeComposer(null);
-      const b = getViewportBounds();
-      if (typeof prefs.rx === 'number' && typeof prefs.ry === 'number' && Number.isFinite(prefs.rx) && Number.isFinite(prefs.ry)) {
-        writePosition(prefs.rx * b.W - b.width / 2, prefs.ry * b.H - b.height / 2, false);
-      } else {
-        const anchor = computeComposerAnchor();
-        writePosition(anchor.x, anchor.y, false);
-      }
+  function applyRootPosition() {
+    if (!rootEl) return;
+    const sz = prefs.sizePx;
+    rootEl.style.width = `${sz}px`;
+    rootEl.style.height = `${sz}px`;
+    rootEl.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`;
+    if (shadowEl) {
+      const airborne = isDragging || isFalling || roamMode === 'walk';
+      shadowEl.style.opacity = airborne ? '0.35' : '0.92';
+      shadowEl.style.transform = airborne ? 'translateX(-50%) scale(0.74)' : 'translateX(-50%) scale(1)';
     }
   }
 
-  function scheduleLayoutSync() {
-    if (disposed || layoutRaf !== null) return;
-    layoutRaf = safeRaf(syncDockedLayout);
-  }
-
-  function resetPosition() {
-    stopAllMotion();
-    prefs.tucked = false;
+  function dockToComposer(announce = false) {
     prefs.positionMode = 'composer';
     prefs.rx = null;
     prefs.ry = null;
-    root.dataset.tucked = 'false';
+    vx = 0;
+    vy = 0;
+    isFalling = false;
+    roamMode = 'idle';
+    const sz = prefs.sizePx;
+    const cr = findComposerRect();
+    let targetX;
+    let targetY;
+    if (cr) {
+      targetX = cr.right - sz - 12;
+      // 鞋底贴合输入框顶边（减去微小透明底部留白）
+      targetY = cr.top - sz * FEET_RATIO + 4;
+    } else {
+      targetX = window.innerWidth - sz - 24;
+      targetY = window.innerHeight - sz - 116;
+    }
+    const clamped = clampCoords(targetX, targetY);
+    x = clamped.x;
+    y = clamped.y;
+    applyRootPosition();
     savePrefs();
-    syncDockedLayout();
-    startSquash(0.76);
-    setMood('wave', {
-      text: state.dockedToComposer
-        ? t('乖乖回到输入框右上方坐好啦 ✦', 'Perched right back above the chat box ✦')
-        : t('回到熟悉的角落啦 ✦', 'Back in my cozy corner ✦')
+    if (announce) {
+      squashX = 1.15;
+      squashY = 0.86;
+      ensureLoop();
+      showBubble(t('咻~ 稳稳停回输入框右上角啦 ✦', 'Snapped neatly back above the composer ✦'), 2600);
+    }
+  }
+
+  function syncPositionForResize() {
+    if (isDragging || isFalling || roamMode === 'walk') return;
+    if (prefs.positionMode === 'composer') {
+      const sz = prefs.sizePx;
+      const cr = findComposerRect();
+      if (cr) {
+        const c = clampCoords(cr.right - sz - 12, cr.top - sz * FEET_RATIO + 4);
+        x = c.x;
+        y = c.y;
+      } else {
+        const c = clampCoords(window.innerWidth - sz - 24, window.innerHeight - sz - 116);
+        x = c.x;
+        y = c.y;
+      }
+      applyRootPosition();
+    } else if (typeof prefs.rx === 'number' && typeof prefs.ry === 'number') {
+      const c = clampCoords(prefs.rx * window.innerWidth, prefs.ry * window.innerHeight);
+      x = c.x;
+      y = c.y;
+      applyRootPosition();
+    }
+  }
+
+  // ---- 主动画帧循环（动态休眠机制：静止无特效时自动停帧，保证 0% 空闲 CPU） ----
+  function needsActiveLoop() {
+    const now = Date.now();
+    return (
+      isDragging ||
+      isFalling ||
+      roamMode === 'walk' ||
+      now < shakeUntil ||
+      Math.abs(squashX - 1) > 0.005 ||
+      Math.abs(squashY - 1) > 0.005 ||
+      Math.abs(tiltDeg) > 0.1 ||
+      fxGlowAlpha > 0.02 ||
+      fxParticles.length > 0 ||
+      trailRibbonA.length > 0 ||
+      shockwaves.length > 0
+    );
+  }
+
+  function ensureLoop() {
+    if (disposed || rafId) return;
+    lastTickMs = performance.now();
+    rafId = requestAnimationFrame(tick);
+  }
+
+  function tick(now) {
+    rafId = 0;
+    if (disposed) return;
+    const dt = Math.min(MAX_STEP_DT, Math.max(0.001, (now - lastTickMs) / 1000));
+    lastTickMs = now;
+    const nowMs = Date.now();
+    const sz = prefs.sizePx;
+
+    squashX += (1 - squashX) * Math.min(1, dt * 13);
+    squashY += (1 - squashY) * Math.min(1, dt * 13);
+    if (!isDragging) tiltDeg += (0 - tiltDeg) * Math.min(1, dt * 10);
+
+    // 抛掷重力与反弹物理
+    if (!isDragging && isFalling) {
+      const floorY = Math.max(8, window.innerHeight - sz - 8);
+      const minX = 6;
+      const maxX = Math.max(6, window.innerWidth - sz - 6);
+      vy += GRAVITY * dt;
+      x += vx * dt;
+      y += vy * dt;
+
+      if (x <= minX) {
+        x = minX;
+        vx = Math.abs(vx) * RESTITUTION;
+        squashX = 0.85;
+        squashY = 1.15;
+      } else if (x >= maxX) {
+        x = maxX;
+        vx = -Math.abs(vx) * RESTITUTION;
+        squashX = 0.85;
+        squashY = 1.15;
+      }
+      if (y <= 6) {
+        y = 6;
+        vy = Math.abs(vy) * 0.35;
+      }
+      if (y >= floorY) {
+        y = floorY;
+        if (Math.abs(vy) > 190) {
+          vy = -Math.abs(vy) * RESTITUTION;
+          squashX = 1.22;
+          squashY = 0.78;
+          playSound('land');
+        } else {
+          vy = 0;
+        }
+        vx *= Math.pow(GROUND_FRICTION, dt * 60);
+        if (vy === 0 && Math.abs(vx) < 16) {
+          vx = 0;
+          isFalling = false;
+          prefs.positionMode = 'free';
+          prefs.rx = x / Math.max(1, window.innerWidth);
+          prefs.ry = y / Math.max(1, window.innerHeight);
+          savePrefs();
+          syncVisualMedia();
+        }
+      }
+    }
+
+    // 反重力星辰滑行巡游（沿输入框顶边或当前水平线优雅滑行一段再稳稳停驻）
+    if (!isDragging && !isFalling && roamMode === 'walk') {
+      if (nowMs >= roamEndAt || sleeping || workState !== 'idle' || prefs.fixedMode) {
+        roamMode = 'idle';
+        facing = 1;
+        if (prefs.positionMode === 'composer') syncPositionForResize();
+        syncVisualMedia();
+      } else {
+        const cr = prefs.positionMode === 'composer' ? findComposerRect() : null;
+        const leftLimit = cr ? Math.max(10, cr.left + 8) : 12;
+        const rightLimit = cr ? Math.min(window.innerWidth - sz - 10, cr.right - sz - 10) : Math.max(12, window.innerWidth - sz - 12);
+        const speed = Math.max(48, sz * 0.62);
+        x += roamDir * speed * dt;
+        if (x <= leftLimit) {
+          x = leftLimit;
+          roamDir = 1;
+          facing = 1;
+        } else if (x >= rightLimit) {
+          x = rightLimit;
+          roamDir = -1;
+          facing = -1;
+        }
+      }
+    }
+
+    // 五连戳「老吴撼地掌」局部震屏
+    if (nowMs < shakeUntil) {
+      const amp = 8 * ((shakeUntil - nowMs) / 480);
+      x = shakeOriginX + (Math.random() - 0.5) * 2 * amp;
+      y = shakeOriginY + (Math.random() - 0.5) * 2 * amp;
+    } else if (shakeUntil > 0) {
+      shakeUntil = 0;
+      x = shakeOriginX;
+      y = shakeOriginY;
+    }
+
+    applyRootPosition();
+
+    // 视觉变形（仅在需要时写 transform，不干扰 CSS 待机关键帧）
+    const nowSec = now / 1000;
+    const isGliding = roamMode === 'walk' && !isDragging && !sleeping;
+    const glideBobY = isGliding ? (-6 + Math.sin(nowSec * 4.4) * 4.5) : 0;
+    const glideTilt = isGliding ? roamDir * 5.5 : 0;
+    const activeTilt = isDragging ? tiltDeg : glideTilt;
+    const flip = isGliding ? facing : 1;
+
+    if (visualEl) {
+      const neutral =
+        flip === 1 &&
+        Math.abs(glideBobY) < 0.15 &&
+        Math.abs(squashX - 1) < 0.005 &&
+        Math.abs(squashY - 1) < 0.005 &&
+        Math.abs(activeTilt) < 0.1;
+      if (neutral) {
+        if (visualEl.style.transform) visualEl.style.transform = '';
+      } else {
+        visualEl.style.transform = `translateY(${glideBobY.toFixed(1)}px) rotate(${activeTilt.toFixed(1)}deg) scaleX(${(flip * squashX).toFixed(3)}) scaleY(${squashY.toFixed(3)})`;
+      }
+    }
+
+    const fxBusy = renderFx(dt, nowSec);
+    if (fxBusy || needsActiveLoop()) {
+      rafId = requestAnimationFrame(tick);
+    }
+  }
+
+  // ---- 动作触发、五连戳老吴撼地掌、随机动作池调度 ----
+  function playAction(actionId, opts = {}) {
+    if (disposed) return false;
+    const id = ACTIONS[actionId] ? actionId : 'idle';
+    const act = ACTIONS[id];
+    const durationMs = Number(opts.durationMs) || act.durationMs || 4200;
+
+    if (id === 'sleep') {
+      sleeping = true;
+      overrideAction = null;
+      roamMode = 'idle';
+      setStatusPill('Zzz', false);
+    } else {
+      sleeping = false;
+      setStatusPill('', false);
+      if (id === 'walk') {
+        if (prefs.fixedMode && !opts.forceGlide) {
+          overrideAction = 'happy';
+          overrideUntil = Date.now() + 2600;
+        } else {
+          overrideAction = null;
+          roamMode = 'walk';
+          roamAnchorX = x;
+          roamDir = x > window.innerWidth * 0.5 ? -1 : 1;
+          facing = roamDir;
+          roamEndAt = Date.now() + durationMs;
+          ensureLoop();
+        }
+      } else if (id === 'idle') {
+        overrideAction = null;
+        roamMode = 'idle';
+      } else {
+        roamMode = 'idle';
+        overrideAction = id;
+        overrideUntil = Date.now() + durationMs;
+      }
+    }
+
+    if (id === 'wu_palm') {
+      squashX = 1.3;
+      squashY = 0.74;
+      shakeOriginX = x;
+      shakeOriginY = y;
+      shakeUntil = Date.now() + 480;
+      spawnShockwave(x + prefs.sizePx * 0.5, y + prefs.sizePx * 0.54);
+      spawnParticles(['💥', '⚡', '💢', '✦'], 10);
+    } else if (id === 'happy' || id === 'cheer' || id === 'pat' || id === 'festival') {
+      squashX = 1.16;
+      squashY = 0.86;
+      const festIcon = FESTIVALS[getActiveFestivalId()]?.icon || '✦';
+      spawnParticles(id === 'festival' ? [festIcon, '✨', '✦'] : ['✦', '★', '♥'], 6);
+      ensureLoop();
+    } else if (id === 'bonk') {
+      squashX = 1.24;
+      squashY = 0.76;
+      spawnParticles(['💫', '🔨', '✦'], 6);
+      ensureLoop();
+    } else if (id === 'eat_token' || id === 'feed') {
+      prefs.feeds = (Number(prefs.feeds) || 0) + (id === 'feed' ? 1 : 0);
+      if (id === 'feed') {
+        prefs.affinity = (Number(prefs.affinity) || 0) + 2;
+        savePrefs();
+      }
+      spawnParticles(['⭐', '✦', '✨'], 5);
+    }
+
+    if (act.sound && !opts.silentSound) playSound(act.sound);
+    const msg = opts.bubbleText !== undefined ? opts.bubbleText : pickLine(id);
+    if (msg) showBubble(msg, Math.min(5600, Math.max(2800, durationMs)), id === 'wu_palm' || id === 'wait' || id === 'alert');
+    syncVisualMedia();
+    return true;
+  }
+
+  function handlePoke() {
+    const now = Date.now();
+    if (sleeping) {
+      sleeping = false;
+      setStatusPill('', false);
+      squashX = 1.16;
+      squashY = 0.85;
+      ensureLoop();
+      playAction('happy', { bubbleText: t('唔姆…被主人叫醒啦！满血复活 ✦', 'Woke up refreshed! Ready to help ✦'), durationMs: 2400 });
+      return;
+    }
+
+    if (now - lastPokeAt < 2300) pokeCount += 1;
+    else pokeCount = 1;
+    lastPokeAt = now;
+
+    prefs.pats = (Number(prefs.pats) || 0) + 1;
+    prefs.affinity = (Number(prefs.affinity) || 0) + 1;
+    savePrefs();
+
+    squashX = 1.22;
+    squashY = 0.8;
+    ensureLoop();
+
+    if (pokeCount >= 5) {
+      pokeCount = 0;
+      playAction('wu_palm');
+    } else if (pokeCount === 4) {
+      playAction('angry', {
+        bubbleText: t('再戳一下…我真的要使出【老吴撼地掌】了喵！！💢', 'One more poke and I unleash the Earthshaker Palm!! 💢'),
+        durationMs: 2600,
+      });
+    } else if (pokeCount === 3) {
+      playAction('angry', { durationMs: 2800 });
+    } else {
+      playAction('pat', {
+        bubbleText: workState === 'idle' ? pickLine('pat') : pickLine(workState),
+        durationMs: 2200,
+      });
+    }
+    if (menuOpen) renderMenuBody();
+  }
+
+  function getEnabledRandomActions() {
+    return RANDOM_ACTION_IDS.filter((id) => {
+      if (!prefs.randomPool?.[id]) return false;
+      if (id === 'walk' && (!prefs.roamEnabled || prefs.fixedMode)) return false;
+      return true;
     });
   }
 
-  function repositionBubble() {
-    if (!state.bubbleVisible) return;
-    const b = getViewportBounds();
-    const below = state.y < 116;
-    bubble.dataset.pos = below ? 'below' : 'above';
-    const centerX = prefs.tucked
-      ? (prefs.dockSide === 'left' ? b.width * 0.3 : b.W - b.width * 0.3)
-      : state.x + b.width / 2;
-    const halfW = Math.min(136, (bubble.offsetWidth || 210) / 2);
-    let minLeft = 12;
-    let maxRight = b.W - 12;
-    if (state.menuOpen && menuEl) {
-      const mr = menuEl.getBoundingClientRect();
-      if (mr.right <= centerX && mr.right + 8 < maxRight - halfW * 2) {
-        minLeft = Math.max(minLeft, mr.right + 8);
-      } else if (mr.left >= centerX && mr.left - 8 > minLeft + halfW * 2) {
-        maxRight = Math.min(maxRight, mr.left - 8);
-      }
+  function triggerRandomAction(force = false) {
+    const pool = getEnabledRandomActions();
+    if (!pool.length) {
+      if (force) showBubble(t('请先在随机动作池里勾选至少 1 个动作喵~', 'Select at least one action in the Random Pool first~'), 3000);
+      return null;
     }
-    let shiftPx = 0;
-    if (centerX - halfW < minLeft) shiftPx = minLeft - (centerX - halfW);
-    else if (centerX + halfW > maxRight) shiftPx = maxRight - (centerX + halfW);
-    bubble.style.setProperty('--gp-shift-x', `calc(-50% + ${Math.round(shiftPx)}px)`);
-    bubble.style.setProperty('--gp-tail-x', `calc(50% - ${Math.round(clamp(shiftPx, -halfW + 18, halfW - 18))}px)`);
+    const picked = pool[Math.floor(Math.random() * pool.length)];
+    playAction(picked);
+    return picked;
   }
 
-  // ---- Speech Bubble ----
-  function say(message, opts = {}) {
-    if (disposed) return;
-    const str = String(message || '').trim();
-    if (!str) return;
-    if ((prefs.muted || prefs.quietMode) && !opts.force) return;
-    safeClearTimeout(bubbleTimer);
-    bubbleSpan.textContent = str;
-    state.bubbleText = str;
-    state.bubbleVisible = true;
-    bubble.classList.add('is-on');
-    repositionBubble();
-    const duration = typeof opts.durationMs === 'number' ? opts.durationMs : 4200;
-    if (duration > 0) {
-      bubbleTimer = safeSetTimeout(() => clearBubble(), duration);
+  // ---- 节日换装与实时刷新 ----
+  function applyFestivalVisual(announce = false) {
+    const fid = getActiveFestivalId();
+    if (festivalOverlayEl) {
+      festivalOverlayEl.innerHTML = buildFestivalOverlaySvg(fid);
+    }
+    if (announce) {
+      const f = FESTIVALS[fid] || FESTIVALS.none;
+      showBubble(isZh() ? f.greetingZh : f.greetingEn, 4200);
+      spawnParticles([f.icon || '✦', '✨', '★'], 6);
     }
   }
 
-  function clearBubble() {
-    safeClearTimeout(bubbleTimer);
-    bubbleTimer = null;
-    state.bubbleVisible = false;
-    state.bubbleText = '';
-    bubble.classList.remove('is-on');
-  }
-
-  // ---- Particles (Holographic Stars, Hearts, Crumbs, Festival Snow/Fireworks) ----
-  function spawnParticles(kind, originX, originY, count = 12) {
-    if (disposed || prefersReducedMotion()) return;
-    const rect = root.getBoundingClientRect();
-    const cx = originX ?? (rect.left + rect.width * 0.5);
-    const cy = originY ?? (rect.top + rect.height * 0.38);
-    const presets = {
-      stars: { glyphs: ['✦', '✧', '★', '·'], colors: ['#7896FF', '#C485FF', '#F26CA4', '#FFD166', '#8AEFFF'] },
-      hearts: { glyphs: ['♥', '✦', '♡'], colors: ['#F26CA4', '#B580F5', '#FF99C0', '#7B98FF'] },
-      crumbs: { glyphs: ['✦', '•', '✧'], colors: ['#FFD166', '#F4A261', '#88B4FF', '#FFF3B0'] },
-      soothe: { glyphs: ['✦', '♥', '✧'], colors: ['#7AA8FF', '#B282F2', '#F28BB2', '#48A868'] },
-      spring: { glyphs: ['✦', '🧧', '✨', '★'], colors: ['#FF595E', '#FFD166', '#FF924C', '#F26CA4'] },
-      christmas: { glyphs: ['❄', '✦', '✧'], colors: ['#FFFFFF', '#A8E6FF', '#FFD166', '#FF7B89'] },
-      halloween: { glyphs: ['✦', '🎃', '★'], colors: ['#FF9233', '#B57DF5', '#FFE66D', '#F26CA4'] }
-    };
-    const cfg = presets[kind] || presets.stars;
-    const parts = [];
-    const t0 = performance.now();
-    for (let i = 0; i < count; i++) {
-      const el = document.createElement('span');
-      el.className = 'gp-particle';
-      el.textContent = cfg.glyphs[i % cfg.glyphs.length];
-      el.style.color = cfg.colors[Math.floor(Math.random() * cfg.colors.length)];
-      el.style.fontSize = (10 + Math.random() * 8).toFixed(1) + 'px';
-      particleLayer.appendChild(el);
-      const angle = -Math.PI * 0.15 - Math.random() * Math.PI * 0.7 + (kind === 'stars' || kind === 'spring' ? (Math.random() - 0.5) * 1.4 : 0);
-      const speed = 70 + Math.random() * 195;
-      parts.push({
-        el,
-        x0: cx + (Math.random() - 0.5) * 26,
-        y0: cy + (Math.random() - 0.5) * 16,
-        vx: Math.cos(angle) * speed,
-        vy: Math.sin(angle) * speed - (kind === 'hearts' ? 40 : 68),
-        gravity: kind === 'hearts' || kind === 'christmas' ? 110 : 420,
-        rot: (Math.random() - 0.5) * 240,
-        life: 640 + Math.random() * 440
-      });
-    }
-    const step = (now) => {
-      let alive = false;
-      for (const p of parts) {
-        const elapsed = now - t0;
-        const ratio = elapsed / p.life;
-        if (ratio >= 1) {
-          if (p.el.parentNode) p.el.remove();
-          continue;
-        }
-        alive = true;
-        const sec = elapsed / 1000;
-        const x = p.x0 + p.vx * sec;
-        const y = p.y0 + p.vy * sec + 0.5 * p.gravity * sec * sec;
-        const scale = 1 - ratio * 0.32;
-        p.el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) rotate(${(p.rot * sec).toFixed(1)}deg) scale(${scale.toFixed(2)})`;
-        p.el.style.opacity = String(Math.max(0, 1 - Math.pow(ratio, 1.5)));
-      }
-      if (alive && !disposed) safeRaf(step);
-    };
-    safeRaf(step);
-  }
-
-  // ---- Q-Bounce Squash & Stretch ----
-  function startSquash(depth = SQ_SQUASH) {
-    if (disposed || prefersReducedMotion() || prefs.tucked) return;
-    safeCancelRaf(squashRaf);
-    const t0 = performance.now();
-    const step = (now) => {
-      const u = clamp((now - t0) / SQ_DURATION_MS, 0, 1);
-      const sy = squashScale(u, depth);
-      const sx = 1 + (1 - sy) * 0.48;
-      svgWrap.style.transform = `scale(${sx.toFixed(4)}, ${sy.toFixed(4)})`;
-      if (u < 1) {
-        squashRaf = safeRaf(step);
-      } else {
-        squashRaf = null;
-        svgWrap.style.transform = '';
-      }
-    };
-    squashRaf = safeRaf(step);
-  }
-
-  function stopAllMotion() {
-    safeCancelRaf(roamRaf); roamRaf = null;
-    safeCancelRaf(dragFollowRaf); dragFollowRaf = null;
-    safeCancelRaf(throwRaf); throwRaf = null;
-    safeCancelRaf(squashRaf); squashRaf = null;
-    throwState = null;
-    svgWrap.style.transform = '';
-  }
-
-  // ---- Festival Switching ----
-  function setFestival(mode, opts = {}) {
-    if (disposed) return false;
-    const valid = mode === 'auto' || Boolean(FESTIVALS[mode]);
-    if (!valid) return false;
-    prefs.festivalMode = mode;
-    activeFestival = resolveFestival(mode, opts.date);
-    root.dataset.festival = activeFestival;
+  function setFestival(mode, announce = true) {
+    const next = mode === 'auto' || FESTIVALS[mode] ? mode : 'auto';
+    prefs.festivalMode = next;
     savePrefs();
-    const def = FESTIVALS[activeFestival] || FESTIVALS.none;
-    if (opts.silent !== true) {
-      const particleKind = activeFestival === 'spring' ? 'spring'
-        : activeFestival === 'christmas' ? 'christmas'
-        : activeFestival === 'halloween' ? 'halloween'
-        : 'stars';
-      spawnParticles(particleKind, null, null, 14);
-      startSquash(0.75);
-      if (activeFestival === 'latenight') {
-        setMood('coffee', { text: t(def.greetingZh, def.greetingEn), forceBubble: !prefs.muted, lockMs: 4200 });
-      } else if (activeFestival !== 'none') {
-        setMood('cheer', { text: t(def.greetingZh, def.greetingEn), forceBubble: !prefs.muted, durationMs: 3200, lockMs: 3200 });
+    applyFestivalVisual(announce);
+    if (menuOpen) renderMenuBody();
+  }
+
+  // ---- 额度与 Antigravity 运行态联动 ----
+  async function checkQuota(manual = false) {
+    if (disposed) return null;
+    try {
+      const res = await fetch(`${LOOPBACK_API}/api/accounts`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      const accounts = Array.isArray(data?.accounts) ? data.accounts : [];
+      const active = accounts.find((a) => a.active || a.isCurrent) || accounts[0];
+      const buckets = active?.quota?.buckets || active?.buckets || [];
+      let minPct = null;
+      for (const b of buckets) {
+        const pct = typeof b.remainingPct === 'number' ? b.remainingPct : (typeof b.remainingFraction === 'number' ? Math.round(b.remainingFraction * 100) : null);
+        if (pct !== null && (minPct === null || pct < minPct)) minPct = Math.round(pct);
+      }
+      if (minPct === null) {
+        if (manual) showBubble(t('当前未读到账号额度（开启多账号模块后可实时洞察）', 'No quota data yet (enable Multi-Account module to inspect)'), 3800);
+        return null;
+      }
+      lastQuotaInfo = { remainingPct: minPct, updatedAt: Date.now() };
+      let tier = 'normal';
+      let act = 'happy';
+      let msg = t(`📊 当前模型剩余额度 ${minPct}%，状态良好~`, `📊 Model quota at ${minPct}% — looking good~`);
+      let isAlert = false;
+      if (minPct >= 70) {
+        tier = 'rich';
+        act = 'eat_token';
+        msg = t(`✨ 额度满满（剩余 ${minPct}%），放开狂炫 Token 喵~`, `✨ Quota rich (${minPct}%) — munch tokens freely~`);
+      } else if (minPct < 10) {
+        tier = 'empty';
+        act = 'bonk';
+        isAlert = true;
+        msg = t(`💦 额度告急！仅剩 ${minPct}%，猫娘要饿晕啦 QAQ`, `💦 Quota critical (${minPct}%)! Switch account soon!`);
+      } else if (minPct < 25) {
+        tier = 'low';
+        act = 'wait';
+        isAlert = true;
+        msg = t(`⚠️ 额度偏低（仅剩 ${minPct}%），省着点用或切个号喵！`, `⚠️ Quota low (${minPct}%) — consider switching account!`);
+      }
+      if (manual || (tier !== lastQuotaTier && (tier === 'low' || tier === 'empty'))) {
+        lastQuotaTier = tier;
+        playAction(act, { bubbleText: msg, durationMs: 4600 });
+        if (isAlert) setStatusPill(`${minPct}%`, true);
       } else {
-        say(t(def.greetingZh, def.greetingEn), { force: !prefs.muted, durationMs: 2800 });
+        lastQuotaTier = tier;
+      }
+      return lastQuotaInfo;
+    } catch {
+      if (manual) showBubble(t('暂未读到额度数据，先陪你写代码喵~', 'Quota endpoint unavailable right now~'), 3200);
+      return null;
+    }
+  }
+
+  // 轻量待办解析（复刻 antigravity-pet 的 "25m 喝水" 倒计时提醒）
+  function parseTodoInput(raw) {
+    const text = String(raw || '').trim();
+    if (!text) return null;
+    const m = text.match(/^(\d+(?:\.\d+)?)\s*(m|min|分钟|h|hr|小时)\s+(.+)$/i);
+    let dueAt = null;
+    let body = text;
+    if (m) {
+      const val = Number(m[1]);
+      const unit = m[2].toLowerCase();
+      const ms = unit.startsWith('h') || unit.includes('小') ? val * 3600000 : val * 60000;
+      if (Number.isFinite(ms) && ms > 0) {
+        dueAt = Date.now() + ms;
+        body = m[3].trim();
       }
     }
-    if (state.menuOpen) renderMenu();
-    return true;
+    return { id: `td_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, text: body.slice(0, 60), dueAt, notified: false };
   }
 
-  function cycleFestival() {
-    const order = ['none', 'spring', 'christmas', 'midautumn', 'halloween', 'birthday', 'latenight'];
-    const idx = order.indexOf(activeFestival);
-    const next = order[(idx + 1) % order.length];
-    setFestival(next);
+  function formatTodoRemaining(dueAt) {
+    if (!dueAt) return '';
+    const diffMin = Math.ceil((dueAt - Date.now()) / 60000);
+    if (diffMin <= 0) return t('到期!', 'Due!');
+    if (diffMin < 60) return `${diffMin}m`;
+    return `${(diffMin / 60).toFixed(1)}h`;
   }
 
-  // ---- State Machine ----
-  function setFacing(dir) {
-    if (dir !== 'left' && dir !== 'right') return;
-    state.facing = dir;
-    prefs.facing = dir;
-    root.dataset.facing = dir;
-  }
-
-  function setMood(nextMood, opts = {}) {
-    if (disposed) return false;
-    const key = ACTIONS[nextMood] ? nextMood : 'idle';
-    const def = ACTIONS[key];
-
-    if (key !== 'peek' && prefs.tucked && opts.untuck !== false) {
-      prefs.tucked = false;
-      root.dataset.tucked = 'false';
-      syncDockedLayout();
-    }
-    if (key === 'peek') {
-      prefs.tucked = true;
-      root.dataset.tucked = 'true';
-      if (opts.side === 'left' || opts.side === 'right') {
-        prefs.dockSide = opts.side;
-        root.dataset.dock = opts.side;
-      }
-      writePosition(state.x, state.y, false);
-    }
-
-    safeClearTimeout(stateRevertTimer);
-    stateRevertTimer = null;
-
-    if (state.mood !== key) state.previousMood = state.mood;
-    state.mood = key;
-    root.dataset.mood = key;
-    root.dataset.eye = def.eye;
-    root.dataset.mouth = def.mouth;
-    root.dataset.prop = def.prop || '';
-
-    if (opts.lockMs && opts.lockMs > 0) {
-      state.manualLockUntil = Date.now() + opts.lockMs;
-    }
-
-    if (key !== 'sleep' && key !== 'peek') {
-      state.lastActivityAt = Date.now();
-    }
-
-    if (key === 'cheer') spawnParticles('stars', null, null, 18);
-    else if (key === 'purr') spawnParticles('hearts', null, null, 11);
-    else if (key === 'feed') spawnParticles('crumbs', null, null, 10);
-    else if (key === 'curious' || key === 'wave') spawnParticles('stars', null, null, 6);
-
-    if (opts.text) {
-      say(opts.text, { force: Boolean(opts.forceBubble), durationMs: opts.bubbleMs });
-    } else if (opts.silent !== true && key !== 'idle' && key !== 'drag') {
-      const pool = isZh() ? def.bubblesZh : def.bubblesEn;
-      if (pool && pool.length) {
-        const line = pickRandom(pool, state.bubbleText);
-        const persistWork = key === 'typing' || key === 'reading' || key === 'tool' || key === 'waiting';
-        say(line, {
-          force: Boolean(opts.forceBubble),
-          durationMs: persistWork ? 0 : (opts.bubbleMs ?? 3800)
+  function checkTodosDue() {
+    const now = Date.now();
+    let dirty = false;
+    for (const item of prefs.todos || []) {
+      if (item.dueAt && item.dueAt <= now && !item.notified) {
+        item.notified = true;
+        dirty = true;
+        playAction('wait', {
+          bubbleText: t(`⏰ 待办到期啦：${item.text}！`, `⏰ Todo due: ${item.text}!`),
+          durationMs: 6000,
         });
       }
-    } else if (key === 'idle' && !opts.keepBubble) {
-      if (['typing', 'reading', 'tool', 'waiting'].includes(state.previousMood)) {
-        clearBubble();
-      }
     }
-
-    const dur = typeof opts.durationMs === 'number' ? opts.durationMs : def.durationMs;
-    if (!opts.sticky && !def.loop && dur > 0) {
-      stateRevertTimer = safeSetTimeout(() => {
-        if (state.mood !== key) return;
-        resumeWorkOrIdle();
-      }, dur);
-    }
-
-    if (state.menuOpen) renderMenu();
-    return true;
-  }
-
-  function resumeWorkOrIdle() {
-    if (prefs.tucked) {
-      setMood('peek', { silent: true });
-      return;
-    }
-    if (prefs.autoReact && state.generating) {
-      setMood(state.activeTool ? 'tool' : 'typing', { silent: true });
-      return;
-    }
-    setMood('idle', { silent: true, keepBubble: false });
-  }
-
-  function setTucked(tucked, side) {
-    stopAllMotion();
-    prefs.tucked = Boolean(tucked);
-    if (side === 'left' || side === 'right') prefs.dockSide = side;
-    else if (prefs.tucked) {
-      const b = getViewportBounds();
-      prefs.dockSide = state.x + b.width / 2 < b.W / 2 ? 'left' : 'right';
-    }
-    root.dataset.tucked = String(prefs.tucked);
-    root.dataset.dock = prefs.dockSide;
-    savePrefs();
-    if (prefs.tucked) {
-      writePosition(state.x, state.y, false);
-      setMood('peek', { silent: false, bubbleMs: 2400 });
-    } else {
-      syncDockedLayout();
-      startSquash(0.76);
-      setMood('wave', { text: t('我探出头回来陪你啦 ✦', 'Popped right back out for you ✦'), bubbleMs: 2600 });
-    }
-    if (state.menuOpen) renderMenu();
-  }
-
-  function startRoam(preferredDir) {
-    if (disposed || prefs.tucked || prefs.fixedMode || drag.active || throwState) return false;
-    const b = getViewportBounds();
-    const dir = preferredDir === 1 || preferredDir === -1 ? preferredDir : (Math.random() < 0.5 ? -1 : 1);
-    const dist = 64 + Math.random() * 120;
-    let targetX = state.x + dir * dist;
-    let finalDir = dir;
-    if (targetX < b.minX + 10 || targetX > b.maxX - 10) {
-      finalDir = -dir;
-      targetX = clamp(state.x + finalDir * dist, b.minX + 10, b.maxX - 10);
-    }
-    if (Math.abs(targetX - state.x) < 28) return false;
-    stopAllMotion();
-    setFacing(finalDir > 0 ? 'right' : 'left');
-    const duration = clamp(Math.abs(targetX - state.x) * 14, 1400, 3000);
-    setMood('roam', { durationMs: duration + 120, silent: Math.random() > 0.45 });
-    const fromX = state.x;
-    const t0 = performance.now();
-    const step = (now) => {
-      const p = clamp((now - t0) / duration, 0, 1);
-      const ease = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
-      writePosition(fromX + (targetX - fromX) * ease, state.y, false);
-      if (p < 1 && state.mood === 'roam') {
-        roamRaf = safeRaf(step);
-      } else {
-        roamRaf = null;
-        writePosition(state.x, state.y, prefs.positionMode === 'free');
-      }
-    };
-    roamRaf = safeRaf(step);
-    return true;
-  }
-
-  function playAction(action, opts = {}) {
-    if (disposed) return false;
-    state.lastActivityAt = Date.now();
-    if (typeof action === 'string' && action.startsWith('festival:')) {
-      return setFestival(action.slice('festival:'.length), opts);
-    }
-    switch (action) {
-      case 'pat':
-      case 'soothe':
-      case 'purr': {
-        const wasDizzy = state.mood === 'dizzy';
-        const now = Date.now();
-        state.patCombo = now - state.lastPatAt < 2400 ? state.patCombo + 1 : 1;
-        state.lastPatAt = now;
-        prefs.pats = (prefs.pats || 0) + 1;
-        prefs.affinity = (prefs.affinity || 0) + 1;
-        savePrefs();
-        startSquash(0.68);
-        if (wasDizzy) {
-          spawnParticles('soothe', null, null, 14);
-          return setMood('purr', {
-            ...opts,
-            lockMs: 3000,
-            text: opts.text || t('顺毛安抚成功！不晕啦，继续并肩作战 ♥', 'All soothed! No longer dizzy—let us keep going ♥')
-          });
-        }
-        const comboMsg = state.patCombo >= 3
-          ? t(`连摸 ${state.patCombo} 下！Gemini 娘害羞呼噜超频中 ♥✦`, `${state.patCombo}x pat combo! Purr-blush overclocked ♥✦`)
-          : opts.text;
-        return setMood('purr', { ...opts, lockMs: 2600, text: comboMsg });
-      }
-      case 'feed': {
-        prefs.feeds = (prefs.feeds || 0) + 1;
-        prefs.affinity = (prefs.affinity || 0) + 2;
-        savePrefs();
-        startSquash(0.76);
-        return setMood('feed', { ...opts, lockMs: 3600 });
-      }
-      case 'yarn':
-        startSquash(0.78);
-        return setMood('yarn', { ...opts, lockMs: 4200 });
-      case 'coffee':
-        return setMood('coffee', { ...opts, lockMs: 4600 });
-      case 'walk':
-      case 'roam':
-        return startRoam(opts.dir) || setMood('curious', opts);
-      case 'tuck':
-        setTucked(true, opts.side);
-        return true;
-      case 'untuck':
-        setTucked(false);
-        return true;
-      case 'resetPosition':
-      case 'dockComposer':
-        resetPosition();
-        return true;
-      default:
-        if (ACTIONS[action]) return setMood(action, opts);
-        return false;
+    if (dirty) {
+      savePrefs();
+      if (menuOpen) renderMenuBody();
     }
   }
 
-  // ---- Dragging & Throw Physics ----
-  function startDragFollow() {
-    if (dragFollowRaf !== null) return;
-    let last = performance.now();
-    const step = (now) => {
-      if (!drag.active || !drag.dragging) {
-        dragFollowRaf = null;
-        return;
-      }
-      const dt = Math.min((now - last) / 1000, 1 / 30);
-      last = now;
-      drag.vx = springStep(drag.vx, state.x, drag.targetX, dt);
-      drag.vy = springStep(drag.vy, state.y, drag.targetY, dt);
-      writePosition(state.x + drag.vx * dt, state.y + drag.vy * dt, false);
-      const tilt = clamp(drag.vx * 0.016, -16, 16);
-      if (!prefersReducedMotion()) {
-        svgWrap.style.transform = `rotate(${tilt.toFixed(1)}deg)`;
-      }
-      dragFollowRaf = safeRaf(step);
-    };
-    dragFollowRaf = safeRaf(step);
+  // ---- 侧向智能避让弹窗菜单（包含「随机动作池」「节日与点播」「尺寸与外观」） ----
+  function positionMenu() {
+    if (!menuEl || !rootEl) return;
+    const r = rootEl.getBoundingClientRect();
+    const mw = 316;
+    const mh = Math.min(500, window.innerHeight - 28);
+    // 优先放在宠物左侧，避免盖住右侧边缘或猫娘本体
+    let left = r.left - mw - 12;
+    if (left < 10) left = r.right + 12;
+    if (left + mw > window.innerWidth - 10) left = Math.max(10, window.innerWidth - mw - 10);
+    let top = r.bottom - mh;
+    if (top < 12) top = 12;
+    if (top + mh > window.innerHeight - 12) top = Math.max(12, window.innerHeight - mh - 12);
+    menuEl.style.left = `${Math.round(left)}px`;
+    menuEl.style.top = `${Math.round(top)}px`;
   }
 
-  function startThrow(vx, vy) {
-    stopAllMotion();
-    const b = getViewportBounds();
-    throwState = { x: state.x, y: state.y, vx, vy };
-    let last = performance.now();
-    let prevGrounded = false;
-    if (Math.abs(vx) > 60) setFacing(vx > 0 ? 'right' : 'left');
-    setMood('drag', { silent: true });
-
-    const step = (now) => {
-      if (!throwState) return;
-      const dt = clamp((now - last) / 1000, 0, MAX_STEP_DT);
-      last = now;
-      const fallingVy = throwState.vy;
-      throwState.vy += GRAVITY * dt;
-      throwState.x += throwState.vx * dt;
-      throwState.y += throwState.vy * dt;
-      let bounced = false;
-      if (throwState.x < b.minX) {
-        throwState.x = b.minX;
-        throwState.vx = Math.abs(throwState.vx) * RESTITUTION;
-        bounced = true;
-      } else if (throwState.x > b.maxX) {
-        throwState.x = b.maxX;
-        throwState.vx = -Math.abs(throwState.vx) * RESTITUTION;
-        bounced = true;
-      }
-      if (throwState.y < b.minY) {
-        throwState.y = b.minY;
-        throwState.vy = Math.abs(throwState.vy) * RESTITUTION;
-        bounced = true;
-      } else if (throwState.y >= b.maxY) {
-        throwState.y = b.maxY;
-        throwState.vx *= Math.max(0, 1 - GROUND_FRICTION * dt);
-        if (Math.abs(throwState.vy) < REST_VY) throwState.vy = 0;
-        else throwState.vy = -Math.abs(throwState.vy) * RESTITUTION;
-        bounced = true;
-      }
-      writePosition(throwState.x, throwState.y, false);
-      const grounded = throwState.y >= b.maxY - 1;
-      if (bounced && grounded && !prevGrounded) {
-        startSquash(landingSquash(fallingVy));
-        spawnParticles('stars', null, null, 7);
-      }
-      prevGrounded = grounded;
-      const speed = Math.hypot(throwState.vx, throwState.vy);
-      const atRest =
-        (throwState.y >= b.maxY - 1 && Math.abs(throwState.vy) < 1 && Math.abs(throwState.vx) < REST_VX) ||
-        (bounced && speed < REST_VY && Math.abs(throwState.vy) < 1);
-      if (atRest) {
-        throwRaf = null;
-        throwState = null;
-        writePosition(state.x, state.y, true);
-        resumeWorkOrIdle();
-        return;
-      }
-      throwRaf = safeRaf(step);
-    };
-    throwRaf = safeRaf(step);
+  function escHtml(str) {
+    return String(str ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
   }
 
-  function onHitPointerDown(e) {
-    if (e.button === 2) return;
-    closeMenu();
-    state.lastActivityAt = Date.now();
-    if (prefs.tucked) {
-      setTucked(false);
-      return;
-    }
-
-    if (throwState) {
-      const airSpeed = Math.hypot(throwState.vx, throwState.vy);
-      stopAllMotion();
-      if (airSpeed > 260) {
-        spawnParticles('stars', e.clientX, e.clientY, 16);
-        startSquash(0.64);
-        say(t('哇！空中精准接住 Gemini 娘 ✦', 'Whoa! Mid-air starlight catch ✦'), { durationMs: 2600 });
-        setMood('cheer', { durationMs: 2000, silent: true });
-        return;
-      }
-    }
-
-    stopAllMotion();
-    drag.active = true;
-    drag.dragging = false;
-    drag.pointerId = e.pointerId;
-    drag.startX = e.clientX;
-    drag.startY = e.clientY;
-    drag.offsetX = e.clientX - state.x;
-    drag.offsetY = e.clientY - state.y;
-    drag.targetX = state.x;
-    drag.targetY = state.y;
-    drag.vx = 0;
-    drag.vy = 0;
-    drag.trail = [{ t: performance.now(), x: e.clientX, y: e.clientY }];
-    try { hit.setPointerCapture(e.pointerId); } catch {}
-
-    if (e.pointerType !== 'mouse') {
-      safeClearTimeout(longPressTimer);
-      longPressTimer = safeSetTimeout(() => {
-        if (drag.active && !drag.dragging) {
-          drag.active = false;
-          openMenu(e.clientX, e.clientY);
-        }
-      }, 520);
-    }
-  }
-
-  function onHitPointerMove(e) {
-    if (!drag.active || e.pointerId !== drag.pointerId) return;
-    const now = performance.now();
-    const dx = e.clientX - drag.startX;
-    const dy = e.clientY - drag.startY;
-    if (!drag.dragging && Math.hypot(dx, dy) > 6) {
-      drag.dragging = true;
-      safeClearTimeout(longPressTimer);
-      root.dataset.dragging = 'true';
-      setMood('drag', { silent: Math.random() > 0.65 });
-      startDragFollow();
-    }
-    if (drag.dragging) {
-      const b = getViewportBounds();
-      drag.targetX = clamp(e.clientX - drag.offsetX, b.minX - 18, b.maxX + 18);
-      drag.targetY = clamp(e.clientY - drag.offsetY, b.minY, b.maxY);
-      drag.trail.push({ t: now, x: e.clientX, y: e.clientY });
-      drag.trail = trimTrail(drag.trail, now);
-    }
-  }
-
-  function finishDrag(e, cancelled = false) {
-    if (!drag.active || (e && drag.pointerId !== null && e.pointerId !== drag.pointerId)) return;
-    safeClearTimeout(longPressTimer);
-    const wasDragging = drag.dragging;
-    drag.active = false;
-    drag.dragging = false;
-    root.dataset.dragging = 'false';
-    safeCancelRaf(dragFollowRaf);
-    dragFollowRaf = null;
-    svgWrap.style.transform = '';
-    try { if (drag.pointerId != null) hit.releasePointerCapture(drag.pointerId); } catch {}
-    drag.pointerId = null;
-
-    if (!wasDragging) {
-      if (!cancelled) playAction('pat');
-      return;
-    }
-
-    const releaseVel = cancelled ? null : estimateReleaseVelocity(drag.trail, performance.now());
-    drag.trail = [];
-    if (releaseVel && !prefersReducedMotion()) {
-      startThrow(releaseVel.vx, releaseVel.vy);
-      return;
-    }
-
-    writePosition(state.x, state.y, true);
-    startSquash(0.78);
-    resumeWorkOrIdle();
-  }
-
-  function onHitDblClick(e) {
-    e.preventDefault();
-    e.stopPropagation();
-    if (prefs.tucked) {
-      setTucked(false);
-      return;
-    }
-    playAction('feed');
-  }
-
-  function onHitContextMenu(e) {
-    e.preventDefault();
-    e.stopPropagation();
-    openMenu(e.clientX, e.clientY);
-  }
-
-  function onHitKeyDown(e) {
-    if (e.key === 'Enter' || e.key === ' ') {
-      e.preventDefault();
-      if (prefs.tucked) setTucked(false);
-      else playAction('pat');
-    } else if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
-      e.preventDefault();
-      const r = root.getBoundingClientRect();
-      openMenu(r.left + r.width / 2, r.top + r.height / 2);
-    }
-  }
-
-  // ---- Cursor Eye Tracking (1 frame per pointer move only, 0 idle rAF) ----
-  function updatePupilsFromPointer() {
-    eyeMoveRaf = null;
-    if (disposed || !latestPointer || prefs.tucked || prefersReducedMotion()) return;
-    if (state.mood === 'sleep' || state.mood === 'dizzy' || state.mood === 'purr') return;
-    const rect = root.getBoundingClientRect();
-    const cx = rect.left + rect.width * 0.5;
-    const cy = rect.top + rect.height * 0.38;
-    let dx = latestPointer.x - cx;
-    const dy = latestPointer.y - cy;
-    if (state.facing === 'right') dx = -dx;
-    const dist = Math.hypot(dx, dy) || 1;
-    const mag = Math.min(1, dist / 240);
-    const tx = (dx / dist) * 3.4 * mag;
-    const ty = (dy / dist) * 2.2 * mag;
-    const tf = `translate(${tx.toFixed(2)}px, ${ty.toFixed(2)}px)`;
-    for (const g of pupilGroups) g.style.transform = tf;
-  }
-
-  function onGlobalPointerMove(e) {
-    if (disposed || prefs.tucked || prefersReducedMotion()) return;
-    latestPointer = { x: e.clientX, y: e.clientY };
-    if (eyeMoveRaf === null) {
-      eyeMoveRaf = safeRaf(updatePupilsFromPointer);
-    }
-  }
-
-  // ---- Organic Micro-Animations (Blink, Ear Twitch, Idle Life, Auto Festival Refresh) ----
-  function scheduleBlink() {
-    const delay = 2600 + Math.random() * 3400;
-    blinkTimer = safeSetTimeout(() => {
-      if (['idle', 'curious', 'roam', 'peek'].includes(state.mood)) {
-        root.dataset.blinking = 'true';
-        safeSetTimeout(() => {
-          root.dataset.blinking = 'false';
-          if (Math.random() < 0.22) {
-            safeSetTimeout(() => {
-              root.dataset.blinking = 'true';
-              safeSetTimeout(() => { root.dataset.blinking = 'false'; }, 110);
-            }, 140);
-          }
-        }, 125);
-      }
-      scheduleBlink();
-    }, delay);
-  }
-
-  function scheduleEarTwitch() {
-    const delay = 4800 + Math.random() * 6800;
-    earTimer = safeSetTimeout(() => {
-      if (['idle', 'curious', 'reading'].includes(state.mood) && !prefersReducedMotion()) {
-        const side = Math.random() < 0.5 ? 'left' : 'right';
-        root.dataset.twitch = side;
-        safeSetTimeout(() => { delete root.dataset.twitch; }, 380);
-      }
-      scheduleEarTwitch();
-    }, delay);
-  }
-
-  function scheduleIdleLife() {
-    idleBehaviorTimer = safeSetInterval(() => {
-      if (disposed || drag.active || throwState || prefs.tucked || state.generating) return;
-      // Keep auto festival synced across midnight / late-night transitions
-      if (prefs.festivalMode === 'auto') {
-        const nextFest = detectAutoFestival(new Date());
-        if (nextFest !== activeFestival) {
-          activeFestival = nextFest;
-          root.dataset.festival = activeFestival;
-        }
-      }
-      if (Date.now() < state.manualLockUntil) return;
-      const idleSec = (Date.now() - state.lastActivityAt) / 1000;
-      if (state.mood === 'sleep') return;
-      if (state.mood === 'dizzy') {
-        if (idleSec > 14) setMood('idle', { silent: true });
-        return;
-      }
-      if (state.mood !== 'idle') return;
-
-      if (idleSec >= 120) {
-        setMood('sleep', { silent: prefs.quietMode });
-        return;
-      }
-
-      if (prefs.quietMode) return;
-      if (idleSec >= 24) {
-        const roll = Math.random();
-        if (roll < 0.24) setMood('stretch', { silent: Math.random() > 0.5 });
-        else if (roll < 0.46) setMood('curious', { silent: Math.random() > 0.55 });
-        else if (roll < 0.58 && activeFestival === 'latenight') setMood('coffee', { silent: Math.random() > 0.5 });
-        else if (roll < 0.72 && !prefs.fixedMode && prefs.positionMode === 'free') startRoam();
-        else if (roll < 0.82) setMood('yarn', { silent: true });
-      }
-    }, 10000);
-  }
-
-  // ---- Real Antigravity DOM & Suite Event Sensing ----
-  function isOwnNode(node) {
-    if (!node || node.nodeType !== 1) return false;
-    return Boolean(node.closest?.('#agy-gemini-pet-root, #agy-gemini-pet-menu, #agy-gemini-pet-particles'));
-  }
-
-  function detectAntigravityState() {
-    const cancelSel = 'button[data-testid="input-cancel-button"], button[data-tooltip-id="input-send-button-cancel-tooltip"]';
-    const hasCancelBtn = Boolean(document.querySelector(cancelSel));
-    const msState = window.__AGY_MODEL_SWITCHER?.getState?.();
-    const relaySending = Boolean(msState?.isSendingCustomChat) || relayActivePhase === 'start' || relayActivePhase === 'delta';
-    const generating = hasCancelBtn || relaySending;
-
-    const livePill = document.querySelector('.agy-ts-pill[data-live="true"]');
-    const pillText = (livePill?.textContent || '').trim();
-    const pillToolHint = /工具执行中|Tool step/i.test(pillText);
-    const pillThinkingHint = /首字|TTFT/i.test(pillText);
-
-    let toolActive = pillToolHint;
-    let thinkingActive = pillThinkingHint || relayActivePhase === 'start';
-    let waitingActive = false;
-
-    if (generating) {
-      const toolNodes = document.querySelectorAll('[data-testid="tool-group-collapsible"], [data-testid="worked-for-collapsible"]');
-      const lastTool = toolNodes.length ? toolNodes[toolNodes.length - 1] : null;
-      if (lastTool) {
-        const txt = (lastTool.textContent || '').slice(0, 140);
-        if (/Running|Executing|Searching|Reading|Writing|正在运行|正在执行|正在读取|正在搜索/i.test(txt) || lastTool.querySelector('[class*="animate-spin"], [role="progressbar"]')) {
-          toolActive = true;
-        }
-      }
-      if (relayActivePhase === 'delta' && relayLastDeltaAt > 0 && Date.now() - relayLastDeltaAt > 1800) {
-        toolActive = true;
-      }
-    }
-
-    const buttons = document.querySelectorAll('main button, [data-testid="conversation-view"] button');
-    for (let i = buttons.length - 1; i >= Math.max(0, buttons.length - 24); i--) {
-      const btn = buttons[i];
-      if (btn.closest('#agy-suite-backdrop, #agy-gemini-pet-root, #agy-gemini-pet-menu')) continue;
-      const txt = (btn.textContent || '').trim();
-      if (/^(Proceed|Continue|Approve|Allow once|继续执行|允许|批准)$/i.test(txt) && btn.offsetParent !== null) {
-        waitingActive = true;
-        break;
-      }
-    }
-
-    let errorSig = '';
-    const alerts = document.querySelectorAll('[role="alert"]');
-    for (let i = alerts.length - 1; i >= 0; i--) {
-      const el = alerts[i];
-      if (isOwnNode(el) || el.closest('#agy-suite-backdrop, #agy-suite-center')) continue;
-      const txt = (el.textContent || '').replace(/\s+/g, ' ').trim();
-      if (txt && el.offsetParent !== null) {
-        errorSig = txt.slice(0, 80);
-        break;
-      }
-    }
-
-    return { generating, toolActive, thinkingActive, waitingActive, errorSig };
-  }
-
-  function syncWithAntigravity() {
-    if (disposed || !prefs.autoReact || drag.active || throwState) return;
-    if (window.__agySuiteSettings?.geminiPet === false) {
-      window.__agyGeminiPetCleanup?.();
-      return;
-    }
-
-    if (prefs.positionMode === 'composer' && !prefs.tucked) {
-      scheduleLayoutSync();
-    }
-
-    const snap = detectAntigravityState();
-    const wasGenerating = state.generating;
-    state.generating = snap.generating;
-    state.activeTool = snap.toolActive;
-
-    if (snap.errorSig && (snap.errorSig !== state.lastErrorSig || Date.now() - state.lastErrorAt > 20000)) {
-      state.lastErrorSig = snap.errorSig;
-      state.lastErrorAt = Date.now();
-      if (!prefs.tucked) setMood('dizzy', { lockMs: 4000 });
-      return;
-    }
-
-    if (wasGenerating && !snap.generating) {
-      state.manualLockUntil = 0;
-      const wasManuallyCancelled = Date.now() - state.manualCancelAt < 1800;
-      if (!wasManuallyCancelled && !prefs.tucked && state.mood !== 'dizzy') {
-        setMood('cheer');
-      } else if (['typing', 'reading', 'tool', 'waiting'].includes(state.mood)) {
-        setMood(prefs.tucked ? 'peek' : 'idle', { silent: true });
-      }
-      return;
-    }
-
-    if (Date.now() < state.manualLockUntil && !snap.generating) return;
-
-    if (snap.waitingActive && !prefs.tucked) {
-      if (state.mood !== 'waiting') setMood('waiting');
-      return;
-    }
-
-    if (snap.generating) {
-      state.manualLockUntil = 0;
-      if (prefs.tucked) return;
-      if (snap.toolActive) {
-        if (state.mood !== 'tool') setMood('tool');
-      } else if (snap.thinkingActive) {
-        if (state.mood !== 'reading') setMood('reading');
-      } else {
-        if (state.mood !== 'typing') setMood('typing');
-      }
-      return;
-    }
-
-    if (state.mood === 'waiting' && !snap.waitingActive) {
-      setMood(prefs.tucked ? 'peek' : 'idle', { silent: true });
-    }
-  }
-
-  function scheduleDomSync() {
-    if (disposed || domScanScheduled) return;
-    domScanScheduled = true;
-    domScanTimer = safeSetTimeout(() => {
-      domScanScheduled = false;
-      domScanTimer = null;
-      syncWithAntigravity();
-    }, 180);
-  }
-
-  function onRelayStream(e) {
-    if (disposed || !prefs.autoReact) return;
-    const d = e?.detail;
-    if (!d) return;
-    const phase = d.phase;
-    if (phase === 'start') {
-      relayActivePhase = 'start';
-      relayLastDeltaAt = Date.now();
-      state.generating = true;
-      if (!prefs.tucked) setMood('reading');
-    } else if (phase === 'delta') {
-      relayActivePhase = 'delta';
-      relayLastDeltaAt = Date.now();
-      state.generating = true;
-      if (!prefs.tucked) {
-        if (d.kind === 'thinking') {
-          if (state.mood !== 'reading') setMood('reading');
-        } else if (d.kind === 'tool') {
-          state.activeTool = true;
-          if (state.mood !== 'tool') setMood('tool');
-        } else {
-          state.activeTool = false;
-          if (state.mood !== 'typing') setMood('typing');
-        }
-      }
-    } else if (phase === 'done') {
-      relayActivePhase = null;
-      state.generating = false;
-      state.activeTool = false;
-      if (!prefs.tucked) setMood('cheer');
-    } else if (phase === 'abort') {
-      relayActivePhase = null;
-      state.generating = false;
-      state.activeTool = false;
-      state.manualCancelAt = Date.now();
-      if (!prefs.tucked) setMood('idle', { text: t('已停下来休息啦～', 'Paused and resting~'), bubbleMs: 2200 });
-    } else if (phase === 'error') {
-      relayActivePhase = null;
-      state.generating = false;
-      state.activeTool = false;
-      if (!prefs.tucked) setMood('dizzy', { lockMs: 4000 });
-    }
-  }
-
-  function onGlobalClick(e) {
-    const cancelBtn = e.target?.closest?.('button[data-testid="input-cancel-button"], button[data-tooltip-id="input-send-button-cancel-tooltip"]');
-    if (cancelBtn) state.manualCancelAt = Date.now();
-  }
-
-  // ---- Rich Right-Click / Quick Menu (Actions + Festivals + Size + Docking) ----
-  function closeMenu() {
-    if (menuCloseFn) {
-      const fn = menuCloseFn;
-      menuCloseFn = null;
-      fn();
-    }
-    state.menuOpen = false;
-    repositionBubble();
-  }
-
-  function renderMenu() {
+  function renderMenuBody() {
     if (!menuEl) return;
-    menuEl.replaceChildren();
+    menuEl.classList.toggle('is-dark', isDarkTheme());
+    const affEl = menuEl.querySelector('.agp-m-aff');
+    if (affEl) affEl.textContent = `♥ ${prefs.affinity || 0}`;
 
-    const header = document.createElement('div');
-    header.className = 'gp-m-header';
-    const title = document.createElement('span');
-    title.className = 'gp-m-title';
-    title.textContent = t('✦ Gemini 娘桌面宠物', '✦ Gemini Companion Pet');
-    const aff = document.createElement('span');
-    aff.className = 'gp-m-affinity';
-    aff.textContent = `♥ ${prefs.affinity || 0}`;
-    header.append(title, aff);
-    menuEl.appendChild(header);
+    menuEl.querySelectorAll('.agp-m-tab').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.tab === activeMenuTab);
+    });
 
-    // 1. Quick Interactions
-    const secInteract = document.createElement('div');
-    secInteract.className = 'gp-m-sec';
-    secInteract.textContent = t('趣味互动', 'INTERACT');
-    menuEl.appendChild(secInteract);
+    const body = menuEl.querySelector('.agp-m-body');
+    if (!body) return;
 
-    const quickItems = [
-      ['♥', t('摸头呼噜冒爱心', 'Head Pat Blush'), () => playAction('pat')],
-      ['🐟', t('投喂星光小鱼干', 'Feed Starlight Snack'), () => playAction('feed')],
-      ['🧶', t('玩极光毛线球', 'Play Aurora Yarn'), () => playAction('yarn')],
-      ['☕', t('端一杯热咖啡陪伴', 'Cozy Coffee Break'), () => playAction('coffee')]
-    ];
-    for (const [icon, label, fn] of quickItems) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'gp-m-item';
-      btn.textContent = `${icon} ${label}`;
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        closeMenu();
-        fn();
+    if (activeMenuTab === 'random') {
+      const enabledCount = getEnabledRandomActions().length;
+      const rows = RANDOM_ACTION_IDS.map((id) => {
+        const a = ACTIONS[id];
+        const checked = !!prefs.randomPool?.[id];
+        return `
+          <div class="agp-pool-item">
+            <label>
+              <input type="checkbox" data-pool-id="${id}" ${checked ? 'checked' : ''} />
+              <span class="agp-pool-text">
+                <span class="agp-pool-name">${a.icon} ${escHtml(isZh() ? a.zh : a.en)}</span>
+                <span class="agp-pool-desc">${escHtml(isZh() ? (a.descZh || '') : (a.descEn || ''))}</span>
+              </span>
+            </label>
+            <button type="button" class="agp-try-btn" data-try-action="${id}" title="${escHtml(t('立即试演此动作', 'Preview action'))}">▶</button>
+          </div>`;
+      }).join('');
+
+      body.innerHTML = `
+        <div class="agp-switch-row">
+          <span>🎲 ${escHtml(t(`启用随机自主动作（已选 ${enabledCount} 项）`, `Random idle actions (${enabledCount} active)`))}</span>
+          <input type="checkbox" id="agp-opt-random" ${prefs.randomEnabled ? 'checked' : ''} />
+        </div>
+        <div class="agp-switch-row">
+          <span>🌌 ${escHtml(t('允许反重力星辰自由滑行', 'Allow anti-gravity starlight glide'))}</span>
+          <input type="checkbox" id="agp-opt-roam" ${prefs.roamEnabled && !prefs.fixedMode ? 'checked' : ''} />
+        </div>
+        <div class="agp-m-row">
+          <span class="agp-m-section-label">${escHtml(t('随机触发频率', 'Interval'))}</span>
+          <div class="agp-m-chip-bar">
+            ${[
+              [25, t('活跃 25s', '25s')],
+              [48, t('舒适 48s', '48s')],
+              [105, t('佛系 105s', '105s')],
+            ].map(([sec, label]) => `<button type="button" class="agp-chip ${prefs.randomIntervalSec === sec ? 'active' : ''}" data-interval="${sec}">${label}</button>`).join('')}
+          </div>
+        </div>
+        <div class="agp-m-chip-bar">
+          <button type="button" class="agp-chip" data-pool-preset="all">${escHtml(t('全选', 'All'))}</button>
+          <button type="button" class="agp-chip" data-pool-preset="calm">${escHtml(t('仅安静动作', 'Calm Only'))}</button>
+          <button type="button" class="agp-chip" data-pool-preset="meme">${escHtml(t('社区整活', 'Meme Pack'))}</button>
+          <button type="button" class="agp-chip active" data-pool-preset="roll">✨ ${escHtml(t('立刻随机来一个', 'Roll Now'))}</button>
+        </div>
+        <div class="agp-pool-list">${rows}</div>
+      `;
+
+      body.querySelector('#agp-opt-random')?.addEventListener('change', (e) => {
+        prefs.randomEnabled = !!e.target.checked;
+        savePrefs();
       });
-      menuEl.appendChild(btn);
+      body.querySelector('#agp-opt-roam')?.addEventListener('change', (e) => {
+        prefs.roamEnabled = !!e.target.checked;
+        prefs.fixedMode = !e.target.checked;
+        if (!prefs.roamEnabled) roamMode = 'idle';
+        savePrefs();
+        renderMenuBody();
+      });
+      body.querySelectorAll('[data-interval]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          prefs.randomIntervalSec = Number(btn.dataset.interval) || 48;
+          nextRandomAt = Date.now() + prefs.randomIntervalSec * 1000;
+          savePrefs();
+          renderMenuBody();
+        });
+      });
+      body.querySelectorAll('[data-pool-preset]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const mode = btn.dataset.poolPreset;
+          if (mode === 'roll') {
+            triggerRandomAction(true);
+            return;
+          }
+          if (mode === 'all') {
+            for (const id of RANDOM_ACTION_IDS) prefs.randomPool[id] = true;
+          } else if (mode === 'calm') {
+            const calm = new Set(['eat_token', 'sleep', 'think', 'happy', 'festival']);
+            for (const id of RANDOM_ACTION_IDS) prefs.randomPool[id] = calm.has(id);
+          } else if (mode === 'meme') {
+            const meme = new Set(['eat_token', 'toast', 'bonk', 'sign_qu', 'wu_palm', 'walk']);
+            for (const id of RANDOM_ACTION_IDS) prefs.randomPool[id] = meme.has(id);
+          }
+          savePrefs();
+          renderMenuBody();
+        });
+      });
+      body.querySelectorAll('input[data-pool-id]').forEach((cb) => {
+        cb.addEventListener('change', () => {
+          prefs.randomPool[cb.dataset.poolId] = !!cb.checked;
+          savePrefs();
+          const titleSpan = body.querySelector('.agp-switch-row span');
+          if (titleSpan) {
+            const c = getEnabledRandomActions().length;
+            titleSpan.textContent = `🎲 ${t(`启用随机自主动作（已选 ${c} 项）`, `Random idle actions (${c} active)`)}`;
+          }
+        });
+      });
+      body.querySelectorAll('[data-try-action]').forEach((btn) => {
+        btn.addEventListener('click', () => playAction(btn.dataset.tryAction, { forceGlide: true }));
+      });
+      return;
     }
 
-    // 2. Festival & Special Scene Themes
-    const sepFest = document.createElement('div');
-    sepFest.className = 'gp-m-sep';
-    menuEl.appendChild(sepFest);
+    if (activeMenuTab === 'actions') {
+      const activeFest = getActiveFestivalId();
+      const festChips = [
+        `<button type="button" class="agp-chip ${prefs.festivalMode === 'auto' ? 'active' : ''}" data-fest="auto">📅 ${escHtml(t(`自动(${FESTIVALS[detectAutoFestival()]?.zh || '日常'})`, 'Auto'))}</button>`,
+        ...Object.values(FESTIVALS).map((f) => `<button type="button" class="agp-chip ${prefs.festivalMode === f.id ? 'active' : ''}" data-fest="${f.id}">${f.icon} ${escHtml(isZh() ? f.zh : f.en)}</button>`),
+      ].join('');
 
-    const secFest = document.createElement('div');
-    secFest.className = 'gp-m-sec';
-    secFest.textContent = t('节日与限定装扮', 'FESTIVALS & THEMES');
-    menuEl.appendChild(secFest);
+      const todoRows = (prefs.todos || []).map((item) => `
+        <div class="agp-todo-item" data-todo-del="${escHtml(item.id)}" title="${escHtml(t('点击完成并移除', 'Click to complete'))}">
+          <span>📌 ${escHtml(item.text)}</span>
+          <span>${escHtml(formatTodoRemaining(item.dueAt))}</span>
+        </div>`).join('');
 
-    const festGrid = document.createElement('div');
-    festGrid.className = 'gp-m-grid';
-    const festChoices = [
-      ['auto', '🗓', '自动感知', 'Auto Date'],
-      ['none', '✦', '星空日常', 'Default'],
-      ['spring', '🏮', '春节灯笼', 'New Year'],
-      ['christmas', '🎄', '圣诞飘雪', 'Christmas'],
-      ['midautumn', '🥮', '中秋望月', 'Mid-Autumn'],
-      ['halloween', '🎃', '万圣魔女', 'Halloween'],
-      ['birthday', '🎂', '生日庆典', 'Birthday'],
-      ['latenight', '☕', '深夜暖灯', 'Late Night']
-    ];
-    for (const [id, icon, zh, en] of festChoices) {
-      const chip = document.createElement('button');
-      chip.type = 'button';
-      chip.className = 'gp-m-chip';
-      chip.dataset.active = String(prefs.festivalMode === id);
-      chip.textContent = `${icon} ${t(zh, en)}`;
-      chip.addEventListener('click', (e) => {
-        e.stopPropagation();
-        setFestival(id);
+      body.innerHTML = `
+        <div class="agp-m-section-label">${escHtml(t('快捷互动与名场面点播', 'Quick Interactions'))}</div>
+        <div class="agp-btn-grid">
+          <button type="button" class="agp-action-btn" data-act="pat">♥ ${escHtml(t('摸头呼噜', 'Headpat'))}</button>
+          <button type="button" class="agp-action-btn" data-act="feed">⭐ ${escHtml(t('投喂 Token', 'Feed Token'))}</button>
+          <button type="button" class="agp-action-btn" data-act="walk">🌌 ${escHtml(t('星辰滑行', 'Star Glide'))}</button>
+          <button type="button" class="agp-action-btn" data-act="wu_palm">💥 ${escHtml(t('老吴撼地掌', 'Earthshaker'))}</button>
+          <button type="button" class="agp-action-btn" data-act="quota">📊 ${escHtml(t('查看当前额度', 'Check Quota'))}</button>
+          <button type="button" class="agp-action-btn" data-act="sleep">💤 ${escHtml(sleeping ? t('叫醒猫娘', 'Wake Up') : t('呼呼睡觉', 'Nap'))}</button>
+          <button type="button" class="agp-action-btn" data-act="dock">📌 ${escHtml(t('贴回输入框右上角', 'Dock Composer'))}</button>
+          <button type="button" class="agp-action-btn" data-act="festival">🎉 ${escHtml(t(`演绎节日彩蛋(${FESTIVALS[activeFest]?.icon || '✦'})`, 'Play Holiday'))}</button>
+        </div>
+
+        <div class="agp-m-section-label">${escHtml(t('公历 / 农历节日装扮（随时可预览）', 'Solar & Lunar Festivals'))}</div>
+        <div class="agp-m-chip-bar">${festChips}</div>
+
+        <div class="agp-m-section-label">${escHtml(t('轻量倒计时待办（如：25m 喝水）', 'Quick Reminder Todo'))}</div>
+        <form class="agp-todo-form" id="agp-todo-form">
+          <input type="text" class="agp-todo-input" id="agp-todo-input" placeholder="${escHtml(t('输入 25m 喝水 或 直接记待办…', 'e.g. 25m Stretch or task…'))}" />
+          <button type="submit" class="agp-try-btn">${escHtml(t('添加', 'Add'))}</button>
+        </form>
+        ${todoRows ? `<div class="agp-todo-list">${todoRows}</div>` : ''}
+      `;
+
+      body.querySelectorAll('[data-act]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const act = btn.dataset.act;
+          if (act === 'quota') checkQuota(true);
+          else if (act === 'dock') dockToComposer(true);
+          else if (act === 'sleep') {
+            if (sleeping) {
+              sleeping = false;
+              setStatusPill('', false);
+              playAction('happy', { bubbleText: t('早安！满血复活啦 ✦', 'Good morning! Back at 100% ✦'), durationMs: 2400 });
+            } else {
+              playAction('sleep');
+            }
+            renderMenuBody();
+          } else {
+            playAction(act, { forceGlide: true });
+          }
+        });
       });
-      festGrid.appendChild(chip);
-    }
-    menuEl.appendChild(festGrid);
 
-    // 3. Action & Mood Showcase
-    const sepAct = document.createElement('div');
-    sepAct.className = 'gp-m-sep';
-    menuEl.appendChild(sepAct);
-
-    const secMoods = document.createElement('div');
-    secMoods.className = 'gp-m-sec';
-    secMoods.textContent = t('动作点播预览', 'ACTIONS & MOODS');
-    menuEl.appendChild(secMoods);
-
-    const grid = document.createElement('div');
-    grid.className = 'gp-m-grid';
-    const moodChoices = [
-      ['idle', '✦', '待机', 'Idle'],
-      ['wave', '👋', '元气招手', 'Wave'],
-      ['stretch', '〰', '伸懒腰', 'Stretch'],
-      ['sleep', '💤', '打盹', 'Nap'],
-      ['curious', '👀', '好奇歪头', 'Curious'],
-      ['typing', '⌨', '敲键盘', 'Typing'],
-      ['reading', '📖', '阅读思考', 'Reading'],
-      ['tool', '⚙', '护目修齿轮', 'Tools'],
-      ['cheer', '✨', '撒星欢呼', 'Cheer'],
-      ['waiting', '🪧', '等确认', 'Waiting'],
-      ['dizzy', '💫', '委屈晕乎', 'Dizzy'],
-      ['roam', '🐾', '散步溜达', 'Stroll']
-    ];
-    for (const [id, icon, zh, en] of moodChoices) {
-      const chip = document.createElement('button');
-      chip.type = 'button';
-      chip.className = 'gp-m-chip';
-      chip.dataset.active = String(state.mood === id);
-      chip.textContent = `${icon} ${t(zh, en)}`;
-      chip.addEventListener('click', (e) => {
-        e.stopPropagation();
-        closeMenu();
-        if (id === 'roam') playAction('roam');
-        else setMood(id, { lockMs: 5000, forceBubble: !prefs.muted });
+      body.querySelectorAll('[data-fest]').forEach((btn) => {
+        btn.addEventListener('click', () => setFestival(btn.dataset.fest, true));
       });
-      grid.appendChild(chip);
-    }
-    menuEl.appendChild(grid);
 
-    // 4. Size Presets
-    const sepSize = document.createElement('div');
-    sepSize.className = 'gp-m-sep';
-    menuEl.appendChild(sepSize);
-
-    const secScale = document.createElement('div');
-    secScale.className = 'gp-m-sec';
-    secScale.textContent = t('宠物大小', 'SIZE');
-    menuEl.appendChild(secScale);
-
-    const pills = document.createElement('div');
-    pills.className = 'gp-m-pills';
-    for (const [preset, zh, en] of [['small', '小号', 'Small'], ['medium', '标准', 'Medium'], ['large', '大号', 'Large']]) {
-      const pBtn = document.createElement('button');
-      pBtn.type = 'button';
-      pBtn.className = 'gp-m-pill';
-      pBtn.dataset.active = String(prefs.scalePreset === preset);
-      pBtn.textContent = t(zh, en);
-      pBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        setScale(preset);
-        renderMenu();
+      body.querySelector('#agp-todo-form')?.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const inp = body.querySelector('#agp-todo-input');
+        const parsed = parseTodoInput(inp?.value || '');
+        if (!parsed) return;
+        prefs.todos = [parsed, ...(prefs.todos || [])].slice(0, 10);
+        savePrefs();
+        showBubble(t(`📌 已记下待办：${parsed.text}`, `📌 Saved reminder: ${parsed.text}`), 3400);
+        playSound('nya');
+        renderMenuBody();
       });
-      pills.appendChild(pBtn);
-    }
-    menuEl.appendChild(pills);
 
-    // 5. Preferences & Docking
-    const sepOpts = document.createElement('div');
-    sepOpts.className = 'gp-m-sep';
-    menuEl.appendChild(sepOpts);
-
-    const toggles = [
-      [prefs.muted ? '🔇' : '💬', t('静音气泡', 'Mute Bubbles'), prefs.muted, () => setMuted(!prefs.muted)],
-      ['🌙', t('安静陪伴模式', 'Quiet Companion'), prefs.quietMode, () => setQuietMode(!prefs.quietMode)],
-      ['📌', t('原地固定不乱走', 'Stay in Place'), prefs.fixedMode, () => setFixedMode(!prefs.fixedMode)],
-      ['⚡', t('跟随对话自动联动', 'Auto-Sync Status'), prefs.autoReact, () => setAutoReact(!prefs.autoReact)]
-    ];
-    for (const [icon, label, checked, fn] of toggles) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'gp-m-item';
-      const left = document.createElement('span');
-      left.textContent = `${icon} ${label}`;
-      const right = document.createElement('span');
-      right.className = 'gp-m-check';
-      right.textContent = checked ? '✓' : '';
-      btn.append(left, right);
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        fn();
-        renderMenu();
+      body.querySelectorAll('[data-todo-del]').forEach((el) => {
+        el.addEventListener('click', () => {
+          const id = el.dataset.todoDel;
+          prefs.todos = (prefs.todos || []).filter((item) => item.id !== id);
+          savePrefs();
+          playAction('happy', { bubbleText: t('✅ 完成一项待办！主人真棒喵~', '✅ Todo completed! Great job~'), durationMs: 2600 });
+          renderMenuBody();
+        });
       });
-      menuEl.appendChild(btn);
+      return;
     }
 
-    const sepUtil = document.createElement('div');
-    sepUtil.className = 'gp-m-sep';
-    menuEl.appendChild(sepUtil);
+    // Tab 3: 尺寸、动画与声音质感设置
+    body.innerHTML = `
+      <div class="agp-range-box">
+        <div class="agp-m-row">
+          <span>📏 ${escHtml(t('人物大小', 'Pet Size'))}</span>
+          <strong id="agp-size-val">${prefs.sizePx} px</strong>
+        </div>
+        <input type="range" id="agp-opt-size" min="${MIN_SIZE_PX}" max="${MAX_SIZE_PX}" step="2" value="${prefs.sizePx}" />
+        <div class="agp-m-chip-bar">
+          ${[
+            ['mini', t('迷你 72', 'Mini 72')],
+            ['compact', t('精致 96', 'Compact 96')],
+            ['standard', t('标准 122', 'Std 122')],
+            ['large', t('大图 152', 'Large 152')],
+          ].map(([key, label]) => `<button type="button" class="agp-chip ${prefs.sizePx === SIZE_PRESETS[key] ? 'active' : ''}" data-size-preset="${key}">${label}</button>`).join('')}
+        </div>
+      </div>
 
-    const utilItems = [
-      ['⌖', t('回正到输入框右上方', 'Dock Above Chat Input'), () => { closeMenu(); resetPosition(); }],
-      [prefs.tucked ? '⇤' : '⇥', prefs.tucked ? t('从边缘唤出', 'Pop Out from Edge') : t('贴边躲藏收起', 'Tuck to Edge'), () => { closeMenu(); setTucked(!prefs.tucked); }]
-    ];
-    for (const [icon, label, fn] of utilItems) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'gp-m-item';
-      btn.textContent = `${icon} ${label}`;
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        fn();
+      <div class="agp-switch-row">
+        <span>🎬 ${escHtml(t('24fps 透明 WebM 流畅动画', '24fps Transparent WebM'))}</span>
+        <input type="checkbox" id="agp-opt-webm" ${prefs.useWebm ? 'checked' : ''} />
+      </div>
+
+      <div class="agp-switch-row">
+        <span>🔊 ${escHtml(t('定制萌音 WAV 音效', 'Custom WAV Sound FX'))}</span>
+        <input type="checkbox" id="agp-opt-sound" ${prefs.soundEnabled ? 'checked' : ''} />
+      </div>
+
+      <div class="agp-range-box">
+        <div class="agp-m-row">
+          <span>🔉 ${escHtml(t('音效音量', 'Sound Volume'))}</span>
+          <strong id="agp-vol-val">${Math.round((prefs.soundVolume ?? 0.32) * 100)}%</strong>
+        </div>
+        <input type="range" id="agp-opt-vol" min="5" max="100" step="5" value="${Math.round((prefs.soundVolume ?? 0.32) * 100)}" />
+      </div>
+
+      <div class="agp-switch-row">
+        <span>⚡ ${escHtml(t('思考 / 审批 / 额度实时联动', 'Live Agent & Quota Sync'))}</span>
+        <input type="checkbox" id="agp-opt-react" ${prefs.autoReact ? 'checked' : ''} />
+      </div>
+
+      <div class="agp-switch-row">
+        <span>🌙 ${escHtml(t('专注免打扰（半透明静音）', 'Focus DND (Dim & Mute)'))}</span>
+        <input type="checkbox" id="agp-opt-dnd" ${prefs.dndMode ? 'checked' : ''} />
+      </div>
+
+      <button type="button" class="agp-action-btn" id="agp-opt-rescan" style="text-align:center">🔄 ${escHtml(t('重新扫描立绘与自定义 .webm 素材', 'Rescan Sprites & Custom .webm'))}</button>
+    `;
+
+    const sizeInput = body.querySelector('#agp-opt-size');
+    const sizeVal = body.querySelector('#agp-size-val');
+    sizeInput?.addEventListener('input', () => {
+      setSizePx(Number(sizeInput.value));
+      if (sizeVal) sizeVal.textContent = `${prefs.sizePx} px`;
+    });
+    sizeInput?.addEventListener('change', () => renderMenuBody());
+
+    body.querySelectorAll('[data-size-preset]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const key = btn.dataset.sizePreset;
+        setSizePx(SIZE_PRESETS[key] || DEFAULT_SIZE_PX, key);
+        renderMenuBody();
       });
-      menuEl.appendChild(btn);
-    }
+    });
+
+    body.querySelector('#agp-opt-webm')?.addEventListener('change', (e) => {
+      prefs.useWebm = !!e.target.checked;
+      savePrefs();
+      shownMediaKey = '';
+      syncVisualMedia(true);
+    });
+    body.querySelector('#agp-opt-sound')?.addEventListener('change', (e) => {
+      prefs.soundEnabled = !!e.target.checked;
+      savePrefs();
+      if (prefs.soundEnabled) playSound('nya');
+    });
+    const volInput = body.querySelector('#agp-opt-vol');
+    const volVal = body.querySelector('#agp-vol-val');
+    volInput?.addEventListener('input', () => {
+      prefs.soundVolume = Math.max(0.05, Math.min(1, Number(volInput.value) / 100));
+      if (volVal) volVal.textContent = `${Math.round(prefs.soundVolume * 100)}%`;
+      savePrefs();
+    });
+    body.querySelector('#agp-opt-react')?.addEventListener('change', (e) => {
+      prefs.autoReact = !!e.target.checked;
+      savePrefs();
+    });
+    body.querySelector('#agp-opt-dnd')?.addEventListener('change', (e) => {
+      prefs.dndMode = !!e.target.checked;
+      rootEl?.classList.toggle('dnd-mode', prefs.dndMode);
+      if (prefs.dndMode && bubbleEl) bubbleEl.classList.remove('show');
+      savePrefs();
+    });
+    body.querySelector('#agp-opt-rescan')?.addEventListener('click', () => scanAssets(true));
   }
 
-  function openMenu(x, y) {
-    closeMenu();
-    const el = document.createElement('div');
-    el.id = 'agy-gemini-pet-menu';
-    el.setAttribute(SKIP_I18N_ATTR, 'true');
-    el.setAttribute('role', 'menu');
-    menuEl = el;
-    state.menuOpen = true;
-    renderMenu();
-    (document.body || document.documentElement).appendChild(el);
-
-    const w = el.offsetWidth || 244;
-    const h = el.offsetHeight || 420;
-    const vx = Math.max(320, window.innerWidth || 1024);
-    const vy = Math.max(240, window.innerHeight || 768);
-    const r = root.getBoundingClientRect();
-    const petCenterX = r.left + r.width / 2;
-    // Dodge the pet rectangle cleanly so live outfit & action previews are never obscured!
-    const preferLeft = petCenterX >= vx / 2;
-    let left;
-    if (preferLeft) {
-      left = r.left - w - 12;
-      if (left < 8 && r.right + 12 + w <= vx - 8) left = r.right + 12;
-    } else {
-      left = r.right + 12;
-      if (left + w > vx - 8 && r.left - w - 12 >= 8) left = r.left - w - 12;
+  function setSizePx(px, presetKey = null) {
+    prefs.sizePx = clampSize(px);
+    if (presetKey && SIZE_PRESETS[presetKey]) prefs.scalePreset = presetKey;
+    else {
+      const matched = Object.entries(SIZE_PRESETS).find(([, v]) => v === prefs.sizePx);
+      prefs.scalePreset = matched ? matched[0] : 'custom';
     }
-    left = clamp(left, 8, Math.max(8, vx - w - 8));
-    const preferredTop = Number.isFinite(y) ? Math.min(y, r.top + r.height - h) : (r.top + r.height / 2 - h / 2);
-    const top = clamp(preferredTop, 8, Math.max(8, vy - h - 8));
-    el.style.left = Math.round(left) + 'px';
-    el.style.top = Math.round(top) + 'px';
-    repositionBubble();
+    savePrefs();
+    if (prefs.positionMode === 'composer') syncPositionForResize();
+    else {
+      const c = clampCoords(x, y);
+      x = c.x;
+      y = c.y;
+      applyRootPosition();
+    }
+    if (menuOpen) positionMenu();
+  }
 
-    const HIGHER_OVERLAY_SELECTOR = [
-      '#agy-command-palette-backdrop',
-      '#agy-suite-backdrop',
-      '#agy-suite-center',
+  function openMenu(tab = null) {
+    if (disposed || !menuEl) return;
+    if (tab && ['random', 'actions', 'settings'].includes(tab)) activeMenuTab = tab;
+    menuOpen = true;
+    renderMenuBody();
+    menuEl.classList.add('open');
+    positionMenu();
+  }
+
+  function closeMenu() {
+    menuOpen = false;
+    menuEl?.classList.remove('open');
+  }
+
+  function hasHigherOverlay() {
+    const highSelectors = [
+      '#agy-command-palette-backdrop.open',
+      '#agy-command-palette-backdrop[data-open="true"]',
+      '#agy-suite-center.open',
       '#agy-mermaid-lightbox',
       '.agy-ms-image-preview-overlay',
-      '#agy-reverse-proxy-backdrop',
-      '#agy-token-stats-backdrop',
-      '#agy-history-backdrop',
-      '#agy-context-health-backdrop',
-      '#agy-notifier-backdrop',
-      '#agy-network-doctor-backdrop',
-      '#agy-prompt-vault-backdrop',
-      '#agy-pinboard-backdrop',
-      '#agy-account-menu',
-      '#agy-token-speed-popover',
-      '#agy-outline-drawer',
       '.agy-ms-modal-backdrop',
-      '[role="dialog"][aria-modal="true"]'
-    ].join(', ');
+      '#agy-token-stats-backdrop.open',
+      '#agy-history-search-backdrop.open',
+      '#agy-context-health-backdrop.open',
+      '#agy-notifier-backdrop.open',
+      '#agy-network-doctor-backdrop.open',
+      '#agy-reverse-proxy-backdrop.open',
+    ];
+    for (const sel of highSelectors) {
+      const el = document.querySelector(sel);
+      if (el && el.offsetParent !== null) return true;
+    }
+    const all = document.querySelectorAll('body > div, body > section, body > aside');
+    for (const el of all) {
+      if (el === rootEl || el === menuEl || el === fxCanvas || el === particlesLayerEl) continue;
+      if (el.getAttribute('role') === 'status') continue;
+      const cs = getComputedStyle(el);
+      if (cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) === 0) continue;
+      const z = parseInt(cs.zIndex, 10);
+      if (Number.isFinite(z) && z >= 9950) return true;
+    }
+    return false;
+  }
 
-    const isVisibleOverlay = (node) => {
-      if (!node || node === el || node === root || node === particleLayer) return false;
-      if (node.getAttribute?.('role') === 'status') return false;
-      try {
-        const cs = window.getComputedStyle(node);
-        return cs.display !== 'none' && cs.visibility !== 'hidden' && Number(cs.opacity) !== 0;
-      } catch {
-        return true;
+  // ---- Antigravity 对话流式/审批状态联动监听 ----
+  function bindAgentLinkage() {
+    const onStream = (ev) => {
+      if (disposed || !prefs.autoReact) return;
+      const d = ev?.detail || {};
+      const phase = String(d.phase || '').toLowerCase();
+      if (phase === 'start' || phase === 'chunk' || phase === 'delta') {
+        workState = d.tokens && d.tokens > 80 ? 'eat_token' : 'think';
+        sleeping = false;
+        roamMode = 'idle';
+        setStatusPill(t('思考中', 'Thinking'), false);
+        syncVisualMedia();
+      } else if (phase === 'done' || phase === 'complete') {
+        workState = 'idle';
+        setStatusPill('', false);
+        playAction('happy', { durationMs: 3200 });
+      } else if (phase === 'error' || phase === 'abort') {
+        workState = 'idle';
+        setStatusPill('', false);
+        if (phase === 'error') playAction('alert', { durationMs: 3600 });
+        else syncVisualMedia();
       }
     };
+    window.addEventListener('agy-token-stream', onStream);
+    cleanups.push(() => window.removeEventListener('agy-token-stream', onStream));
 
-    const hasHigherOverlay = () => {
-      try {
-        for (const node of document.querySelectorAll(HIGHER_OVERLAY_SELECTOR)) {
-          if (isVisibleOverlay(node)) return true;
+    const onNotifierEvent = (ev) => {
+      if (disposed || !prefs.autoReact) return;
+      const type = String(ev?.detail?.type || '').toLowerCase();
+      if (type === 'approval' || type === 'waiting') {
+        workState = 'wait';
+        setStatusPill(t('待确认', 'Wait'), true);
+        playAction('wait', { durationMs: 5200 });
+      } else if (type === 'error') {
+        playAction('alert', { durationMs: 4200 });
+      } else if (type === 'completed') {
+        workState = 'idle';
+        setStatusPill('', false);
+        playAction('happy', { durationMs: 3200 });
+      } else if (type === 'quota_recovered') {
+        playAction('eat_token', { bubbleText: t('✨ 配额恢复充足啦！继续开干喵~', '✨ Quota recovered! Ready to roll~'), durationMs: 4200 });
+      }
+    };
+    window.addEventListener('agy-notifier-event', onNotifierEvent);
+    cleanups.push(() => window.removeEventListener('agy-notifier-event', onNotifierEvent));
+
+    const onSettingsSync = () => {
+      if (disposed) return;
+      rootEl?.classList.toggle('is-dark', isDarkTheme());
+      if (menuOpen) renderMenuBody();
+    };
+    window.addEventListener('agy-suite-settings-updated', onSettingsSync);
+    cleanups.push(() => window.removeEventListener('agy-suite-settings-updated', onSettingsSync));
+
+    // 轻量节流 DOM 监听（感知浅/深主题切换、输入框位置变化、官方生成停止按钮与审批按钮）
+    let mutTimer = null;
+    observer = new MutationObserver((mutations) => {
+      if (disposed) return;
+      const onlySelf = mutations.every((m) => {
+        const tNode = m.target;
+        return (
+          (rootEl && rootEl.contains(tNode)) ||
+          (menuEl && menuEl.contains(tNode)) ||
+          (particlesLayerEl && particlesLayerEl.contains(tNode))
+        );
+      });
+      if (onlySelf) return;
+      if (mutTimer) return;
+      mutTimer = setTimeout(() => {
+        mutTimer = null;
+        if (disposed) return;
+        rootEl?.classList.toggle('is-dark', isDarkTheme());
+        if (prefs.positionMode === 'composer' && !isDragging && !isFalling && roamMode !== 'walk') {
+          syncPositionForResize();
         }
-        const bodyChildren = document.body?.children || [];
-        for (let i = 0; i < bodyChildren.length; i++) {
-          const child = bodyChildren[i];
-          if (!isVisibleOverlay(child)) continue;
-          const cs = window.getComputedStyle(child);
-          const zi = parseInt(cs.zIndex, 10);
-          if (Number.isFinite(zi) && zi >= 9950 && cs.pointerEvents !== 'none') {
-            return true;
+        if (prefs.autoReact) {
+          const hasStopBtn = !!document.querySelector('button[aria-label*="Stop" i], button[aria-label*="停止"]');
+          const hasApproveBtn = !!document.querySelector('button[data-testid*="approve" i], button[aria-label*="Accept" i], button[aria-label*="Allow" i]');
+          if (hasApproveBtn && workState !== 'wait') {
+            workState = 'wait';
+            setStatusPill(t('待确认', 'Wait'), true);
+            playAction('wait', { durationMs: 4600 });
+          } else if (hasStopBtn && workState === 'idle') {
+            workState = 'think';
+            setStatusPill(t('生成中', 'Live'), false);
+            syncVisualMedia();
+          } else if (!hasStopBtn && !hasApproveBtn && workState !== 'idle') {
+            const wasThinking = workState === 'think' || workState === 'eat_token';
+            workState = 'idle';
+            setStatusPill('', false);
+            if (wasThinking) playAction('happy', { durationMs: 2800 });
+            else syncVisualMedia();
           }
         }
-      } catch {}
-      return false;
-    };
+      }, 220);
+    });
+    if (document.body) {
+      observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'data-theme', 'data-claude-theme'] });
+    }
+    cleanups.push(() => {
+      if (mutTimer) clearTimeout(mutTimer);
+      observer?.disconnect();
+    });
+  }
 
-    const onDocMouseDown = (ev) => {
-      if (!el.contains(ev.target)) closeMenu();
+  // ---- DOM 构建与事件绑定 ----
+  function mount() {
+    if (disposed || !document.body) return;
+    injectStyles();
+
+    fxCanvas = document.createElement('canvas');
+    fxCanvas.id = 'agy-gemini-pet-fx';
+    fxCanvas.setAttribute(SKIP_I18N_ATTR, 'true');
+    document.body.appendChild(fxCanvas);
+    fxCtx = fxCanvas.getContext('2d');
+    resizeFxCanvas();
+
+    particlesLayerEl = document.createElement('div');
+    particlesLayerEl.id = 'agy-gemini-pet-particles';
+    particlesLayerEl.setAttribute(SKIP_I18N_ATTR, 'true');
+    document.body.appendChild(particlesLayerEl);
+
+    rootEl = document.createElement('div');
+    rootEl.id = 'agy-gemini-pet-root';
+    rootEl.setAttribute(SKIP_I18N_ATTR, 'true');
+    rootEl.setAttribute('data-pet-version', VERSION);
+    rootEl.classList.toggle('is-dark', isDarkTheme());
+    rootEl.classList.toggle('dnd-mode', !!prefs.dndMode);
+    rootEl.style.setProperty('--agp-bubble-alpha', String(prefs.bubbleOpacity ?? 0.86));
+
+    rootEl.innerHTML = `
+      <div class="agp-bubble" role="status" aria-live="polite"></div>
+      <div class="agp-status-pill"></div>
+      <div class="agp-stage">
+        <div class="agp-shadow"></div>
+        <div class="agp-visual anim-idle">
+          <div class="agp-slot is-front" data-slot="0">
+            <img class="agp-media" alt="Gemini-chan" draggable="false" />
+            <video class="agp-media" muted loop playsinline preload="auto"></video>
+          </div>
+          <div class="agp-slot" data-slot="1">
+            <img class="agp-media" alt="Gemini-chan" draggable="false" />
+            <video class="agp-media" muted loop playsinline preload="auto"></video>
+          </div>
+          <div class="agp-fallback">${buildOfflineFallbackSvg()}</div>
+        </div>
+        <div class="agp-fest-overlay"></div>
+      </div>
+      <div class="agp-quickbar" role="toolbar">
+        <button type="button" class="agp-qbtn" data-qb="pat" title="${escHtml(t('摸头呼噜', 'Headpat'))}">♥</button>
+        <button type="button" class="agp-qbtn" data-qb="feed" title="${escHtml(t('狂炫 Token', 'Feed Token'))}">⭐</button>
+        <button type="button" class="agp-qbtn" data-qb="roll" title="${escHtml(t('随机来一个动作', 'Random Action'))}">🎲</button>
+        <button type="button" class="agp-qbtn" data-qb="menu" title="${escHtml(t('自定义随机动作 / 节日 / 尺寸', 'Customize Pool, Festivals & Size'))}">⚙️</button>
+      </div>
+    `;
+    document.body.appendChild(rootEl);
+
+    stageEl = rootEl.querySelector('.agp-stage');
+    shadowEl = rootEl.querySelector('.agp-shadow');
+    visualEl = rootEl.querySelector('.agp-visual');
+    festivalOverlayEl = rootEl.querySelector('.agp-fest-overlay');
+    fallbackSvgEl = rootEl.querySelector('.agp-fallback');
+    bubbleEl = rootEl.querySelector('.agp-bubble');
+    statusPillEl = rootEl.querySelector('.agp-status-pill');
+    quickbarEl = rootEl.querySelector('.agp-quickbar');
+    slotEls = [...rootEl.querySelectorAll('.agp-slot')].map((wrap) => ({
+      wrap,
+      img: wrap.querySelector('img'),
+      video: wrap.querySelector('video'),
+    }));
+
+    // 浮层自定义菜单
+    menuEl = document.createElement('div');
+    menuEl.id = 'agy-gemini-pet-menu';
+    menuEl.setAttribute(SKIP_I18N_ATTR, 'true');
+    menuEl.innerHTML = `
+      <div class="agp-m-head">
+        <span class="agp-m-title">✦ ${escHtml(t('Gemini 娘伴生控制', 'Gemini-chan Studio'))} <span class="agp-m-aff">♥ 0</span></span>
+        <button type="button" class="agp-m-close" aria-label="Close">✕</button>
+      </div>
+      <div class="agp-m-tabs">
+        <button type="button" class="agp-m-tab active" data-tab="random">🎲 ${escHtml(t('随机动作池', 'Random Pool'))}</button>
+        <button type="button" class="agp-m-tab" data-tab="actions">🏮 ${escHtml(t('互动与节日', 'Festivals'))}</button>
+        <button type="button" class="agp-m-tab" data-tab="settings">📏 ${escHtml(t('尺寸与质感', 'Size & FX'))}</button>
+      </div>
+      <div class="agp-m-body"></div>
+    `;
+    document.body.appendChild(menuEl);
+
+    menuEl.querySelector('.agp-m-close')?.addEventListener('click', closeMenu);
+    menuEl.querySelectorAll('.agp-m-tab').forEach((tabBtn) => {
+      tabBtn.addEventListener('click', () => {
+        activeMenuTab = tabBtn.dataset.tab || 'random';
+        renderMenuBody();
+      });
+    });
+
+    // 悬停快捷条事件
+    quickbarEl?.addEventListener('pointerdown', (e) => e.stopPropagation());
+    quickbarEl?.querySelectorAll('[data-qb]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const cmd = btn.dataset.qb;
+        if (cmd === 'pat') handlePoke();
+        else if (cmd === 'feed') playAction('feed');
+        else if (cmd === 'roll') triggerRandomAction(true);
+        else if (cmd === 'menu') {
+          if (menuOpen) closeMenu();
+          else openMenu('random');
+        }
+      });
+    });
+
+    // 指针拖拽（慢拖精准停靠 / 快拖抛掷反弹 / 轻点连戳触发哈气与老吴撼地掌）
+    const onPointerDown = (e) => {
+      if (e.button === 2) return;
+      if (quickbarEl && quickbarEl.contains(e.target)) return;
+      e.preventDefault();
+      isDragging = true;
+      isFalling = false;
+      roamMode = 'idle';
+      pointerMoved = false;
+      dragOffsetX = e.clientX - x;
+      dragOffsetY = e.clientY - y;
+      dragLastX = x;
+      vx = 0;
+      vy = 0;
+      velSamples = [];
+      rootEl.classList.add('dragging');
+      closeMenu();
+      ensureLoop();
     };
-    const onDocKeyDown = (ev) => {
-      if (ev.key !== 'Escape' || ev.defaultPrevented || !state.menuOpen || !menuEl) return;
-      if (hasHigherOverlay()) return;
-      ev.preventDefault();
-      ev.stopPropagation();
+    stageEl.addEventListener('pointerdown', onPointerDown);
+    cleanups.push(() => stageEl?.removeEventListener('pointerdown', onPointerDown));
+
+    const onPointerMove = (e) => {
+      if (!isDragging || disposed) return;
+      const nx = e.clientX - dragOffsetX;
+      const ny = e.clientY - dragOffsetY;
+      if (!pointerMoved && Math.hypot(nx - x, ny - y) > 5) {
+        pointerMoved = true;
+        if (sleeping) {
+          sleeping = false;
+          setStatusPill('', false);
+        }
+        syncVisualMedia();
+        if (Math.random() < 0.65) showBubble(pickLine('drag'), 2800);
+      }
+      if (pointerMoved) {
+        const clamped = clampCoords(nx, ny);
+        tiltDeg = Math.max(-20, Math.min(20, (clamped.x - dragLastX) * 1.5));
+        dragLastX = clamped.x;
+        x = clamped.x;
+        y = clamped.y;
+        const now = performance.now();
+        velSamples.push({ x, y, t: now });
+        if (velSamples.length > 6) velSamples.shift();
+        applyRootPosition();
+      }
+    };
+    window.addEventListener('pointermove', onPointerMove);
+    cleanups.push(() => window.removeEventListener('pointermove', onPointerMove));
+
+    const onPointerUp = () => {
+      if (!isDragging || disposed) return;
+      isDragging = false;
+      rootEl?.classList.remove('dragging');
+      if (!pointerMoved) {
+        handlePoke();
+        return;
+      }
+      let thrown = false;
+      if (velSamples.length >= 2) {
+        const first = velSamples[0];
+        const last = velSamples[velSamples.length - 1];
+        const dtSec = Math.max(0.016, (last.t - first.t) / 1000);
+        const rvx = (last.x - first.x) / dtSec;
+        const rvy = (last.y - first.y) / dtSec;
+        if (Math.hypot(rvx, rvy) >= THROW_SPEED_THRESHOLD) {
+          vx = Math.max(-MAX_THROW_SPEED, Math.min(MAX_THROW_SPEED, rvx));
+          vy = Math.max(-MAX_THROW_SPEED, Math.min(MAX_THROW_SPEED, rvy));
+          isFalling = true;
+          thrown = true;
+          ensureLoop();
+        }
+      }
+      if (!thrown) {
+        // 轻拖放哪停哪；若靠近输入框右上角则柔和吸附
+        const cr = findComposerRect();
+        const dockX = cr ? cr.right - prefs.sizePx - 12 : -9999;
+        const dockY = cr ? cr.top - prefs.sizePx * FEET_RATIO + 4 : -9999;
+        if (cr && Math.hypot(x - dockX, y - dockY) < 42) {
+          dockToComposer(false);
+        } else {
+          prefs.positionMode = 'free';
+          prefs.rx = x / Math.max(1, window.innerWidth);
+          prefs.ry = y / Math.max(1, window.innerHeight);
+          savePrefs();
+        }
+        squashX = 1.14;
+        squashY = 0.88;
+        ensureLoop();
+      }
+      syncVisualMedia();
+    };
+    window.addEventListener('pointerup', onPointerUp);
+    cleanups.push(() => window.removeEventListener('pointerup', onPointerUp));
+
+    // 右键呼出自定义面板
+    const onContextMenu = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (menuOpen) closeMenu();
+      else openMenu();
+    };
+    rootEl.addEventListener('contextmenu', onContextMenu);
+    cleanups.push(() => rootEl?.removeEventListener('contextmenu', onContextMenu));
+
+    // Ctrl + 滚轮快速微调人物尺寸
+    const onWheel = (e) => {
+      if (!e.ctrlKey) return;
+      e.preventDefault();
+      setSizePx(prefs.sizePx + (e.deltaY < 0 ? 6 : -6));
+    };
+    rootEl.addEventListener('wheel', onWheel, { passive: false });
+    cleanups.push(() => rootEl?.removeEventListener('wheel', onWheel));
+
+    // 点击外部关闭菜单
+    const onDocDown = (e) => {
+      if (!menuOpen) return;
+      if (menuEl?.contains(e.target) || rootEl?.contains(e.target)) return;
       closeMenu();
     };
-    document.addEventListener('mousedown', onDocMouseDown, true);
-    document.addEventListener('keydown', onDocKeyDown, false);
-    menuCloseFn = () => {
-      document.removeEventListener('mousedown', onDocMouseDown, true);
-      document.removeEventListener('keydown', onDocKeyDown, false);
-      el.remove();
-      if (menuEl === el) menuEl = null;
+    document.addEventListener('pointerdown', onDocDown);
+    cleanups.push(() => document.removeEventListener('pointerdown', onDocDown));
+
+    // 冒泡阶段顶层 Escape 守卫（绝不越级误关更高层级弹窗）
+    const onKeyDown = (e) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      if (!menuOpen) return;
+      if (hasHigherOverlay()) return;
+      e.preventDefault();
+      e.stopPropagation();
+      closeMenu();
     };
-  }
+    document.addEventListener('keydown', onKeyDown, false);
+    cleanups.push(() => document.removeEventListener('keydown', onKeyDown, false));
 
-  // ---- Preference Setters ----
-  function setScale(input) {
-    if (typeof input === 'string' && SCALE_PRESETS[input]) {
-      prefs.scalePreset = input;
-      prefs.scale = SCALE_PRESETS[input];
-    } else if (typeof input === 'number' && Number.isFinite(input)) {
-      prefs.scale = clamp(input, 0.65, 1.45);
-      prefs.scalePreset = prefs.scale <= 0.85 ? 'small' : prefs.scale >= 1.15 ? 'large' : 'medium';
-    }
-    savePrefs();
-    syncDockedLayout();
-  }
+    const onResize = () => {
+      resizeFxCanvas();
+      syncPositionForResize();
+      if (menuOpen) positionMenu();
+    };
+    window.addEventListener('resize', onResize);
+    cleanups.push(() => window.removeEventListener('resize', onResize));
 
-  function setMuted(val) {
-    prefs.muted = Boolean(val);
-    savePrefs();
-    if (prefs.muted) clearBubble();
-    else say(t('气泡提示已开启 ✦', 'Speech bubbles enabled ✦'), { durationMs: 2200 });
-  }
-
-  function setQuietMode(val) {
-    prefs.quietMode = Boolean(val);
-    savePrefs();
-    if (prefs.quietMode) {
-      clearBubble();
-      if (state.mood === 'roam') stopAllMotion();
+    // 初始定位与节日饰品
+    if (prefs.positionMode === 'free' && typeof prefs.rx === 'number' && typeof prefs.ry === 'number') {
+      const c = clampCoords(prefs.rx * window.innerWidth, prefs.ry * window.innerHeight);
+      x = c.x;
+      y = c.y;
+      applyRootPosition();
     } else {
-      say(t('恢复元气陪伴模式 ✦', 'Lively companion mode restored ✦'), { durationMs: 2400 });
+      dockToComposer(false);
     }
-  }
+    applyFestivalVisual(false);
+    bindAgentLinkage();
 
-  function setFixedMode(val) {
-    prefs.fixedMode = Boolean(val);
-    savePrefs();
-    if (prefs.fixedMode && state.mood === 'roam') {
-      stopAllMotion();
-      setMood('idle', { silent: true });
-    }
-  }
-
-  function setAutoReact(val) {
-    prefs.autoReact = Boolean(val);
-    savePrefs();
-    if (prefs.autoReact) syncWithAntigravity();
-  }
-
-  function refreshLocaleLabels() {
-    root.setAttribute('aria-label', t('Gemini 娘桌面宠物', 'Gemini Companion Pet'));
-    hit.setAttribute('aria-label', t('与 Gemini 娘互动（点击摸头、双击投喂、拖拽移动、右键动作与节日菜单）', 'Interact with Gemini-chan (click to pat, double-click to feed, drag to move, right-click for actions & festivals)'));
-    peekTag.textContent = t('点我出来 ✦', 'Pop out ✦');
-    for (const btn of quickbar.querySelectorAll('.gp-qbtn')) {
-      const label = t(btn.dataset.zhTitle, btn.dataset.enTitle);
-      btn.title = label;
-      btn.setAttribute('aria-label', label);
-    }
-    if (state.menuOpen) renderMenu();
-  }
-
-  function onSettingsUpdated() {
-    if (disposed) return;
-    if (window.__agySuiteSettings?.geminiPet === false) {
-      window.__agyGeminiPetCleanup?.();
-      return;
-    }
-    refreshLocaleLabels();
-  }
-
-  function onResize() {
-    if (disposed) return;
-    scheduleLayoutSync();
-    if (state.menuOpen) closeMenu();
-  }
-
-  function onRootEnter() {
-    safeClearTimeout(hoverLeaveTimer);
-    root.dataset.hovered = 'true';
-  }
-
-  function onRootLeave() {
-    safeClearTimeout(hoverLeaveTimer);
-    hoverLeaveTimer = safeSetTimeout(() => {
-      root.dataset.hovered = 'false';
-    }, 200);
-  }
-
-  // ---- Wire Events & Observer ----
-  hit.addEventListener('pointerdown', onHitPointerDown);
-  hit.addEventListener('pointermove', onHitPointerMove);
-  hit.addEventListener('pointerup', (e) => finishDrag(e, false));
-  hit.addEventListener('pointercancel', (e) => finishDrag(e, true));
-  hit.addEventListener('dblclick', onHitDblClick);
-  hit.addEventListener('contextmenu', onHitContextMenu);
-  hit.addEventListener('keydown', onHitKeyDown);
-  root.addEventListener('pointerenter', onRootEnter);
-  root.addEventListener('pointerleave', onRootLeave);
-
-  window.addEventListener('pointermove', onGlobalPointerMove, { passive: true });
-  window.addEventListener('resize', onResize, { passive: true });
-  window.addEventListener('scroll', scheduleLayoutSync, { passive: true, capture: true });
-  window.addEventListener('click', onGlobalClick, true);
-  window.addEventListener('agy-token-stream', onRelayStream);
-  window.addEventListener('agy-suite-settings-updated', onSettingsUpdated);
-
-  const observer = new MutationObserver((mutations) => {
-    if (disposed) return;
-    for (const m of mutations) {
-      if (isOwnNode(m.target)) continue;
-      if (m.target?.closest?.('#agy-suite-backdrop, #agy-command-palette-backdrop, #agy-prompt-vault-backdrop')) continue;
-      if (prefs.positionMode === 'composer' && !prefs.tucked) scheduleLayoutSync();
-      if (prefs.autoReact) scheduleDomSync();
-      break;
-    }
-  });
-  observer.observe(document.body || document.documentElement, { childList: true, subtree: true });
-
-  // ---- Bootstrap ----
-  syncDockedLayout();
-  scheduleBlink();
-  scheduleEarTwitch();
-  scheduleIdleLife();
-  syncWithAntigravity();
-
-  if (!prefs.tucked && !prefs.muted && !prefs.quietMode) {
-    safeSetTimeout(() => {
-      if (state.mood === 'idle') {
-        const festDef = FESTIVALS[activeFestival];
-        const msg = activeFestival !== 'none' && festDef
-          ? t(festDef.greetingZh, festDef.greetingEn)
-          : t('Gemini 娘在输入框右上方就位！右键点播 18 种动作与节日装扮 ✦', 'Gemini-chan perched above the chat box! Right-click for 18 actions & festivals ✦');
-        say(msg, { durationMs: 3600 });
+    // 后台低频定时器（眨眼 + 用户自定义随机动作池调度 + 待办到期检测 + 自动节日跨日检测）
+    periodicTimer = setInterval(() => {
+      if (disposed) return;
+      const now = Date.now();
+      if (overrideAction && now >= overrideUntil) {
+        overrideAction = null;
+        syncVisualMedia();
       }
-    }, 600);
+      // 静帧自然眨眼刷新
+      if (!sleeping && !overrideAction && workState === 'idle' && roamMode === 'idle' && !isDragging) {
+        syncVisualMedia();
+      }
+      // 按用户自定义随机池调度自主小动作
+      if (
+        prefs.randomEnabled &&
+        !prefs.dndMode &&
+        !sleeping &&
+        !isDragging &&
+        !isFalling &&
+        workState === 'idle' &&
+        roamMode === 'idle' &&
+        (!overrideAction || now >= overrideUntil) &&
+        now >= nextRandomAt
+      ) {
+        const baseMs = Math.max(18, Number(prefs.randomIntervalSec) || 48) * 1000;
+        nextRandomAt = now + baseMs * (0.75 + Math.random() * 0.55);
+        if (Math.random() < 0.78) triggerRandomAction(false);
+      }
+      checkTodosDue();
+    }, 360);
+    cleanups.push(() => clearInterval(periodicTimer));
+
+    // 低频额度感知（每 5 分钟静默同步一次，仅在跌入低额度档位时自动提醒）
+    quotaPollTimer = setInterval(() => {
+      if (!disposed && prefs.autoReact && !prefs.dndMode) checkQuota(false);
+    }, 300000);
+    cleanups.push(() => clearInterval(quotaPollTimer));
+
+    // 异步拉取本地 MIT 高清立绘与 24fps 透明 WebM 清单
+    scanAssets(false);
   }
 
-  // ---- Public API ----
+  // ---- 对外公开控制 API & 零残留卸载钩子 ----
   window.__agyGeminiPet = {
     version: VERSION,
-    setMood,
+    getActions: () => Object.values(ACTIONS).map((a) => ({ id: a.id, zh: a.zh, en: a.en, icon: a.icon, randomEligible: !!a.randomEligible })),
+    getRandomEligibleActions: () => RANDOM_ACTION_IDS.map((id) => ({ id, zh: ACTIONS[id].zh, en: ACTIONS[id].en, enabled: !!prefs.randomPool?.[id] })),
+    getRandomPool: () => ({ ...prefs.randomPool }),
+    setRandomPool: (patch) => {
+      if (!patch || typeof patch !== 'object') return { ...prefs.randomPool };
+      for (const id of RANDOM_ACTION_IDS) {
+        if (typeof patch[id] === 'boolean') prefs.randomPool[id] = patch[id];
+      }
+      savePrefs();
+      if (menuOpen) renderMenuBody();
+      return { ...prefs.randomPool };
+    },
+    getFestivals: () => Object.values(FESTIVALS).map((f) => ({ id: f.id, zh: f.zh, en: f.en, icon: f.icon })),
     playAction,
+    triggerRandomAction,
+    triggerWuPalm: () => playAction('wu_palm'),
     setFestival,
-    cycleFestival,
-    detectAutoFestival,
-    say,
-    clearBubble,
-    setScale,
-    setMuted,
-    setQuietMode,
-    setFixedMode,
-    setAutoReact,
-    setTucked,
-    setFacing,
-    setPosition: (x, y) => writePosition(x, y, true),
-    dockToComposer: resetPosition,
-    resetPosition,
+    setSizePx,
+    setScale: (scale) => setSizePx(Math.round(DEFAULT_SIZE_PX * Number(scale || 1))),
+    dockToComposer,
     openMenu,
     closeMenu,
-    refresh: () => {
-      syncDockedLayout();
-      syncWithAntigravity();
-    },
-    getActions: () => Object.entries(ACTIONS).map(([id, def]) => ({
-      id,
-      category: def.category,
-      label: t(def.zh, def.en),
-      zh: def.zh,
-      en: def.en,
-      loop: def.loop
-    })),
-    getFestivals: () => Object.values(FESTIVALS).map((f) => ({
-      id: f.id,
-      icon: f.icon,
-      label: t(f.zh, f.en),
-      zh: f.zh,
-      en: f.en
-    })),
-    getState: () => {
-      const { width, height } = getPetSize();
-      return {
-        version: VERSION,
-        displayName: t('Gemini 娘桌面宠物', 'Gemini Companion Pet'),
-        mood: state.mood,
-        previousMood: state.previousMood,
-        festivalMode: prefs.festivalMode,
-        activeFestival,
-        facing: state.facing,
-        scale: prefs.scale,
-        scalePreset: prefs.scalePreset,
-        widthPx: width,
-        heightPx: height,
-        positionMode: prefs.positionMode,
-        dockedToComposer: state.dockedToComposer,
-        x: Math.round(state.x),
-        y: Math.round(state.y),
-        tucked: Boolean(prefs.tucked),
-        dockSide: prefs.dockSide,
-        muted: Boolean(prefs.muted),
-        quietMode: Boolean(prefs.quietMode),
-        fixedMode: Boolean(prefs.fixedMode),
-        autoReact: Boolean(prefs.autoReact),
-        affinity: prefs.affinity || 0,
-        pats: prefs.pats || 0,
-        feeds: prefs.feeds || 0,
-        bubbleText: state.bubbleText,
-        bubbleVisible: state.bubbleVisible,
-        menuOpen: state.menuOpen,
-        generating: state.generating,
-        activeTool: state.activeTool,
-        availableActions: Object.keys(ACTIONS),
-        availableFestivals: Object.keys(FESTIVALS)
-      };
-    },
-    destroy: () => window.__agyGeminiPetCleanup?.()
+    checkQuota,
+    rescanAssets: () => scanAssets(true),
+    showBubble,
+    getState: () => ({
+      version: VERSION,
+      sizePx: prefs.sizePx,
+      currentAction,
+      workState,
+      sleeping,
+      activeFestival: getActiveFestivalId(),
+      festivalMode: prefs.festivalMode,
+      positionMode: prefs.positionMode,
+      randomEnabled: prefs.randomEnabled,
+      randomPool: { ...prefs.randomPool },
+      roamEnabled: prefs.roamEnabled,
+      useWebm: prefs.useWebm,
+      assetsReady,
+      affinity: prefs.affinity,
+      menuOpen,
+      x: Math.round(x),
+      y: Math.round(y),
+    }),
   };
 
   window.__agyGeminiPetCleanup = () => {
-    if (disposed) return;
     disposed = true;
-    for (const id of timeouts) window.clearTimeout(id);
-    timeouts.clear();
-    for (const id of intervals) window.clearInterval(id);
-    intervals.clear();
-    for (const id of rafIds) window.cancelAnimationFrame(id);
-    rafIds.clear();
-    stateRevertTimer = null;
-    bubbleTimer = null;
-    blinkTimer = null;
-    earTimer = null;
-    idleBehaviorTimer = null;
-    domScanTimer = null;
-    layoutRaf = null;
-    eyeMoveRaf = null;
-    roamRaf = null;
-    dragFollowRaf = null;
-    throwRaf = null;
-    squashRaf = null;
-    hoverLeaveTimer = null;
-    longPressTimer = null;
-    if (composerResizeObserver) {
-      try { composerResizeObserver.disconnect(); } catch {}
-      composerResizeObserver = null;
+    if (rafId) cancelAnimationFrame(rafId);
+    rafId = 0;
+    clearTimeout(bubbleTimer);
+    while (cleanups.length) {
+      try { cleanups.pop()?.(); } catch {}
     }
-    observedComposerEl = null;
-    try { observer.disconnect(); } catch {}
-    window.removeEventListener('pointermove', onGlobalPointerMove);
-    window.removeEventListener('resize', onResize);
-    window.removeEventListener('scroll', scheduleLayoutSync, true);
-    window.removeEventListener('click', onGlobalClick, true);
-    window.removeEventListener('agy-token-stream', onRelayStream);
-    window.removeEventListener('agy-suite-settings-updated', onSettingsUpdated);
-    closeMenu();
-    root.remove();
-    particleLayer.remove();
-    style.remove();
+    for (const url of blobCache.values()) {
+      try { URL.revokeObjectURL(url); } catch {}
+    }
+    blobCache.clear();
+    pendingBlobs.clear();
+    audioBufferCache.clear();
+    try { audioCtx?.close?.(); } catch {}
+    audioCtx = null;
+    rootEl?.remove();
+    menuEl?.remove();
+    fxCanvas?.remove();
+    particlesLayerEl?.remove();
+    styleEl?.remove();
+    document.getElementById('agy-gemini-pet-root')?.remove();
+    document.getElementById('agy-gemini-pet-menu')?.remove();
+    document.getElementById('agy-gemini-pet-fx')?.remove();
+    document.getElementById('agy-gemini-pet-particles')?.remove();
+    document.getElementById('agy-gemini-pet-style')?.remove();
     delete window.__agyGeminiPet;
+    delete window.__agyGeminiPetCleanup;
   };
+
+  // 尊重套件控制中心开关
+  if (window.__agySuiteSettings && window.__agySuiteSettings.geminiPet === false) {
+    window.__agyGeminiPetCleanup?.();
+    return;
+  }
+
+  if (document.body) mount();
+  else window.addEventListener('DOMContentLoaded', mount, { once: true });
 })();

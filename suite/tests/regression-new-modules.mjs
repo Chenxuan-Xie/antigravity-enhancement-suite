@@ -4,7 +4,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const require = createRequire(import.meta.url);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -586,7 +586,7 @@ try {
   }
 
   // =========================================================================
-  // 6. antigravity-gemini-pet/core/pet-widget.js — static contract verification
+  // 6. antigravity-gemini-pet/core/pet-widget.js & /api/suite/pet-assets — v3.0 contract & security
   // =========================================================================
   {
     const petPath = path.join(root, 'antigravity-gemini-pet', 'core', 'pet-widget.js');
@@ -594,38 +594,132 @@ try {
     new vm.Script(petSrc, { filename: 'pet-widget.js' });
     check(true, 'pet-widget.js parses cleanly with vm.Script');
 
+    check(
+      /DEFAULT_SIZE_PX\s*=\s*96\b/.test(petSrc),
+      'pet-widget.js uses refined compact default size (96px)'
+    );
+
     const actBlock = petSrc.match(/const\s+ACTIONS\s*=\s*\{[\s\S]*?\n\s*\};/);
     const actionKeys = actBlock ? [...actBlock[0].matchAll(/^\s{4}([a-zA-Z0-9_]+)\s*:\s*\{/gm)].map((m) => m[1]) : [];
-    check(actionKeys.length >= 18, `pet-widget.js defines >= 18 interactive actions (found ${actionKeys.length})`);
+    check(actionKeys.length >= 20, `pet-widget.js defines >= 20 interactive actions (found ${actionKeys.length})`);
 
     const festBlock = petSrc.match(/const\s+FESTIVALS\s*=\s*\{[\s\S]*?\n\s*\};/);
     const festKeys = festBlock ? [...festBlock[0].matchAll(/^\s{4}([a-zA-Z0-9_]+)\s*:\s*\{/gm)].map((m) => m[1]) : [];
-    const expectedFestivals = ['none', 'spring', 'christmas', 'midautumn', 'halloween', 'birthday', 'latenight'];
+    const expectedFestivals = ['none', 'spring', 'christmas', 'midautumn', 'halloween', 'dragonboat', 'valentine', 'birthday', 'latenight'];
     check(
-      festKeys.length === 7 && expectedFestivals.every((k) => festKeys.includes(k)),
-      'pet-widget.js defines all 7 solar/lunar festival themes'
+      festKeys.length >= 9 && expectedFestivals.every((k) => festKeys.includes(k)),
+      `pet-widget.js defines all 9 solar/lunar festival themes (found ${festKeys.length})`
     );
 
     const zValues = [...petSrc.matchAll(/z-index:\s*(\d+)/g)].map((m) => Number(m[1]));
     const topLayerZ = zValues.filter((z) => z >= 100);
     check(
-      topLayerZ.length >= 3 && topLayerZ.every((z) => z >= 9920 && z <= 9940),
+      topLayerZ.length >= 4 && topLayerZ.every((z) => z >= 9920 && z <= 9940),
       `pet-widget.js fixed z-index layers stay strictly within 9920-9940 (${topLayerZ.join(', ')})`
     );
 
     const externalUrls = [...petSrc.matchAll(/https?:\/\/[^\s"'`<>)]+/g)]
       .map((m) => m[0])
-      .filter((u) => u !== 'http://www.w3.org/2000/svg');
-    check(externalUrls.length === 0, 'pet-widget.js has zero external network URLs (100% offline SVG)');
+      .filter((u) => u !== 'http://www.w3.org/2000/svg' && !/^http:\/\/127\.0\.0\.1:19823(?:\/|$)/.test(u));
+    check(externalUrls.length === 0, 'pet-widget.js has zero external internet URLs (loopback assets + offline SVG only)');
 
     check(
       petSrc.includes('window.__agyGeminiPet =') &&
         petSrc.includes('window.__agyGeminiPetCleanup =') &&
         petSrc.includes('openMenu') &&
         petSrc.includes('setFestival') &&
+        petSrc.includes('setRandomPool') &&
+        petSrc.includes('getRandomPool') &&
+        petSrc.includes('setSizePx') &&
+        petSrc.includes('triggerWuPalm') &&
         petSrc.includes('dockToComposer'),
-      'pet-widget.js exposes window.__agyGeminiPet API and __agyGeminiPetCleanup teardown hook'
+      'pet-widget.js exposes v3.0 API (randomPool, sizePx, wu_palm, festivals, dock & cleanup)'
     );
+
+    // Verify MIT sprite/WebM/sound assets exist on disk
+    const spritesDir = path.join(root, 'antigravity-gemini-pet', 'assets', 'sprites');
+    const webmDir = path.join(root, 'antigravity-gemini-pet', 'assets', 'webm');
+    const soundsDir = path.join(root, 'antigravity-gemini-pet', 'assets', 'sounds');
+    check(
+      fs.existsSync(path.join(spritesDir, 'idle.png')) &&
+        fs.existsSync(path.join(spritesDir, 'wu_palm.png')) &&
+        fs.existsSync(path.join(spritesDir, 'bonk.png')) &&
+        fs.readdirSync(spritesDir).filter((f) => f.endsWith('.png')).length >= 14 &&
+        fs.existsSync(path.join(webmDir, 'idle.webm')) &&
+        fs.existsSync(path.join(webmDir, 'eat_token.webm')) &&
+        fs.readdirSync(soundsDir).filter((f) => f.endsWith('.wav')).length >= 7 &&
+        fs.existsSync(path.join(root, 'antigravity-gemini-pet', 'THIRD_PARTY_LICENSES.md')),
+      'antigravity-gemini-pet ships 14+ transparent anime PNG sprites, 24fps WebMs, 7 WAV sounds & MIT attribution'
+    );
+
+    // Verify /api/suite/pet-assets backend handler (manifest, binary streaming, Range 206, traversal blocking & 403/501 gating)
+    const { handleSuiteApi } = await import(pathToFileURL(path.join(root, 'suite', 'api.mjs')).href);
+    const { Readable } = await import('node:stream');
+    const mockInvoke = async (method, urlPath, headers = {}) => {
+      const req = Readable.from([]);
+      req.method = method;
+      req.url = urlPath;
+      req.headers = { host: '127.0.0.1:19823', ...headers };
+      return await new Promise((resolve) => {
+        const chunks = [];
+        let statusCode = 200;
+        let respHeaders = {};
+        const res = {
+          writeHead(code, hdrs) { statusCode = code; respHeaders = hdrs || {}; },
+          write(chunk) { chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)); return true; },
+          end(chunk) {
+            if (chunk) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+            resolve({ statusCode, headers: respHeaders, body: Buffer.concat(chunks) });
+          },
+          on() {},
+          once() {},
+          emit() {},
+          removeListener() {},
+          destroy() { resolve({ statusCode, headers: respHeaders, body: Buffer.concat(chunks) }); },
+        };
+        const pathname = urlPath.split('?')[0];
+        Promise.resolve(handleSuiteApi(req, res, pathname)).then((handled) => {
+          if (!handled) resolve({ statusCode: 404, headers: {}, body: Buffer.alloc(0) });
+        });
+      });
+    };
+
+    const settingsMod = require(path.join(root, 'suite', 'settings.cjs'));
+    settingsMod.writeSettings({ geminiPet: true });
+    const manifestRes = await mockInvoke('GET', '/api/suite/pet-assets');
+    const manifestJson = JSON.parse(manifestRes.body.toString('utf8'));
+    check(
+      manifestRes.statusCode === 200 &&
+        manifestJson.ok === true &&
+        Object.keys(manifestJson.assets.sprites || {}).length >= 14 &&
+        !!manifestJson.assets.webm?.idle &&
+        !!manifestJson.assets.sounds?.palm,
+      '/api/suite/pet-assets returns full sprite/webm/sound manifest when geminiPet is enabled'
+    );
+
+    const pngRes = await mockInvoke('GET', '/api/suite/pet-assets/sprites/idle.png');
+    check(
+      pngRes.statusCode === 200 &&
+        pngRes.headers['Content-Type'] === 'image/png' &&
+        pngRes.body.slice(0, 4).toString('hex') === '89504e47',
+      '/api/suite/pet-assets serves valid PNG sprite binary with image/png header'
+    );
+
+    const rangeRes = await mockInvoke('GET', '/api/suite/pet-assets/webm/idle.webm', { range: 'bytes=0-1023' });
+    check(
+      rangeRes.statusCode === 206 &&
+        rangeRes.headers['Content-Type'] === 'video/webm' &&
+        rangeRes.body.length === 1024,
+      '/api/suite/pet-assets supports HTTP 206 Range streaming for 24fps WebM video'
+    );
+
+    const travRes = await mockInvoke('GET', '/api/suite/pet-assets?kind=sprites&file=../../suite/settings.cjs');
+    check(travRes.statusCode === 400 || travRes.statusCode === 403, '/api/suite/pet-assets rejects path traversal attempts');
+
+    settingsMod.writeSettings({ geminiPet: false });
+    const disabledRes = await mockInvoke('GET', '/api/suite/pet-assets');
+    check(disabledRes.statusCode === 403, '/api/suite/pet-assets returns 403 when geminiPet is toggled off');
+    settingsMod.writeSettings({ geminiPet: true });
   }
 
   console.log(`\n${passed} new-module CI regression checks passed.`);

@@ -25,7 +25,15 @@ const SUITE_ROUTES = new Set([
   '/api/suite/notify',
   '/api/suite/notifier',
   '/api/suite/network-doctor',
+  '/api/suite/pet-assets',
 ]);
+
+const PET_ASSET_MIME = Object.freeze({
+  sprites: { ext: '.png', mime: 'image/png' },
+  webm: { ext: '.webm', mime: 'video/webm' },
+  sounds: { ext: '.wav', mime: 'audio/wav' },
+});
+const PET_ASSET_FILE_RE = /^[a-z0-9][a-z0-9_-]{0,63}\.(png|webm|wav)$/i;
 
 const lazyCjsCache = new Map();
 const lazyEsmCache = new Map();
@@ -83,7 +91,8 @@ function isCrossSiteRequest(req) {
 }
 
 export async function handleSuiteApi(req, res, pathname) {
-  if (!SUITE_ROUTES.has(pathname)) return false;
+  const isPetAssetSubpath = typeof pathname === 'string' && pathname.startsWith('/api/suite/pet-assets/');
+  if (!SUITE_ROUTES.has(pathname) && !isPetAssetSubpath) return false;
 
   const origin = String(req.headers?.origin || '').trim();
   if (isCrossSiteRequest(req)) {
@@ -509,6 +518,139 @@ export async function handleSuiteApi(req, res, pathname) {
       }
       const report = await networkDoctor.runDiagnostics();
       send(200, { ok: true, report });
+      return true;
+    }
+
+    // 10.5 Gemini 娘桌宠静态素材服务（严格白名单 + 符号链接逃逸防护 + Range 断点续传）
+    if (pathname === '/api/suite/pet-assets' || isPetAssetSubpath) {
+      const cur = settings.readSettings();
+      const petAssetsRoot = path.resolve(settings.root, 'antigravity-gemini-pet', 'assets');
+      const petInstalled = settings.isModuleInstalled('geminiPet', cur) && fs.existsSync(petAssetsRoot);
+      if (!petInstalled) {
+        send(501, { ok: false, error: 'Gemini 娘桌面宠物模块或素材目录未安装', module: 'geminiPet' });
+        return true;
+      }
+      if (!cur.geminiPet) {
+        send(403, { ok: false, error: 'Gemini 娘桌面宠物已在控制中心关闭', module: 'geminiPet' });
+        return true;
+      }
+      if (req.method !== 'GET' && req.method !== 'HEAD') {
+        send(405, { ok: false, error: 'Method not allowed' });
+        return true;
+      }
+
+      const realAssetsRoot = fs.realpathSync(petAssetsRoot);
+
+      // 列表清单接口：GET /api/suite/pet-assets
+      let kind = reqUrl.searchParams.get('kind') || '';
+      let file = reqUrl.searchParams.get('file') || '';
+      if (isPetAssetSubpath) {
+        const sub = pathname.slice('/api/suite/pet-assets/'.length).split('/');
+        if (sub.length !== 2) {
+          send(400, { ok: false, error: 'Invalid pet asset path' });
+          return true;
+        }
+        kind = decodeURIComponent(sub[0] || '');
+        file = decodeURIComponent(sub[1] || '');
+      }
+
+      if (!kind && !file) {
+        const manifest = { sprites: {}, webm: {}, sounds: {} };
+        for (const [k, spec] of Object.entries(PET_ASSET_MIME)) {
+          const dir = path.join(realAssetsRoot, k);
+          if (!fs.existsSync(dir)) continue;
+          try {
+            for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+              if (!entry.isFile()) continue;
+              const name = entry.name;
+              if (!PET_ASSET_FILE_RE.test(name) || !name.toLowerCase().endsWith(spec.ext)) continue;
+              const key = name.slice(0, -spec.ext.length);
+              manifest[k][key] = `/api/suite/pet-assets/${k}/${encodeURIComponent(name)}`;
+            }
+          } catch {}
+        }
+        send(200, { ok: true, assets: manifest });
+        return true;
+      }
+
+      const spec = PET_ASSET_MIME[kind];
+      if (!spec || !PET_ASSET_FILE_RE.test(file) || !file.toLowerCase().endsWith(spec.ext)) {
+        send(400, { ok: false, error: 'Invalid pet asset type or filename' });
+        return true;
+      }
+      const targetDir = path.resolve(realAssetsRoot, kind);
+      const targetPath = path.resolve(targetDir, file);
+      if (!targetPath.startsWith(targetDir + path.sep) || !fs.existsSync(targetPath)) {
+        send(404, { ok: false, error: 'Pet asset not found' });
+        return true;
+      }
+      let realFile;
+      try {
+        realFile = fs.realpathSync(targetPath);
+      } catch {
+        send(404, { ok: false, error: 'Pet asset not found' });
+        return true;
+      }
+      const relCheck = path.relative(realAssetsRoot, realFile);
+      if (!relCheck || relCheck.startsWith('..') || path.isAbsolute(relCheck)) {
+        send(403, { ok: false, error: 'Forbidden asset path' });
+        return true;
+      }
+
+      const stat = fs.statSync(realFile);
+      if (!stat.isFile()) {
+        send(404, { ok: false, error: 'Pet asset not found' });
+        return true;
+      }
+
+      const assetHeaders = {
+        ...baseHeaders,
+        'Content-Type': spec.mime,
+        'Cache-Control': 'public, max-age=3600',
+        'Accept-Ranges': 'bytes',
+        'X-Content-Type-Options': 'nosniff',
+        'Cross-Origin-Resource-Policy': 'cross-origin',
+      };
+
+      const rangeHeader = req.headers?.range;
+      if (rangeHeader && /^bytes=\d*-\d*$/.test(rangeHeader) && stat.size > 0) {
+        const [, rangeVal] = rangeHeader.split('=');
+        const [startStr, endStr] = rangeVal.split('-');
+        let start = startStr === '' ? Math.max(0, stat.size - parseInt(endStr, 10)) : parseInt(startStr, 10);
+        let end = startStr === '' ? stat.size - 1 : (endStr === '' ? stat.size - 1 : parseInt(endStr, 10));
+        if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || start >= stat.size || end < start) {
+          res.writeHead(416, { ...assetHeaders, 'Content-Range': `bytes */${stat.size}`, 'Content-Length': '0' });
+          res.end();
+          return true;
+        }
+        end = Math.min(end, stat.size - 1);
+        res.writeHead(206, {
+          ...assetHeaders,
+          'Content-Range': `bytes ${start}-${end}/${stat.size}`,
+          'Content-Length': String(end - start + 1),
+        });
+        if (req.method === 'HEAD') {
+          res.end();
+          return true;
+        }
+        const stream = fs.createReadStream(realFile, { start, end });
+        stream.on('error', () => {
+          try { res.destroy(); } catch {}
+        });
+        stream.pipe(res);
+        return true;
+      }
+
+      res.writeHead(200, { ...assetHeaders, 'Content-Length': String(stat.size) });
+      if (req.method === 'HEAD') {
+        res.end();
+        return true;
+      }
+      const stream = fs.createReadStream(realFile);
+      stream.on('error', () => {
+        try { res.destroy(); } catch {}
+      });
+      stream.pipe(res);
       return true;
     }
 
