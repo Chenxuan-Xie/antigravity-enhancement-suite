@@ -4,7 +4,7 @@
 
 <br />
 
-<img src="../../assets/banner-hero.svg" width="100%" alt="Antigravity Enhancement Suite — 19 Modular Components: Claude Dual Theme, Full i18n, Gemini Companion Pet, Token Usage Analytics, Global History Search, Context Health & KV Cache Monitor, Smart Notifier, Network Doctor & Opt-in Reverse Proxy" />
+<img src="../../assets/banner-hero.png" width="100%" alt="Antigravity Enhancement Suite — 19 Modular Components: Claude Dual Theme, Full i18n, Anime Heterochromia Gemini-chan Pet, Token Usage Analytics, Global History Search, Context Health & KV Cache Monitor, Smart Notifier, Network Doctor & Opt-in Reverse Proxy" />
 
 <br />
 
@@ -50,12 +50,12 @@
 > [!NOTE]
 > Every high-DPI showcase and 20 fps animation below is rendered directly from production suite components in an isolated preview using 100% fictional accounts, emails, quotas, keys, usage metrics, and sample chats.
 
-### 🐾 Anime Chibi "Gemini-chan" Desktop Companion v3.0 (Compact 96px · 24fps Alpha WebM · 9 Festivals · Custom Random Pool)
+### 🐾 Anime Chibi "Gemini-chan" Desktop Companion v3.1 (Context-Aware Props · Zero-Bubble Mode · 24fps Alpha WebM · 9 Festivals)
 
 <p align="center">
-  <img src="../../assets/showcase-gemini-pet.png" width="100%" alt="Anime chibi heterochromia catgirl Gemini-chan v3.0: compact 96px light and dark composer docking, customizable random action pool, 24fps transparent WebM and 9 solar/lunar festival outfits" />
+  <img src="../../assets/showcase-gemini-pet.png" width="100%" alt="Anime chibi heterochromia catgirl Gemini-chan v3.1: compact 96px light and dark auto-aligning composer docking, 6-state context-aware animated props, zero-bubble silent-text mode, customizable random action pool and 9 solar/lunar festival outfits" />
   <br />
-  <sub>▲ <strong>🐾 Gemini-chan Companion v3.0 (<code>antigravity-gemini-pet</code>)</strong>: Faithfully rendered pink-gold heterochromia anime catgirl in a sleek compact <strong>96px</strong> default footprint (adjustable 64–180px via slider or <code>Ctrl+Wheel</code>), powered by a <strong>dsh-pet-inspired A/B double-buffered crossfade &amp; contact-shadow renderer</strong>, <strong>14 crisp HD transparent PNG sprites + 24fps VP9-Alpha WebMs + custom WAV SFX + 60fps anti-gravity starlight glide + 5-poke Earthshaker Palm + 9 solar/lunar festivals + per-action customizable random pool</strong>.</sub>
+  <sub>▲ <strong>🐾 Gemini-chan Companion v3.1 (<code>antigravity-gemini-pet</code>)</strong>: Faithfully rendered pink-gold heterochromia anime catgirl in a sleek <strong>96px</strong> default footprint (64–180px via slider or <code>Ctrl+Wheel</code>), with <strong>live <code>ResizeObserver</code> composer-rim tracking (auto-aligns when pasting images)</strong>, <strong>A/B double-buffered crossfade &amp; contact shadow</strong>, <strong>6-state live context-aware actions &amp; animated props</strong> (thinking clouds, full floating toolkit with wrench/screwdriver/twin gears/<code>&gt;_</code> terminal during tool calls, magnifying glass for search, holographic code card, neon keyboard during streaming, approval pulse), a <strong>Zero-Bubble Pure-Action Mode</strong> (hides all floating text boxes while animations &amp; props play normally), plus <strong>14 HD transparent sprites + 24fps VP9-Alpha WebMs + WAV SFX + 60fps anti-gravity starlight glide + 5-poke Earthshaker Palm + 9 festivals + per-action custom random pool</strong>.</sub>
 </p>
 
 ### 📊 Token Usage Analytics (`Alt+T`) · 🧠 Context Health &amp; KV Cache Monitor (`Alt+H`)
@@ -189,7 +189,7 @@ All 19 modules are registered in [`suite/modules.cjs`](../../suite/modules.cjs).
 | :--- | :--- | :--- | :---: |
 | `skin` | **Claude Warm Dual Theme** | Warm Parchment Light (`#FAF9F5`), Warm Charcoal Dark (`#1F1E1D`), Follow System, offline `Source Serif 4` typography, and `51rem / 68rem / 92%` reading widths | `minimal` / `recommended` / `full` |
 | `i18n` | **Chinese Localization 2.0** | **2,890+ static entries + dynamic pattern engine** covering main UI, marketplace, settings, and native Electron menus; auto-syncs upstream dicts and restores English cleanly when toggled off | `minimal` / `recommended` / `full` |
-| `geminiPet` | **🐾 Gemini-chan Desktop Pet v3.0** | Standalone [`antigravity-gemini-pet/`](../../antigravity-gemini-pet/README.md): compact **96px** (64–180px) anime heterochromia catgirl with **14 HD sprites + 24fps alpha WebMs + A/B double-buffered crossfade + anti-gravity starlight glide + 5-poke Earthshaker Palm + 9 solar/lunar festivals + customizable random action pool** | `recommended` / `full` |
+| `geminiPet` | **🐾 Gemini-chan Desktop Pet v3.1** | Standalone [`antigravity-gemini-pet/`](../../antigravity-gemini-pet/README.md): compact **96px** (64–180px) anime heterochromia catgirl with **auto-aligning composer `ResizeObserver` + 6-state context-aware animated props (thinking / toolkit / search / coding / typing / approval) + zero-bubble pure-action toggle + 14 HD sprites + 24fps alpha WebMs + starlight glide + 9 festivals + custom random pool** | `recommended` / `full` |
 | `accounts` | **Multi-Account Hot-Switch v2** | Dual keyring writes + standalone token sync + read-back verification + bounded `language_server.exe` respawn check + single-flight lock; Gemini-first quota capsule &amp; highest-quota recommender (installs plugin only if selected) | `recommended` / `full` |
 | `api` | **Third-Party API Relay &amp; Race** | OpenAI &amp; Anthropic relays right inside the native composer with 6 presets, shared provider keys, filtered batch import, per-model reasoning effort, and **parallel latency speed-racing** (installs plugin only if selected) | `recommended` / `full` |
 

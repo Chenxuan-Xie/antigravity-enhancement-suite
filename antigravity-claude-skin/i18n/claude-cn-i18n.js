@@ -1,4 +1,4 @@
-(()=>{if(window.__agyRendererBundleId==="c664a0223128fc779ba820c8161d9817b5ec4883ed00f0cca0e59f4617c8e27d"&&window.__agySuite)return;if(window.__AGY_MODEL_SWITCHER?.getState().isSendingCustomChat)return;
+(()=>{if(window.__agyRendererBundleId==="8997b166796d030afca47576b89ae45e2a5d3722014e0e52377da8cd3b77499a"&&window.__agySuite)return;if(window.__AGY_MODEL_SWITCHER?.getState().isSendingCustomChat)return;
 window.__agySuiteModules={i18n:function(){
 '__ANTIGRAVITY_CHINESE_LOCALIZATION_START__';
 (() => {
@@ -10130,6 +10130,7 @@ window.__agySuiteModules.geminiPet=function(){
     ry: null,
     facing: 1, // 1 = 默认面向, -1 = 镜像
     useWebm: true,
+    showBubbles: true, // false = 零文字气泡模式（动作、工具道具与节日装扮照常演绎，彻底不弹文字框不挡内容）
     soundEnabled: true,
     soundVolume: 0.32,
     dndMode: false,
@@ -10371,13 +10372,31 @@ window.__agySuiteModules.geminiPet=function(){
       linesEn: ['Woohoo! Starlight confetti for the win 🎉✨'],
     },
     tool: {
-      id: 'tool', sprite: 'think', webm: 'think', animClass: 'anim-think',
-      zh: '工具运行中', en: 'Running Tool', icon: '⚙️', randomEligible: false, durationMs: 3800,
-      linesZh: ['正在盯着工具执行日志，发现异常立刻举牌提醒！'],
-      linesEn: ['Watching tool execution closely—ready to alert!'],
+      id: 'tool', sprite: 'think', webm: 'think', animClass: 'anim-tool',
+      zh: '工具百宝箱运行', en: 'Toolkit Busy', icon: '🔧', randomEligible: false, durationMs: 4200,
+      linesZh: ['掏出扳手、螺丝刀与星光齿轮全力运行工具中！'],
+      linesEn: ['Wrench, screwdriver & gears spinning—running tools!'],
+    },
+    tool_search: {
+      id: 'tool_search', sprite: 'think', webm: 'think', animClass: 'anim-think',
+      zh: '星光检索查资料', en: 'Searching Docs', icon: '🔍', randomEligible: false, durationMs: 4200,
+      linesZh: ['举起星光放大镜翻阅文件与检索资料中…'],
+      linesEn: ['Scanning files and docs with starlight lens…'],
+    },
+    tool_code: {
+      id: 'tool_code', sprite: 'think', webm: 'think', animClass: 'anim-tool',
+      zh: '编辑读写代码', en: 'Editing Code', icon: '📝', randomEligible: false, durationMs: 4200,
+      linesZh: ['挥动星光笔修改代码与补丁文件中…'],
+      linesEn: ['Writing clean patches with starlight quill…'],
+    },
+    writing: {
+      id: 'writing', sprite: 'eat_token', webm: 'eat_token', animClass: 'anim-eat',
+      zh: '流式敲字输出', en: 'Streaming Reply', icon: '⌨️', randomEligible: false, durationMs: 4200,
+      linesZh: ['星光小键盘全速敲击回复中 ✨'],
+      linesEn: ['Typing out your reply on the starlight mini-keyboard ✨'],
     },
     alert: {
-      id: 'alert', sprite: 'wait', webm: 'wait', animClass: 'anim-wait',
+      id: 'alert', sprite: 'bonk', webm: 'bonk', animClass: 'anim-angry',
       zh: '异常提醒', en: 'Alert Notice', icon: '⚠️', randomEligible: false, sound: 'alert', durationMs: 4600,
       linesZh: ['喵呜！检测到异常或低配额，主人快检查一下！'],
       linesEn: ['Meow! Spotted an error or low quota—take a look!'],
@@ -10521,6 +10540,13 @@ window.__agySuiteModules.geminiPet=function(){
   let shadowEl = null;
   let slotEls = [];
   let festivalOverlayEl = null;
+  let workOverlayEl = null;
+  let shownWorkOverlay = '';
+  let lastPlannerTextLen = 0;
+  let lastPlannerGrowAt = 0;
+  let relayStreamState = 'idle';
+  let relayStreamAt = 0;
+  let wasDomGenerating = false;
   let fallbackSvgEl = null;
   let bubbleEl = null;
   let quickbarEl = null;
@@ -10530,7 +10556,7 @@ window.__agySuiteModules.geminiPet=function(){
   let observer = null;
   let composerResizeObserver = null;
   let observedComposerEls = [];
-  let alignRafId = 0;
+  let alignQueued = false;
   let periodicTimer = null;
   let quotaPollTimer = null;
   const cleanups = [];
@@ -10861,9 +10887,11 @@ window.__agySuiteModules.geminiPet=function(){
         </defs>
         <circle cx="100" cy="20" r="16" fill="url(#agpMoon)"/>
         <circle cx="100" cy="20" r="9.5" fill="#fef08a" stroke="#f59e0b" stroke-width="1"/>
-        <g class="agp-float-slow" transform="translate(15, 84)">
-          <circle cx="0" cy="0" r="8.5" fill="#d97706" stroke="#fde68a" stroke-width="1.4"/>
-          <circle cx="0" cy="0" r="5.5" fill="none" stroke="#fef3c7" stroke-width="0.9" stroke-dasharray="2 1.5"/>
+        <g transform="translate(15, 84)">
+          <g class="agp-float-slow">
+            <circle cx="0" cy="0" r="8.5" fill="#d97706" stroke="#fde68a" stroke-width="1.4"/>
+            <circle cx="0" cy="0" r="5.5" fill="none" stroke="#fef3c7" stroke-width="0.9" stroke-dasharray="2 1.5"/>
+          </g>
         </g>
       </svg>`;
     }
@@ -10874,10 +10902,12 @@ window.__agySuiteModules.geminiPet=function(){
           <path d="M-13 14 L-2 -6 L13 14 Z" fill="#1e1b4b" stroke="#c084fc" stroke-width="1.2"/>
           <path d="M-11 11 Q0 14 11 11" fill="none" stroke="#f59e0b" stroke-width="2.4"/>
         </g>
-        <g class="agp-float-slow" transform="translate(102, 34)">
-          <path d="M-7 6 C-7 -4 7 -4 7 6 L7 11 L4 8 L0 11 L-4 8 L-7 11 Z" fill="#ffffff" stroke="#c4b5fd" stroke-width="1"/>
-          <circle cx="-2.5" cy="3" r="1.1" fill="#312e81"/>
-          <circle cx="2.5" cy="3" r="1.1" fill="#312e81"/>
+        <g transform="translate(102, 34)">
+          <g class="agp-float-slow">
+            <path d="M-7 6 C-7 -4 7 -4 7 6 L7 11 L4 8 L0 11 L-4 8 L-7 11 Z" fill="#ffffff" stroke="#c4b5fd" stroke-width="1"/>
+            <circle cx="-2.5" cy="3" r="1.1" fill="#312e81"/>
+            <circle cx="2.5" cy="3" r="1.1" fill="#312e81"/>
+          </g>
         </g>
         <g transform="translate(17, 94)">
           <ellipse cx="0" cy="0" rx="8.5" ry="7" fill="#f97316" stroke="#9a3412" stroke-width="1.2"/>
@@ -10890,10 +10920,12 @@ window.__agySuiteModules.geminiPet=function(){
     }
     if (festId === 'dragonboat') {
       return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" class="agp-fest-svg agp-fest-dragonboat">
-        <g class="agp-float-slow" transform="translate(18, 88) rotate(-8)">
-          <polygon points="0,-10 10,8 -10,8" fill="#16a34a" stroke="#dcfce7" stroke-width="1.3"/>
-          <line x1="-6" y1="2" x2="6" y2="2" stroke="#facc15" stroke-width="1.3"/>
-          <line x1="0" y1="-8" x2="0" y2="8" stroke="#facc15" stroke-width="1.1"/>
+        <g transform="translate(18, 88) rotate(-8)">
+          <g class="agp-float-slow">
+            <polygon points="0,-10 10,8 -10,8" fill="#16a34a" stroke="#dcfce7" stroke-width="1.3"/>
+            <line x1="-6" y1="2" x2="6" y2="2" stroke="#facc15" stroke-width="1.3"/>
+            <line x1="0" y1="-8" x2="0" y2="8" stroke="#facc15" stroke-width="1.1"/>
+          </g>
         </g>
         <g class="agp-sway" style="transform-origin:104px 18px">
           <path d="M104 12 C98 18 96 26 98 34 C104 28 108 20 104 12 Z" fill="#22c55e" opacity="0.88"/>
@@ -10918,11 +10950,13 @@ window.__agySuiteModules.geminiPet=function(){
           <circle cx="-7" cy="9" r="1.6" fill="#60a5fa"/>
           <circle cx="7" cy="9" r="1.6" fill="#c084fc"/>
         </g>
-        <g class="agp-float-slow" transform="translate(102, 88)">
-          <rect x="-9" y="-2" width="18" height="10" rx="2" fill="#fce7f3" stroke="#ec4899" stroke-width="1.2"/>
-          <rect x="-9" y="-5" width="18" height="4" rx="2" fill="#f472b6"/>
-          <rect x="-1.2" y="-12" width="2.4" height="7" fill="#fef08a"/>
-          <circle cx="0" cy="-14" r="2.2" fill="#fb923c"/>
+        <g transform="translate(102, 88)">
+          <g class="agp-float-slow">
+            <rect x="-9" y="-2" width="18" height="10" rx="2" fill="#fce7f3" stroke="#ec4899" stroke-width="1.2"/>
+            <rect x="-9" y="-5" width="18" height="4" rx="2" fill="#f472b6"/>
+            <rect x="-1.2" y="-12" width="2.4" height="7" fill="#fef08a"/>
+            <circle cx="0" cy="-14" r="2.2" fill="#fb923c"/>
+          </g>
         </g>
       </svg>`;
     }
@@ -10936,10 +10970,156 @@ window.__agySuiteModules.geminiPet=function(){
         </defs>
         <circle cx="20" cy="20" r="16" fill="url(#agpLamp)"/>
         <path d="M23 13 A7.5 7.5 0 1 0 26 25 A5.8 5.8 0 1 1 23 13 Z" fill="#fef08a" stroke="#f59e0b" stroke-width="0.9"/>
-        <g class="agp-float-slow" transform="translate(103, 90)">
-          <rect x="-7" y="-4" width="13" height="11" rx="2.5" fill="#fffbeb" stroke="#b45309" stroke-width="1.2"/>
-          <path d="M6 -2 C10 -2 10 5 6 5" fill="none" stroke="#b45309" stroke-width="1.3"/>
-          <path d="M-3 -7 Q-4 -11 -2 -14 M2 -7 Q1 -11 3 -14" fill="none" stroke="#fde68a" stroke-width="1.2" stroke-linecap="round"/>
+        <g transform="translate(103, 90)">
+          <g class="agp-float-slow">
+            <rect x="-7" y="-4" width="13" height="11" rx="2.5" fill="#fffbeb" stroke="#b45309" stroke-width="1.2"/>
+            <path d="M6 -2 C10 -2 10 5 6 5" fill="none" stroke="#b45309" stroke-width="1.3"/>
+            <path d="M-3 -7 Q-4 -11 -2 -14 M2 -7 Q1 -11 3 -14" fill="none" stroke="#fde68a" stroke-width="1.2" stroke-linecap="round"/>
+          </g>
+        </g>
+      </svg>`;
+    }
+    return '';
+  }
+
+  // ---- 场景专属动态道具叠层（纯视觉零文字：思考云泡 / 满手工具百宝箱 / 搜索放大镜 / 写代码光笔 / 流式小键盘 / 审批脉冲环） ----
+  function buildWorkOverlaySvg(actionId) {
+    if (actionId === 'think') {
+      return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" class="agp-work-svg">
+        <g class="agp-float-slow">
+          <circle cx="95" cy="34" r="3" fill="#e9d5ff" stroke="#7c3aed" stroke-width="1.1"/>
+          <circle cx="101" cy="25" r="4.8" fill="#f3e8ff" stroke="#7c3aed" stroke-width="1.2"/>
+          <path d="M97 13 C95 6 105 3 110 8 C116 6 121 13 116 18 C117 22 111 24 107 22 C102 24 96 20 97 13 Z" fill="#ffffff" stroke="#8b5cf6" stroke-width="1.3"/>
+          <path d="M107 10 L108.4 13.6 L112 15 L108.4 16.4 L107 20 L105.6 16.4 L102 15 L105.6 13.6 Z" fill="#f59e0b" class="agp-twinkle"/>
+        </g>
+        <g class="agp-twinkle">
+          <path d="M16 26 L17.8 30.2 L22 32 L17.8 33.8 L16 38 L14.2 33.8 L10 32 L14.2 30.2 Z" fill="#c084fc"/>
+          <circle cx="24" cy="22" r="1.8" fill="#fbbf24"/>
+        </g>
+      </svg>`;
+    }
+    if (actionId === 'tool') {
+      // 拿一堆工具：旋转紫金双齿轮 + 挥舞扳手 + 浮空螺丝刀 + 发光终端小窗 + 飞舞火星
+      return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" class="agp-work-svg">
+        <!-- 左手边：挥舞的小扳手 + 螺丝刀 -->
+        <g class="agp-wrench-swing" style="transform-origin:19px 76px">
+          <path d="M11 60 C6 55 8 47 14 46 L15 51 L19 52 L20 47 C25 50 25 58 20 62 L24 81 C25 84 21 86 19 83 L14 63 Z" fill="#e2e8f0" stroke="#4c1d95" stroke-width="1.5" stroke-linejoin="round"/>
+          <circle cx="15.5" cy="54" r="2.1" fill="#c084fc"/>
+        </g>
+        <g transform="translate(5, 22) rotate(-32)">
+          <g class="agp-float-slow">
+            <rect x="0" y="0" width="5.5" height="12" rx="2.2" fill="#f59e0b" stroke="#78350f" stroke-width="1.1"/>
+            <rect x="1.8" y="12" width="2" height="11" fill="#cbd5e1" stroke="#475569" stroke-width="0.8"/>
+            <polygon points="1.3,23 4.3,23 3.4,26 2.2,26" fill="#94a3b8"/>
+          </g>
+        </g>
+        <!-- 右手边：互锁反旋紫金双齿轮 -->
+        <g class="agp-spin-cw" style="transform-origin:103px 56px">
+          <circle cx="103" cy="56" r="8.5" fill="#a78bfa" stroke="#3b0764" stroke-width="1.3"/>
+          <path d="M103 44 L105 47 L101 47 Z M103 68 L105 65 L101 65 Z M91 56 L94 54 L94 58 Z M115 56 L112 54 L112 58 Z M94.5 47.5 L97.5 49 L95.5 51 Z M111.5 64.5 L108.5 63 L110.5 61 Z M111.5 47.5 L109.5 50.5 L107.5 48.5 Z M94.5 64.5 L96.5 61.5 L98.5 63.5 Z" fill="#a78bfa" stroke="#3b0764" stroke-width="1"/>
+          <circle cx="103" cy="56" r="3.6" fill="#fef3c7" stroke="#3b0764" stroke-width="1.1"/>
+        </g>
+        <g class="agp-spin-ccw" style="transform-origin:94px 72px">
+          <circle cx="94" cy="72" r="5.6" fill="#fbbf24" stroke="#78350f" stroke-width="1.2"/>
+          <path d="M94 64 L95.5 66.5 L92.5 66.5 Z M94 80 L95.5 77.5 L92.5 77.5 Z M86 72 L88.5 70.5 L88.5 73.5 Z M102 72 L99.5 70.5 L99.5 73.5 Z" fill="#fbbf24" stroke="#78350f" stroke-width="0.9"/>
+          <circle cx="94" cy="72" r="2.2" fill="#312e81"/>
+        </g>
+        <!-- 右上方悬浮终端全息小窗 (>_) -->
+        <g transform="translate(88, 16)">
+          <g class="agp-float-slow">
+            <rect x="0" y="0" width="26" height="18" rx="4" fill="#1e1b4b" fill-opacity="0.92" stroke="#c084fc" stroke-width="1.2"/>
+            <circle cx="4.5" cy="4.2" r="1.2" fill="#f87171"/>
+            <circle cx="8.2" cy="4.2" r="1.2" fill="#fbbf24"/>
+            <circle cx="11.9" cy="4.2" r="1.2" fill="#4ade80"/>
+            <polyline points="5,10 8.5,12.2 5,14.4" fill="none" stroke="#67e8f9" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+            <line x1="11" y1="14.2" x2="18" y2="14.2" stroke="#f9a8d4" stroke-width="1.4" stroke-linecap="round"/>
+          </g>
+        </g>
+        <!-- 星光小火星 -->
+        <g class="agp-twinkle">
+          <path d="M108 77 L109.5 80.5 L113 82 L109.5 83.5 L108 87 L106.5 83.5 L103 82 L106.5 80.5 Z" fill="#fde047"/>
+          <circle cx="24" cy="41" r="1.7" fill="#f472b6"/>
+        </g>
+      </svg>`;
+    }
+    if (actionId === 'tool_search') {
+      return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" class="agp-work-svg">
+        <!-- 晃动星光放大镜 -->
+        <g class="agp-lens-scan" style="transform-origin:98px 56px">
+          <line x1="103" y1="62" x2="112" y2="73" stroke="#92400e" stroke-width="3.2" stroke-linecap="round"/>
+          <line x1="103" y1="62" x2="112" y2="73" stroke="#fbbf24" stroke-width="1.4" stroke-linecap="round"/>
+          <circle cx="96" cy="54" r="10.5" fill="#e0f2fe" fill-opacity="0.72" stroke="#7c3aed" stroke-width="2.2"/>
+          <path d="M91 49 Q94 46 99 48" fill="none" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round"/>
+        </g>
+        <!-- 左侧悬浮星光书页 -->
+        <g transform="translate(8, 38) rotate(-10)">
+          <g class="agp-float-slow">
+            <rect x="0" y="0" width="17" height="22" rx="3" fill="#ffffff" stroke="#8b5cf6" stroke-width="1.2"/>
+            <line x1="3.5" y1="6" x2="13.5" y2="6" stroke="#a78bfa" stroke-width="1.4" stroke-linecap="round"/>
+            <line x1="3.5" y1="10.5" x2="12" y2="10.5" stroke="#c4b5fd" stroke-width="1.3" stroke-linecap="round"/>
+            <line x1="3.5" y1="15" x2="13.5" y2="15" stroke="#f472b6" stroke-width="1.3" stroke-linecap="round"/>
+          </g>
+        </g>
+      </svg>`;
+    }
+    if (actionId === 'tool_code') {
+      return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" class="agp-work-svg">
+        <!-- 左侧悬浮发光代码卡 -->
+        <g transform="translate(4, 42) rotate(-6)">
+          <g class="agp-float-slow">
+            <rect x="0" y="0" width="26" height="22" rx="4.5" fill="#1e1b4b" fill-opacity="0.92" stroke="#a78bfa" stroke-width="1.2"/>
+            <line x1="4" y1="6" x2="15" y2="6" stroke="#f472b6" stroke-width="1.6" stroke-linecap="round"/>
+            <line x1="6" y1="11" x2="21" y2="11" stroke="#67e8f9" stroke-width="1.5" stroke-linecap="round"/>
+            <line x1="6" y1="16" x2="17" y2="16" stroke="#fde047" stroke-width="1.5" stroke-linecap="round"/>
+          </g>
+        </g>
+        <!-- 右侧星光魔法光笔 + 旋转小齿轮 -->
+        <g class="agp-wrench-swing" style="transform-origin:98px 66px">
+          <path d="M92 68 L108 42 L113 45 L97 71 L90 74 Z" fill="#f472b6" stroke="#581c87" stroke-width="1.2" stroke-linejoin="round"/>
+          <polygon points="90,74 92,68 97,71" fill="#fef08a"/>
+        </g>
+        <g class="agp-spin-cw" style="transform-origin:104px 28px">
+          <circle cx="104" cy="28" r="5.5" fill="#c084fc" stroke="#4c1d95" stroke-width="1.1"/>
+          <path d="M104 20 L105.5 22.5 L102.5 22.5 Z M104 36 L105.5 33.5 L102.5 33.5 Z M96 28 L98.5 26.5 L98.5 29.5 Z M112 28 L109.5 26.5 L109.5 29.5 Z" fill="#c084fc" stroke="#4c1d95" stroke-width="0.85"/>
+          <circle cx="104" cy="28" r="2.2" fill="#fef3c7" stroke="#4c1d95" stroke-width="0.9"/>
+        </g>
+      </svg>`;
+    }
+    if (actionId === 'writing') {
+      return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" class="agp-work-svg">
+        <!-- 前方悬浮霓虹星光迷你键盘 -->
+        <g transform="translate(27, 78)">
+          <g class="agp-float-slow">
+            <rect x="0" y="0" width="66" height="16" rx="4.5" fill="#1e1b4b" fill-opacity="0.88" stroke="#c084fc" stroke-width="1.3"/>
+            <rect x="5" y="3.5" width="7" height="3.5" rx="1" fill="#f472b6"/>
+            <rect x="14" y="3.5" width="7" height="3.5" rx="1" fill="#a78bfa"/>
+            <rect x="23" y="3.5" width="7" height="3.5" rx="1" fill="#67e8f9"/>
+            <rect x="32" y="3.5" width="7" height="3.5" rx="1" fill="#fde047"/>
+            <rect x="41" y="3.5" width="7" height="3.5" rx="1" fill="#a78bfa"/>
+            <rect x="50" y="3.5" width="11" height="3.5" rx="1" fill="#f472b6"/>
+            <rect x="7" y="9.2" width="10" height="3.5" rx="1" fill="#818cf8"/>
+            <rect x="19" y="9.2" width="28" height="3.5" rx="1" fill="#e9d5ff"/>
+            <rect x="49" y="9.2" width="10" height="3.5" rx="1" fill="#67e8f9"/>
+          </g>
+        </g>
+        <g class="agp-twinkle">
+          <path d="M18 46 L19.6 49.6 L23 51 L19.6 52.4 L18 56 L16.4 52.4 L13 51 L16.4 49.6 Z" fill="#67e8f9"/>
+          <path d="M103 42 L104.5 45.5 L108 47 L104.5 48.5 L103 52 L101.5 48.5 L98 47 L101.5 45.5 Z" fill="#f472b6"/>
+        </g>
+      </svg>`;
+    }
+    if (actionId === 'wait') {
+      return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" class="agp-work-svg">
+        <circle cx="60" cy="60" r="46" fill="none" stroke="#f59e0b" stroke-width="2" stroke-dasharray="6 5" opacity="0.72" class="agp-spin-cw" style="transform-origin:60px 60px"/>
+      </svg>`;
+    }
+    if (actionId === 'alert') {
+      return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" class="agp-work-svg">
+        <g transform="translate(88, 12)">
+          <g class="agp-float-slow">
+            <path d="M6 16 C2 16 1 10 5 9 C6 4 14 4 16 8 C21 8 23 14 19 16 Z" fill="#6d28d9" stroke="#e9d5ff" stroke-width="1.1"/>
+            <polygon points="12,16 9,23 13,23 11,29 18,20 14,20" fill="#facc15" stroke="#92400e" stroke-width="0.7"/>
+          </g>
         </g>
       </svg>`;
     }
@@ -11062,13 +11242,38 @@ window.__agySuiteModules.geminiPet=function(){
       }
       #agy-gemini-pet-root.use-fallback .agp-fallback { display: block; }
 
-      #agy-gemini-pet-root .agp-fest-overlay {
+      #agy-gemini-pet-root .agp-fest-overlay,
+      #agy-gemini-pet-root .agp-work-overlay {
         position: absolute;
         inset: -8% -8% -4% -8%;
         pointer-events: none;
         z-index: 4;
       }
-      #agy-gemini-pet-root .agp-fest-svg { width: 100%; height: 100%; overflow: visible; }
+      #agy-gemini-pet-root .agp-work-overlay { z-index: 5; }
+      #agy-gemini-pet-root .agp-fest-svg,
+      #agy-gemini-pet-root .agp-work-svg { width: 100%; height: 100%; overflow: visible; }
+
+      @keyframes agpToolWork {
+        0%, 100% { transform: translateY(0px) rotate(-1.5deg); }
+        35% { transform: translateY(-3px) rotate(1.8deg); }
+        70% { transform: translateY(-1px) rotate(-1.2deg); }
+      }
+      @keyframes agpSpinCw {
+        from { transform: rotate(0deg); }
+        to { transform: rotate(360deg); }
+      }
+      @keyframes agpSpinCcw {
+        from { transform: rotate(360deg); }
+        to { transform: rotate(0deg); }
+      }
+      @keyframes agpWrenchSwing {
+        0%, 100% { transform: rotate(-16deg); }
+        50% { transform: rotate(18deg); }
+      }
+      @keyframes agpLensScan {
+        0%, 100% { transform: translate(0px, 0px) rotate(-6deg); }
+        50% { transform: translate(-6px, -3px) rotate(8deg); }
+      }
 
       @keyframes agpBreathe {
         0%, 100% { transform: translateY(0px) scaleY(1); }
@@ -11123,9 +11328,17 @@ window.__agySuiteModules.geminiPet=function(){
       #agy-gemini-pet-root .agp-visual.anim-angry { animation: agpAngry 0.24s ease-in-out 4; }
       #agy-gemini-pet-root .agp-visual.anim-palm { animation: agpPalm 0.55s cubic-bezier(0.22, 1, 0.36, 1) 2; }
       #agy-gemini-pet-root .agp-visual.anim-eat { animation: agpEat 0.58s ease-in-out infinite; }
+      #agy-gemini-pet-root .agp-visual.anim-tool { animation: agpToolWork 0.9s ease-in-out infinite; }
       #agy-gemini-pet-root .agp-sway { animation: agpSway 2.8s ease-in-out infinite; }
       #agy-gemini-pet-root .agp-float-slow { animation: agpFloatSlow 2.6s ease-in-out infinite; }
-      #agy-gemini-pet-root .agp-twinkle { animation: agpTwinkle 2.1s ease-in-out infinite; transform-origin: center; }
+      #agy-gemini-pet-root .agp-twinkle { animation: agpTwinkle 2.1s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+      #agy-gemini-pet-root .agp-spin-cw { animation: agpSpinCw 4.2s linear infinite; }
+      #agy-gemini-pet-root .agp-spin-ccw { animation: agpSpinCcw 3.1s linear infinite; }
+      #agy-gemini-pet-root .agp-wrench-swing { animation: agpWrenchSwing 1.15s ease-in-out infinite; }
+      #agy-gemini-pet-root .agp-lens-scan { animation: agpLensScan 1.8s ease-in-out infinite; }
+      #agy-gemini-pet-root.bubbles-off .agp-bubble,
+      #agy-gemini-pet-root.bubbles-off .agp-status-pill { display: none !important; }
+      #agy-gemini-pet-root .agp-qbtn.is-off { opacity: 0.48; }
 
       /* 状态徽章 */
       #agy-gemini-pet-root .agp-status-pill {
@@ -11626,6 +11839,12 @@ window.__agySuiteModules.geminiPet=function(){
     const animClass = plan.preferWebm ? '' : (actDef.animClass || '');
     visualEl.className = `agp-visual${animClass ? ' ' + animClass : ''}`;
 
+    // 同步场景专属动态道具叠层（思考云泡 / 拿一堆工具 / 检索放大镜 / 代码光笔 / 流式小键盘等）
+    if (workOverlayEl && shownWorkOverlay !== plan.actionId) {
+      shownWorkOverlay = plan.actionId;
+      workOverlayEl.innerHTML = buildWorkOverlaySvg(plan.actionId);
+    }
+
     const webmRel = plan.preferWebm ? assetManifest.webm[plan.webmKey] : '';
     const spriteRel = assetManifest.sprites[plan.spriteKey] || assetManifest.sprites.idle || '';
     const mediaRel = webmRel || spriteRel;
@@ -11707,6 +11926,10 @@ window.__agySuiteModules.geminiPet=function(){
 
   function showBubble(text, durationMs = 4200, isAlert = false) {
     if (disposed || !bubbleEl || !text) return;
+    if (prefs.showBubbles === false) {
+      bubbleEl.classList.remove('show');
+      return;
+    }
     if ((prefs.dndMode || prefs.quietMode) && !isAlert) return;
     bubbleEl.textContent = text;
     bubbleEl.classList.toggle('is-alert', !!isAlert);
@@ -11719,7 +11942,7 @@ window.__agySuiteModules.geminiPet=function(){
 
   function setStatusPill(text, isAlert = false) {
     if (!statusPillEl) return;
-    if (!text) {
+    if (!text || prefs.showBubbles === false) {
       statusPillEl.classList.remove('show', 'is-alert');
       statusPillEl.textContent = '';
       return;
@@ -11727,6 +11950,32 @@ window.__agySuiteModules.geminiPet=function(){
     statusPillEl.textContent = text;
     statusPillEl.classList.toggle('is-alert', !!isAlert);
     statusPillEl.classList.add('show');
+  }
+
+  function syncBubbleToggleUi() {
+    const on = prefs.showBubbles !== false;
+    rootEl?.classList.toggle('bubbles-off', !on);
+    if (!on) {
+      clearTimeout(bubbleTimer);
+      bubbleEl?.classList.remove('show');
+      statusPillEl?.classList.remove('show');
+    }
+    const qBtn = quickbarEl?.querySelector('[data-qb="bubbles"]');
+    if (qBtn) {
+      qBtn.textContent = on ? '💬' : '🔇';
+      qBtn.classList.toggle('is-off', !on);
+      qBtn.title = on
+        ? t('隐藏文字气泡（动作照做不弹文字框）', 'Hide text bubbles (keep all actions)')
+        : t('当前已隐藏文字框 · 点击恢复显示文字气泡', 'Text bubbles hidden · Click to show');
+    }
+  }
+
+  function setBubblesEnabled(enabled) {
+    prefs.showBubbles = !!enabled;
+    savePrefs();
+    syncBubbleToggleUi();
+    if (menuOpen) renderMenuBody();
+    return prefs.showBubbles;
   }
 
   function spawnParticles(emojis = ['✦', '★', '♥'], count = 5) {
@@ -12079,9 +12328,10 @@ window.__agySuiteModules.geminiPet=function(){
   }
 
   function scheduleComposerAlign() {
-    if (disposed || alignRafId) return;
-    alignRafId = requestAnimationFrame(() => {
-      alignRafId = 0;
+    if (disposed || alignQueued) return;
+    alignQueued = true;
+    queueMicrotask(() => {
+      alignQueued = false;
       if (disposed) return;
       syncPositionForResize();
     });
@@ -12757,6 +13007,16 @@ window.__agySuiteModules.geminiPet=function(){
         </div>`).join('');
 
       body.innerHTML = `
+        <div class="agp-m-section-label">${escHtml(t('🧰 场景联动动作即时试演（思考 / 拿工具 / 敲字）', '🧰 Live State Action Preview'))}</div>
+        <div class="agp-m-chip-bar">
+          <button type="button" class="agp-chip" data-act="think">🧠 ${escHtml(t('思考态', 'Think'))}</button>
+          <button type="button" class="agp-chip" data-act="tool">🔧 ${escHtml(t('拿一堆工具', 'Toolkit'))}</button>
+          <button type="button" class="agp-chip" data-act="tool_search">🔍 ${escHtml(t('检索资料', 'Search'))}</button>
+          <button type="button" class="agp-chip" data-act="tool_code">📝 ${escHtml(t('改代码', 'Code'))}</button>
+          <button type="button" class="agp-chip" data-act="writing">⌨️ ${escHtml(t('流式打字', 'Typing'))}</button>
+          <button type="button" class="agp-chip" data-act="wait">❗ ${escHtml(t('等审批', 'Approve'))}</button>
+        </div>
+
         <div class="agp-m-section-label">${escHtml(t('快捷互动与名场面点播', 'Quick Interactions'))}</div>
         <div class="agp-btn-grid">
           <button type="button" class="agp-action-btn" data-act="pat">♥ ${escHtml(t('摸头呼噜', 'Headpat'))}</button>
@@ -12847,6 +13107,11 @@ window.__agySuiteModules.geminiPet=function(){
       </div>
 
       <div class="agp-switch-row">
+        <span>💬 ${escHtml(t('显示文字气泡框（关闭后动作照做不挡内容）', 'Show text bubbles (off = animations only)'))}</span>
+        <input type="checkbox" id="agp-opt-bubbles" ${prefs.showBubbles !== false ? 'checked' : ''} />
+      </div>
+
+      <div class="agp-switch-row">
         <span>🎬 ${escHtml(t('24fps 透明 WebM 流畅动画', '24fps Transparent WebM'))}</span>
         <input type="checkbox" id="agp-opt-webm" ${prefs.useWebm ? 'checked' : ''} />
       </div>
@@ -12893,6 +13158,9 @@ window.__agySuiteModules.geminiPet=function(){
       });
     });
 
+    body.querySelector('#agp-opt-bubbles')?.addEventListener('change', (e) => {
+      setBubblesEnabled(!!e.target.checked);
+    });
     body.querySelector('#agp-opt-webm')?.addEventListener('change', (e) => {
       prefs.useWebm = !!e.target.checked;
       savePrefs();
@@ -12987,23 +13255,150 @@ window.__agySuiteModules.geminiPet=function(){
     return false;
   }
 
-  // ---- Antigravity 对话流式/审批状态联动监听 ----
+  // ---- Antigravity 实时场景感知（深度思考 / 拿一堆工具 / 搜索查资料 / 编辑代码 / 流式打字 / 等待审批 / 完成庆祝） ----
+  function detectLiveWorkState() {
+    if (disposed || !prefs.autoReact) return 'idle';
+    const now = Date.now();
+
+    // 1. 最高优先级：等待人工审批 / 允许执行按钮
+    const directApprove = document.querySelector(
+      'button[data-testid*="approve" i], button[data-testid*="accept" i], button[data-testid*="allow" i], button[aria-label*="Accept" i], button[aria-label*="Allow" i], button[aria-label*="Approve" i]'
+    );
+    if (directApprove && directApprove.offsetParent !== null) return 'wait';
+
+    const agentResps = document.querySelectorAll('[data-testid="agent-response"]');
+    const lastResp = agentResps.length ? agentResps[agentResps.length - 1] : null;
+    if (lastResp) {
+      const respBtns = lastResp.querySelectorAll('button');
+      for (const b of respBtns) {
+        if (b.offsetParent === null) continue;
+        const bt = `${b.textContent || ''} ${b.getAttribute('aria-label') || ''}`.trim();
+        if (/^(允许|批准|同意|接受|继续执行|运行命令|Allow|Accept|Approve|Run command|Proceed)\b/i.test(bt)) {
+          return 'wait';
+        }
+      }
+    }
+
+    // 2. 第三方中转流式事件（最近 4 秒活跃）
+    if (relayStreamState !== 'idle' && now - relayStreamAt < 4500) {
+      return relayStreamState;
+    }
+
+    // 3. 官方 Antigravity 是否处于活跃运行中（精准识别 input-cancel-button 与 agent-response sr-only 状态）
+    const cancelBtn = document.querySelector(
+      'button[data-testid="input-cancel-button"], button[data-tooltip-id="input-send-button-cancel-tooltip"], button[aria-label*="Stop" i], button[aria-label*="停止"], button[aria-label*="取消 (Ctrl+D)"]'
+    );
+    const srStatus = (lastResp?.querySelector('h6.sr-only')?.textContent || '').trim();
+    const isRunning =
+      (!!cancelBtn && cancelBtn.offsetParent !== null) ||
+      !!window.__AGY_MODEL_SWITCHER?.getState?.()?.isSendingCustomChat ||
+      /(运行中|running|working)/i.test(srStatus);
+
+    if (!isRunning) {
+      lastPlannerTextLen = 0;
+      lastPlannerGrowAt = 0;
+      return 'idle';
+    }
+
+    // 4. 在活跃运行中进一步区分具体场景（流式敲字 / 检索搜索 / 读写代码 / 命令与综合工具 / 深度思考）
+    if (lastResp) {
+      const plannerNodes = lastResp.querySelectorAll('[data-testid="planner-response-text"]');
+      const lastPlanner = plannerNodes.length ? plannerNodes[plannerNodes.length - 1] : null;
+      const pLen = (lastPlanner?.textContent || '').length;
+      if (pLen > lastPlannerTextLen) {
+        lastPlannerGrowAt = now;
+      }
+      lastPlannerTextLen = pLen;
+      if (pLen > 0 && now - lastPlannerGrowAt < 1800) {
+        return 'writing';
+      }
+
+      // 读取最新一轮活动尾段（精准捕获当前正在执行的工具卡片，即使本轮之前已输出过阶段性文字）
+      const activeText = (lastResp.textContent || '').trim().slice(-240);
+      const hasToolIndicator =
+        /(运行中|Running|Executing|Command|Terminal|PowerShell|Shell|Checking|Verifying|Building|Testing|Installing|Downloading|Syncing|Cloning|执行|命令|终端|验证|构建|安装|测试|下载|检查|热重载|run_command)/i.test(activeText) ||
+        !!lastResp.querySelector('[data-testid="changed-files-card"], [data-testid="step-plan-chip"]');
+
+      if (/(Searching|Search|Web|Browsing|Grep|Finding|Reading|Inspecting|Listing|Locate|read_file|搜索|检索|查询|查找|浏览|读取|查看)/i.test(activeText)) {
+        return 'tool_search';
+      }
+      if (/(Editing|Writing|Creating|Updating|Patching|Modifying|Refactoring|Diff|edit_file|write_file|编辑|修改|写入|创建文件|更新文件|重构|补丁)/i.test(activeText)) {
+        return 'tool_code';
+      }
+      if (hasToolIndicator) {
+        return 'tool';
+      }
+    }
+
+    return 'think';
+  }
+
+  function syncLiveWorkState() {
+    if (disposed || !prefs.autoReact) return;
+    const nextState = detectLiveWorkState();
+    const isNowActive = nextState !== 'idle';
+
+    if (nextState === 'wait' && workState !== 'wait') {
+      workState = 'wait';
+      sleeping = false;
+      roamMode = 'idle';
+      setStatusPill(t('待确认', 'Wait'), true);
+      playAction('wait', { durationMs: 4800 });
+      wasDomGenerating = true;
+      return;
+    }
+
+    if (isNowActive) {
+      wasDomGenerating = true;
+      if (workState !== nextState) {
+        workState = nextState;
+        sleeping = false;
+        roamMode = 'idle';
+        overrideAction = null;
+        const labelMap = {
+          think: t('思考中', 'Thinking'),
+          tool: t('工具中', 'Tools'),
+          tool_search: t('检索中', 'Search'),
+          tool_code: t('写代码', 'Coding'),
+          writing: t('输出中', 'Typing'),
+          wait: t('待确认', 'Wait'),
+        };
+        setStatusPill(labelMap[nextState] || '', nextState === 'wait');
+        syncVisualMedia();
+      }
+    } else if (wasDomGenerating || workState !== 'idle') {
+      const wasActive = workState !== 'idle';
+      wasDomGenerating = false;
+      workState = 'idle';
+      setStatusPill('', false);
+      if (wasActive) playAction('happy', { durationMs: 2800 });
+      else syncVisualMedia();
+    }
+  }
+
   function bindAgentLinkage() {
     const onStream = (ev) => {
       if (disposed || !prefs.autoReact) return;
       const d = ev?.detail || {};
       const phase = String(d.phase || '').toLowerCase();
+      const kind = String(d.kind || '').toLowerCase();
       if (phase === 'start' || phase === 'chunk' || phase === 'delta') {
-        workState = d.tokens && d.tokens > 80 ? 'eat_token' : 'think';
-        sleeping = false;
-        roamMode = 'idle';
-        setStatusPill(t('思考中', 'Thinking'), false);
-        syncVisualMedia();
+        relayStreamAt = Date.now();
+        if (kind === 'tool') relayStreamState = 'tool';
+        else if (kind === 'text' || (d.tokens && d.tokens > 40)) relayStreamState = 'writing';
+        else relayStreamState = 'think';
+        syncLiveWorkState();
       } else if (phase === 'done' || phase === 'complete') {
+        relayStreamState = 'idle';
+        relayStreamAt = 0;
+        wasDomGenerating = false;
         workState = 'idle';
         setStatusPill('', false);
         playAction('happy', { durationMs: 3200 });
       } else if (phase === 'error' || phase === 'abort') {
+        relayStreamState = 'idle';
+        relayStreamAt = 0;
+        wasDomGenerating = false;
         workState = 'idle';
         setStatusPill('', false);
         if (phase === 'error') playAction('alert', { durationMs: 3600 });
@@ -13023,6 +13418,8 @@ window.__agySuiteModules.geminiPet=function(){
       } else if (type === 'error') {
         playAction('alert', { durationMs: 4200 });
       } else if (type === 'completed') {
+        relayStreamState = 'idle';
+        wasDomGenerating = false;
         workState = 'idle';
         setStatusPill('', false);
         playAction('happy', { durationMs: 3200 });
@@ -13041,7 +13438,7 @@ window.__agySuiteModules.geminiPet=function(){
     window.addEventListener('agy-suite-settings-updated', onSettingsSync);
     cleanups.push(() => window.removeEventListener('agy-suite-settings-updated', onSettingsSync));
 
-    // 轻量节流 DOM 监听（感知浅/深主题切换、输入框位置变化、官方生成停止按钮与审批按钮）
+    // 轻量节流 DOM 监听（感知浅/深主题切换、输入框位置变化与实时思考/工具/输出/审批阶段）
     let mutTimer = null;
     observer = new MutationObserver((mutations) => {
       if (disposed) return;
@@ -13054,6 +13451,13 @@ window.__agySuiteModules.geminiPet=function(){
         );
       });
       if (onlySelf) return;
+      // 聊天输入框内部变化（如粘贴/删除图片、附件展开）立即微任务对齐，零延迟跟随顶沿
+      if (prefs.positionMode === 'composer' && !isDragging && !isFalling && observedComposerEls.length) {
+        const composerRoot = observedComposerEls[0];
+        if (composerRoot && mutations.some((m) => composerRoot === m.target || composerRoot.contains(m.target))) {
+          scheduleComposerAlign();
+        }
+      }
       if (mutTimer) return;
       mutTimer = setTimeout(() => {
         mutTimer = null;
@@ -13062,25 +13466,7 @@ window.__agySuiteModules.geminiPet=function(){
         if (prefs.positionMode === 'composer' && !isDragging && !isFalling && roamMode !== 'walk') {
           syncPositionForResize();
         }
-        if (prefs.autoReact) {
-          const hasStopBtn = !!document.querySelector('button[aria-label*="Stop" i], button[aria-label*="停止"]');
-          const hasApproveBtn = !!document.querySelector('button[data-testid*="approve" i], button[aria-label*="Accept" i], button[aria-label*="Allow" i]');
-          if (hasApproveBtn && workState !== 'wait') {
-            workState = 'wait';
-            setStatusPill(t('待确认', 'Wait'), true);
-            playAction('wait', { durationMs: 4600 });
-          } else if (hasStopBtn && workState === 'idle') {
-            workState = 'think';
-            setStatusPill(t('生成中', 'Live'), false);
-            syncVisualMedia();
-          } else if (!hasStopBtn && !hasApproveBtn && workState !== 'idle') {
-            const wasThinking = workState === 'think' || workState === 'eat_token';
-            workState = 'idle';
-            setStatusPill('', false);
-            if (wasThinking) playAction('happy', { durationMs: 2800 });
-            else syncVisualMedia();
-          }
-        }
+        syncLiveWorkState();
       }, 220);
     });
     if (document.body) {
@@ -13134,11 +13520,13 @@ window.__agySuiteModules.geminiPet=function(){
           <div class="agp-fallback">${buildOfflineFallbackSvg()}</div>
         </div>
         <div class="agp-fest-overlay"></div>
+        <div class="agp-work-overlay"></div>
       </div>
       <div class="agp-quickbar" role="toolbar">
         <button type="button" class="agp-qbtn" data-qb="pat" title="${escHtml(t('摸头呼噜', 'Headpat'))}">♥</button>
         <button type="button" class="agp-qbtn" data-qb="feed" title="${escHtml(t('狂炫 Token', 'Feed Token'))}">⭐</button>
         <button type="button" class="agp-qbtn" data-qb="roll" title="${escHtml(t('随机来一个动作', 'Random Action'))}">🎲</button>
+        <button type="button" class="agp-qbtn" data-qb="bubbles" title="${escHtml(t('一键开关文字气泡框', 'Toggle text bubbles'))}">💬</button>
         <button type="button" class="agp-qbtn" data-qb="menu" title="${escHtml(t('自定义随机动作 / 节日 / 尺寸', 'Customize Pool, Festivals & Size'))}">⚙️</button>
       </div>
     `;
@@ -13148,10 +13536,12 @@ window.__agySuiteModules.geminiPet=function(){
     shadowEl = rootEl.querySelector('.agp-shadow');
     visualEl = rootEl.querySelector('.agp-visual');
     festivalOverlayEl = rootEl.querySelector('.agp-fest-overlay');
+    workOverlayEl = rootEl.querySelector('.agp-work-overlay');
     fallbackSvgEl = rootEl.querySelector('.agp-fallback');
     bubbleEl = rootEl.querySelector('.agp-bubble');
     statusPillEl = rootEl.querySelector('.agp-status-pill');
     quickbarEl = rootEl.querySelector('.agp-quickbar');
+    syncBubbleToggleUi();
     slotEls = [...rootEl.querySelectorAll('.agp-slot')].map((wrap) => ({
       wrap,
       img: wrap.querySelector('img'),
@@ -13193,6 +13583,7 @@ window.__agySuiteModules.geminiPet=function(){
         if (cmd === 'pat') handlePoke();
         else if (cmd === 'feed') playAction('feed');
         else if (cmd === 'roll') triggerRandomAction(true);
+        else if (cmd === 'bubbles') setBubblesEnabled(prefs.showBubbles === false);
         else if (cmd === 'menu') {
           if (menuOpen) closeMenu();
           else openMenu('random');
@@ -13399,6 +13790,7 @@ window.__agySuiteModules.geminiPet=function(){
       if (prefs.positionMode === 'composer' && !isDragging && !isFalling) {
         syncPositionForResize();
       }
+      syncLiveWorkState();
       if (overrideAction && now >= overrideUntil) {
         overrideAction = null;
         syncVisualMedia();
@@ -13459,6 +13851,7 @@ window.__agySuiteModules.geminiPet=function(){
     setFestival,
     setSizePx,
     setScale: (scale) => setSizePx(Math.round(DEFAULT_SIZE_PX * Number(scale || 1))),
+    setBubblesEnabled,
     dockToComposer,
     openMenu,
     closeMenu,
@@ -13468,6 +13861,7 @@ window.__agySuiteModules.geminiPet=function(){
     getState: () => ({
       version: VERSION,
       sizePx: prefs.sizePx,
+      showBubbles: prefs.showBubbles !== false,
       currentAction,
       workState,
       sleeping,
@@ -13490,8 +13884,7 @@ window.__agySuiteModules.geminiPet=function(){
     disposed = true;
     if (rafId) cancelAnimationFrame(rafId);
     rafId = 0;
-    if (alignRafId) cancelAnimationFrame(alignRafId);
-    alignRafId = 0;
+    alignQueued = false;
     try { composerResizeObserver?.disconnect(); } catch {}
     composerResizeObserver = null;
     observedComposerEls = [];
@@ -30540,4 +30933,4 @@ if(!window.__agyReverseProxy&&window.__agySuiteModules?.reverseProxy&&(!Array.is
 
 if(!window.__agyCommandPalette&&window.__agySuiteSettings?.commandPalette!==false&&window.__agySuiteModules?.commandPalette&&(!Array.isArray(window.__agySuiteSettings?.installedModules)||window.__agySuiteSettings.installedModules.includes('commandPalette'))){window.__agySuiteModules.commandPalette();}
 
-window.__agyRendererBundleId="c664a0223128fc779ba820c8161d9817b5ec4883ed00f0cca0e59f4617c8e27d";})();
+window.__agyRendererBundleId="8997b166796d030afca47576b89ae45e2a5d3722014e0e52377da8cd3b77499a";})();

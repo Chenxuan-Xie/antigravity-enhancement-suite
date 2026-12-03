@@ -631,9 +631,15 @@ try {
         petSrc.includes('setRandomPool') &&
         petSrc.includes('getRandomPool') &&
         petSrc.includes('setSizePx') &&
+        petSrc.includes('setBubblesEnabled') &&
+        petSrc.includes('buildWorkOverlaySvg') &&
+        petSrc.includes('detectLiveWorkState') &&
+        petSrc.includes('tool_search') &&
+        petSrc.includes('tool_code') &&
+        petSrc.includes('writing') &&
         petSrc.includes('triggerWuPalm') &&
         petSrc.includes('dockToComposer'),
-      'pet-widget.js exposes v3.0 API (randomPool, sizePx, wu_palm, festivals, dock & cleanup)'
+      'pet-widget.js exposes v3.1 API (zero-bubble mode, 6-state work overlays, randomPool, sizePx, wu_palm, festivals, dock & cleanup)'
     );
 
     // Verify MIT sprite/WebM/sound assets exist on disk

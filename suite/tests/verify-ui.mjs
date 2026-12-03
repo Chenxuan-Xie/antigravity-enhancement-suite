@@ -417,6 +417,21 @@ try{
     compBox.style.cssText='';
     w.__agyGeminiPet.playAction('cheer');w.__agyGeminiPet.setFestival('spring');await pause(30);
     assert(w.__agyGeminiPet.getState().activeFestival==='spring','Gemini companion pet switches actions and seasonal festival themes smoothly');
+    // Verify Zero-Bubble Pure-Action Mode: hides bubbles & status pill while work actions + toolkit props continue rendering
+    w.__agyGeminiPet.setBubblesEnabled(false);
+    w.__agyGeminiPet.playAction('tool');await pause(30);
+    const petRootEl=d.getElementById('agy-gemini-pet-root');
+    assert(w.__agyGeminiPet.getState().showBubbles===false&&petRootEl.classList.contains('bubbles-off')&&w.getComputedStyle(petRootEl.querySelector('.agp-bubble')).display==='none'&&!!petRootEl.querySelector('.agp-work-overlay .agp-work-svg'),'zero-bubble mode hides all text bubbles while tool actions and animated toolkit props still render');
+    // Verify live Antigravity DOM work-state sensing (tool call -> tool props, then completion)
+    const liveCancelBtn=d.createElement('button');liveCancelBtn.setAttribute('data-testid','input-cancel-button');compBox.appendChild(liveCancelBtn);
+    const liveAgentStep=d.createElement('div');liveAgentStep.setAttribute('data-testid','agent-response');
+    liveAgentStep.innerHTML='<h6 class="sr-only">智能体运行中</h6><div>运行命令 run_command build</div>';
+    mainPane.appendChild(liveAgentStep);
+    await pause(450);
+    assert(w.__agyGeminiPet.getState().workState==='tool'&&!!petRootEl.querySelector('.agp-work-overlay .agp-work-svg'),'live Antigravity running tool DOM automatically triggers Gemini pet toolkit state');
+    liveCancelBtn.remove();liveAgentStep.remove();await pause(450);
+    assert(w.__agyGeminiPet.getState().workState==='idle','Gemini pet returns to idle automatically once Antigravity finishes running');
+    w.__agyGeminiPet.setBubblesEnabled(true);
     w.__agyGeminiPet.setFestival('dragonboat');await pause(20);
     assert(w.__agyGeminiPet.getState().activeFestival==='dragonboat','Gemini companion pet switches to extended dragonboat theme cleanly');
     w.__agyGeminiPet.setFestival('christmas');await pause(20);

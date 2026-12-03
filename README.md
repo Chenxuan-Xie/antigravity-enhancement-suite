@@ -4,7 +4,7 @@
 
 <br />
 
-<img src="./assets/banner-hero.svg" width="100%" alt="Antigravity Enhancement Suite — 19 项真模块化全能增强套件：Claude 双色皮肤、全量汉化、Gemini 娘桌宠、全量 Token 统计、全局历史检索、上下文健康透视、智能通知、网络医生与独立反代组件" />
+<img src="./assets/banner-hero.png" width="100%" alt="Antigravity Enhancement Suite — 19 项真模块化全能增强套件：Claude 双色皮肤、全量汉化、粉金异瞳动漫 Gemini 娘桌宠、全量 Token 统计、全局历史检索、上下文健康透视、智能通知、网络医生与独立反代组件" />
 
 <br />
 
@@ -50,12 +50,12 @@
 > [!NOTE]
 > 以下所有高清界面图与动图均由本套件真实前端组件在独立隔离环境中渲染，所有账号、邮箱、配额、密钥、用量与对话均为匿名虚构示例，不含任何真实个人数据或有效凭据。
 
-### 🐾 粉金异瞳动漫「Gemini 娘」桌面伴侣 v3.0（精致 96px · 24fps 透明动画 · 9 节日 · 自定义随机动作池）
+### 🐾 粉金异瞳动漫「Gemini 娘」桌面伴侣 v3.1（实时场景联动道具 · 零文字框纯动作 · 24fps 透明动画 · 9 节日）
 
 <p align="center">
-  <img src="./assets/showcase-gemini-pet.png" width="100%" alt="粉金异瞳 Gemini 娘桌面宠物 v3.0：精致 96px 浅/深工作台停靠、逐项自定义随机动作池面板、24fps 透明 WebM 与 9 种公历/农历节日装扮展示" />
+  <img src="./assets/showcase-gemini-pet.png" width="100%" alt="粉金异瞳 Gemini 娘桌面宠物 v3.1：精致 96px 浅/深工作台实时贴边、6 态实时场景联动道具、零文字气泡纯动作模式、逐项自定义随机动作池与 9 种公历/农历节日装扮" />
   <br />
-  <sub>▲ <strong>🐾 Gemini 娘桌面伴侣 v3.0（<code>antigravity-gemini-pet</code>）</strong>：完全还原粉金异瞳动漫猫娘形象，默认精致紧凑 <strong>96px</strong>（支持 64–180px 滑块与 Ctrl+滚轮缩放），采用 <strong>A/B 双缓冲平滑淡入淡出 + 物理接地投影</strong> 高质感渲染管线，集成 <strong>14 帧高清透明立绘 + 24fps VP9-Alpha 透明 WebM 动画 + 定制 WAV 音效 + 60fps 反重力星辰滑行 + 五连戳「老吴撼地掌」+ 9 种公历/农历节日装扮 + 用户逐项自定义随机动作池</strong>。</sub>
+  <sub>▲ <strong>🐾 Gemini 娘桌面伴侣 v3.1（<code>antigravity-gemini-pet</code>）</strong>：完全还原粉金异瞳动漫猫娘形象，默认精致紧凑 <strong>96px</strong>（64–180px 滑块 / Ctrl+滚轮缩放），采用 <strong>ResizeObserver 实时追踪输入框上沿（贴图增高自动贴合）+ A/B 双缓冲平滑淡入淡出 + 物理接地投影</strong>；支持 <strong>6 态实时场景联动道具</strong>（思考云泡、调用工具时掏出一堆扳手/螺丝刀/双齿轮/<code>&gt;_</code> 终端、检索放大镜、全息代码卡、悬浮小键盘流式打字、等待审批脉冲）、<strong>零文字框纯动作模式</strong>（一键关闭所有气泡框不挡阅读，动作照常演绎），以及 <strong>14 帧高清立绘 + 24fps 透明 WebM + 定制 WAV 音效 + 60fps 反重力星辰滑行 + 五连戳老吴撼地掌 + 9 节日装扮 + 逐项自定义随机动作池</strong>。</sub>
 </p>
 
 ### 📊 全量 Token 用量统计 (`Alt+T`) · 🧠 上下文健康与 KV Cache 透视 (`Alt+H`)
@@ -189,7 +189,7 @@
 | :--- | :--- | :--- | :---: |
 | `skin` | **Claude 书卷双色皮肤** | 暖白羊皮纸 (`#FAF9F5`) / 暖炭黑 (`#1F1E1D`) / 跟随系统三档模式，离线 `Source Serif 4` 衬线混排与 `51rem / 68rem / 92%` 三档阅读宽度 | `minimal` / `recommended` / `full` |
 | `i18n` | **简体中文全量汉化 2.0** | 覆盖主界面、插件市场、设置页、轮次提示与 Electron 原生菜单的 **2,890+ 词条 + 动态句式引擎**，自动同步上游词典，关闭即无损还原英文 | `minimal` / `recommended` / `full` |
-| `geminiPet` | **🐾 Gemini 娘桌面宠物 v3.0** | 独立模块 [`antigravity-gemini-pet/`](./antigravity-gemini-pet/README.md)：精致 **96px**（64–180px 可调）粉金异瞳动漫猫娘，**14 帧高清透明立绘 + 24fps 透明 WebM + A/B 双缓冲质感 + 反重力星辰滑行 + 五连戳老吴撼地掌 + 9 种公历/农历节日装扮 + 逐项自定义随机动作池** | `recommended` / `full` |
+| `geminiPet` | **🐾 Gemini 娘桌面宠物 v3.1** | 独立模块 [`antigravity-gemini-pet/`](./antigravity-gemini-pet/README.md)：精致 **96px**（64–180px）粉金异瞳动漫猫娘，**ResizeObserver 输入框贴图自动对齐 + 6 态实时场景联动道具（思考/拿一堆工具/检索/改代码/流式打字/等审批）+ 零文字框纯动作开关 + 14 帧高清立绘 + 24fps 透明 WebM + 反重力滑行 + 9 节日 + 逐项自定义随机动作池** | `recommended` / `full` |
 | `accounts` | **Google 多账号无缝热切 v2** | 凭据双写（scoped + legacy）+ 文件降级同步 + 写后读回校验 + `language_server.exe` 重生确认 + 单飞锁；Gemini 优先配额胶囊与一键切最优余量（仅勾选才装账号插件） | `recommended` / `full` |
 | `api` | **第三方 API 中转与测速赛马** | 直连 OpenAI / Anthropic 中转站，6 大预设共享密钥、批量导入、每模型思考强度、**全模型并发测速赛马**与官方/中转同会话无损混用（仅勾选才装中转插件） | `recommended` / `full` |
 
