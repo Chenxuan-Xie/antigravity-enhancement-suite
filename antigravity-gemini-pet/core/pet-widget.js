@@ -1288,12 +1288,12 @@
         background: linear-gradient(145deg, rgba(176, 98, 44, 0.92), rgba(114, 54, 42, 0.92));
       }
 
-      /* 紫水晶磨砂对话气泡（浅/深双主题优雅自适应，锚定头顶绝不挡悬停工具条） */
+      /* 紫水晶磨砂对话气泡（浅/深双主题优雅自适应，锚定头顶并动态防右边界裁切） */
       #agy-gemini-pet-root .agp-bubble {
         position: absolute;
         left: 50%;
         bottom: calc(100% + 10px);
-        transform: translateX(-50%) translateY(6px) scale(0.94);
+        transform: translateX(calc(-50% + var(--agp-bubble-shift-x, 0px))) translateY(6px) scale(0.94);
         width: max-content;
         min-width: 92px;
         max-width: 224px;
@@ -1342,7 +1342,7 @@
       }
       #agy-gemini-pet-root .agp-bubble.show {
         opacity: 1;
-        transform: translateX(-50%) translateY(0) scale(1);
+        transform: translateX(calc(-50% + var(--agp-bubble-shift-x, 0px))) translateY(0) scale(1);
       }
       #agy-gemini-pet-root .agp-bubble.is-alert {
         border-color: rgba(235, 166, 74, 0.82);
@@ -1845,6 +1845,29 @@
     return list[Math.floor(Math.random() * list.length)];
   }
 
+  function positionBubbleSafe() {
+    if (disposed || !bubbleEl || !rootEl || prefs.showBubbles === false) return;
+    const sz = prefs.sizePx;
+    const cr = prefs.positionMode === 'composer' ? findComposerRect() : null;
+    // 右边界受聊天输入框右沿与视口右沿双重约束，确保气泡文字绝不被右侧栏或窗口边缘遮挡裁切
+    const safeRight = cr
+      ? Math.min(window.innerWidth - 10, cr.right + 10)
+      : window.innerWidth - 10;
+    const safeLeft = cr
+      ? Math.max(10, cr.left - 6)
+      : 10;
+    const bw = Math.min(252, Math.max(96, bubbleEl.offsetWidth || 184));
+    const centerX = x + sz * 0.5;
+    let shiftX = 0;
+    if (centerX + bw * 0.5 > safeRight) {
+      shiftX = safeRight - (centerX + bw * 0.5);
+    }
+    if (centerX + shiftX - bw * 0.5 < safeLeft) {
+      shiftX = safeLeft - (centerX - bw * 0.5);
+    }
+    bubbleEl.style.setProperty('--agp-bubble-shift-x', `${Math.round(shiftX)}px`);
+  }
+
   function showBubble(text, durationMs = 4200, isAlert = false) {
     if (disposed || !bubbleEl || !text) return;
     if (prefs.showBubbles === false) {
@@ -1854,6 +1877,7 @@
     if ((prefs.dndMode || prefs.quietMode) && !isAlert) return;
     bubbleEl.textContent = text;
     bubbleEl.classList.toggle('is-alert', !!isAlert);
+    positionBubbleSafe();
     bubbleEl.classList.add('show');
     clearTimeout(bubbleTimer);
     bubbleTimer = setTimeout(() => {
@@ -1895,6 +1919,11 @@
     prefs.showBubbles = !!enabled;
     savePrefs();
     syncBubbleToggleUi();
+    // 切换气泡显隐时立即自适应重新对齐：关闭文字框时尽量贴右，开启文字框时保证不遮挡前提下尽量靠右
+    if (prefs.positionMode === 'composer' && !isDragging && !isFalling) {
+      syncPositionForResize();
+    }
+    if (prefs.showBubbles !== false) positionBubbleSafe();
     if (menuOpen) renderMenuBody();
     return prefs.showBubbles;
   }
@@ -2226,8 +2255,13 @@
   }
 
   function defaultComposerOffsetRight(sz = prefs.sizePx) {
-    // 512x512 透明立绘右侧约有 21.5% 透明留白，负偏移补偿使人物实体视觉贴齐输入框右上圆角与发送按钮正上方
-    return -Math.round(sz * 0.14);
+    // 512x512 透明立绘右侧约有 21.5% 透明留白：
+    // - 关闭文字气泡（不要字）：负偏移补偿透明留白，角色实体尽量贴紧输入框最右角，最大化阅读空间
+    // - 开启文字气泡（默认要字）：保留安全右边距并配合气泡防裁切钳位，在不遮挡对话与气泡字的前提下尽量靠右
+    if (prefs.showBubbles === false) {
+      return -Math.round(sz * 0.16);
+    }
+    return Math.max(10, Math.round(sz * 0.14));
   }
 
   function computeComposerCoords(cr) {
@@ -2285,7 +2319,9 @@
   function clampCoords(nx, ny) {
     const sz = prefs.sizePx;
     const pad = 6;
-    const maxX = Math.max(pad, window.innerWidth - sz - pad);
+    // 无文字气泡时允许利用透明画布右侧留白贴近窗口右边缘；有文字气泡时保留右边安全间距防止气泡与状态徽章被遮挡
+    const rightAllow = prefs.showBubbles === false ? Math.round(sz * 0.12) : -8;
+    const maxX = Math.max(pad, window.innerWidth - sz + rightAllow);
     const maxY = Math.max(pad, window.innerHeight - sz - pad);
     return {
       x: Math.max(pad, Math.min(maxX, nx)),
@@ -2299,6 +2335,9 @@
     rootEl.style.width = `${sz}px`;
     rootEl.style.height = `${sz}px`;
     rootEl.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`;
+    if (bubbleEl && bubbleEl.classList.contains('show')) {
+      positionBubbleSafe();
+    }
     if (shadowEl) {
       const airborne = isDragging || isFalling || roamMode === 'walk';
       shadowEl.style.opacity = airborne ? '0.35' : '0.92';

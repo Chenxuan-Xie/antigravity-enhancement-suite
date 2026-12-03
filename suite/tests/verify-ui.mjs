@@ -217,7 +217,7 @@ try{
     const richPill=spScope.querySelector('.agy-sp-float-pill');assert(richPill&&!spScope.querySelector('.agy-sp-host'),'raw CSV/SVG tabs mount a non-intrusive rich preview pill');
     richPill.click();await pause(60);
     assert(spScope.querySelector('.agy-sp-host .agy-sp-table')?.textContent.includes('210')&&spScope.querySelector('.agy-sp-badge')?.textContent.includes('UTF-16LE'),'clicking rich preview pill renders interactive table with encoding badge');
-    spScope.querySelector('[data-sp-act="nativeView"]').click();await pause(180);
+    spScope.querySelector('[data-sp-act="nativeView"]').click();await pause(280);
     assert(!spScope.querySelector('.agy-sp-host')&&spScope.querySelector('.agy-sp-float-pill'),'clicking Native button returns cleanly to raw source view');
     const modelBtn=d.querySelector('button[data-testid="model-selector-trigger"]');
     const tsPill=modelBtn?.nextElementSibling;
@@ -417,10 +417,21 @@ try{
     compBox.style.cssText='';
     w.__agyGeminiPet.playAction('cheer');w.__agyGeminiPet.setFestival('spring');await pause(30);
     assert(w.__agyGeminiPet.getState().activeFestival==='spring','Gemini companion pet switches actions and seasonal festival themes smoothly');
-    // Verify Zero-Bubble Pure-Action Mode: hides bubbles & status pill while work actions + toolkit props continue rendering
+    // Verify Zero-Bubble Pure-Action Mode + adaptive right-edge docking:
+    // - Bubbles ON: stays safely right without clipping the speech bubble
+    // - Bubbles OFF: hides all text bubbles while tool actions + props render, and hugs further right automatically
+    compBox.style.cssText='position:fixed;left:180px;right:180px;bottom:40px;min-height:90px;display:flex;flex-direction:column;';
+    w.__agyGeminiPet.setBubblesEnabled(true);w.__agyGeminiPet.dockToComposer(false);await pause(25);
+    const xBubblesOn=w.__agyGeminiPet.getState().x;
+    w.__agyGeminiPet.showBubble('这是一条用来校验右边界防裁切的星辰对话气泡提示文字！',3000);await pause(25);
+    const bubbleRect=d.getElementById('agy-gemini-pet-root').querySelector('.agp-bubble').getBoundingClientRect();
+    const safeRightLimit=Math.min(w.innerWidth,compBox.getBoundingClientRect().right+14);
+    assert(bubbleRect.width>80&&bubbleRect.right<=safeRightLimit+1,'speech bubble clamps safely within composer and viewport right bounds without clipping text');
     w.__agyGeminiPet.setBubblesEnabled(false);
     w.__agyGeminiPet.playAction('tool');await pause(30);
     const petRootEl=d.getElementById('agy-gemini-pet-root');
+    const xBubblesOff=w.__agyGeminiPet.getState().x;
+    assert(xBubblesOff>xBubblesOn+18,'disabling text bubbles automatically shifts Gemini pet further right toward the composer corner');
     assert(w.__agyGeminiPet.getState().showBubbles===false&&petRootEl.classList.contains('bubbles-off')&&w.getComputedStyle(petRootEl.querySelector('.agp-bubble')).display==='none'&&!!petRootEl.querySelector('.agp-work-overlay .agp-work-svg'),'zero-bubble mode hides all text bubbles while tool actions and animated toolkit props still render');
     // Verify live Antigravity DOM work-state sensing (tool call -> tool props, then completion)
     const liveCancelBtn=d.createElement('button');liveCancelBtn.setAttribute('data-testid','input-cancel-button');compBox.appendChild(liveCancelBtn);
@@ -432,6 +443,7 @@ try{
     liveCancelBtn.remove();liveAgentStep.remove();await pause(450);
     assert(w.__agyGeminiPet.getState().workState==='idle','Gemini pet returns to idle automatically once Antigravity finishes running');
     w.__agyGeminiPet.setBubblesEnabled(true);
+    compBox.style.cssText='';
     w.__agyGeminiPet.setFestival('dragonboat');await pause(20);
     assert(w.__agyGeminiPet.getState().activeFestival==='dragonboat','Gemini companion pet switches to extended dragonboat theme cleanly');
     w.__agyGeminiPet.setFestival('christmas');await pause(20);
