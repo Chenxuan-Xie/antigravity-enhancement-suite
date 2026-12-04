@@ -1,4 +1,4 @@
-(()=>{if(window.__agyRendererBundleId==="9039163ea9e65fb53de77e7a8bb3c086d3358c42eef6520957cf4028e824d207"&&window.__agySuite)return;if(window.__AGY_MODEL_SWITCHER?.getState().isSendingCustomChat)return;
+(()=>{if(window.__agyRendererBundleId==="557ea01521ca5121fd2014cfa9e62652b886ecba956cdeaac8e22597e128203f"&&window.__agySuite)return;if(window.__AGY_MODEL_SWITCHER?.getState().isSendingCustomChat)return;
 window.__agySuiteModules={i18n:function(){
 '__ANTIGRAVITY_CHINESE_LOCALIZATION_START__';
 (() => {
@@ -7175,13 +7175,32 @@ window.__agySuiteModules.api=function(){
             });
         });
 
+        const resolveSidebarAnchorRow = (el) => {
+            let node = el;
+            let steps = 0;
+            while (node && node.parentElement && steps < 3) {
+                const p = node.parentElement;
+                if (p === document.body || p === document.documentElement || p.matches('nav, aside, main, [role="navigation"]')) break;
+                const cs = getComputedStyle(p);
+                const isHorizontalFlex =
+                    (cs.display === 'flex' || cs.display === 'inline-flex') &&
+                    cs.flexDirection !== 'column' &&
+                    cs.flexDirection !== 'column-reverse';
+                if (!isHorizontalFlex) break;
+                node = p;
+                steps += 1;
+            }
+            return node;
+        };
+
         const customizationsLinks = document.querySelectorAll('a[href="/customizations"]');
         customizationsLinks.forEach((linkEl) => {
-            const parent = linkEl.parentElement;
+            const anchorRow = resolveSidebarAnchorRow(linkEl);
+            const parent = anchorRow?.parentElement;
             if (!parent) return;
 
             const navLabelText = window.__agySuiteSettings?.i18n === false ? 'Relay API' : '接入中转 API';
-            let navBtn = parent.querySelector('button[data-agy-custom-api-nav="1"]');
+            let navBtn = parent.querySelector('button[data-agy-custom-api-nav="1"]') || document.getElementById('agy-sidebar-custom-api-btn');
             if (!navBtn) {
                 navBtn = document.createElement('button');
                 navBtn.type = 'button';
@@ -7203,7 +7222,11 @@ window.__agySuiteModules.api=function(){
                     e.stopPropagation();
                     openModelManagerModal();
                 });
-                linkEl.insertAdjacentElement('afterend', navBtn);
+            }
+            const suiteBtn = document.getElementById('agy-suite-sidebar-button');
+            const targetAnchor = suiteBtn && suiteBtn.parentElement === parent ? suiteBtn : anchorRow;
+            if (navBtn.parentElement !== parent || targetAnchor.nextElementSibling !== navBtn) {
+                targetAnchor.insertAdjacentElement('afterend', navBtn);
             }
             const navLabelEl = navBtn.querySelector('.agy-ms-nav-label') || navBtn.querySelector('span.truncate');
             if (navLabelEl && navLabelEl.textContent !== navLabelText) {
@@ -23402,6 +23425,24 @@ window.__agySuiteModules.tokenStats=function(){
     }
   }
 
+  function resolveSidebarAnchorRow(el) {
+    let node = el;
+    let steps = 0;
+    while (node && node.parentElement && steps < 3) {
+      const parent = node.parentElement;
+      if (parent === document.body || parent === document.documentElement || parent.matches('nav, aside, main, [role="navigation"]')) break;
+      const cs = getComputedStyle(parent);
+      const isHorizontalFlex =
+        (cs.display === 'flex' || cs.display === 'inline-flex') &&
+        cs.flexDirection !== 'column' &&
+        cs.flexDirection !== 'column-reverse';
+      if (!isHorizontalFlex) break;
+      node = parent;
+      steps += 1;
+    }
+    return node;
+  }
+
   function mountSidebarEntry(forceBadge = false) {
     if (disposed) return;
     if (!style.isConnected) (document.head || document.documentElement).appendChild(style);
@@ -23410,12 +23451,13 @@ window.__agySuiteModules.tokenStats=function(){
       lastSidebarLang = null;
       return;
     }
-    const anchor =
+    const rawAnchor =
       document.getElementById('agy-rp-sidebar-btn') ||
       document.getElementById('agy-ms-usage') ||
       document.querySelector('[data-agy-custom-api-nav="1"]') ||
       document.getElementById('agy-suite-sidebar-button') ||
       document.querySelector('a[href="/customizations"]');
+    const anchor = rawAnchor ? resolveSidebarAnchorRow(rawAnchor) : null;
     if (!anchor?.parentElement) return;
 
     const cnNow = isCn();
@@ -29499,6 +29541,24 @@ window.__agySuiteModules.reverseProxy=function(){
     modal.appendChild(footer);
   }
 
+  function resolveSidebarAnchorRow(el) {
+    let node = el;
+    let steps = 0;
+    while (node && node.parentElement && steps < 3) {
+      const parent = node.parentElement;
+      if (parent === document.body || parent === document.documentElement || parent.matches('nav, aside, main, [role="navigation"]')) break;
+      const cs = getComputedStyle(parent);
+      const isHorizontalFlex =
+        (cs.display === 'flex' || cs.display === 'inline-flex') &&
+        cs.flexDirection !== 'column' &&
+        cs.flexDirection !== 'column-reverse';
+      if (!isHorizontalFlex) break;
+      node = parent;
+      steps += 1;
+    }
+    return node;
+  }
+
   function mountSidebarEntry() {
     if (disposed) return;
     ensureStyle();
@@ -29508,11 +29568,12 @@ window.__agySuiteModules.reverseProxy=function(){
       existing?.remove();
       return;
     }
-    const anchor =
+    const rawAnchor =
       document.getElementById('agy-ms-usage') ||
       document.querySelector('[data-agy-custom-api-nav="1"]') ||
       document.getElementById('agy-suite-sidebar-button') ||
       document.querySelector('a[href="/customizations"]');
+    const anchor = rawAnchor ? resolveSidebarAnchorRow(rawAnchor) : null;
     if (!anchor?.parentElement) return;
     let btn = existing;
     if (!btn) {
@@ -30760,10 +30821,30 @@ window.__agySuiteModules.commandPalette=function(){
     return saveTask;
   }
 
+  function resolveSidebarAnchorRow(el) {
+    let node = el;
+    let steps = 0;
+    while (node && node.parentElement && steps < 3) {
+      const parent = node.parentElement;
+      if (parent === document.body || parent === document.documentElement || parent.matches('nav, aside, main, [role="navigation"]')) break;
+      const cs = getComputedStyle(parent);
+      const isHorizontalFlex =
+        (cs.display === 'flex' || cs.display === 'inline-flex') &&
+        cs.flexDirection !== 'column' &&
+        cs.flexDirection !== 'column-reverse';
+      if (!isHorizontalFlex) break;
+      node = parent;
+      steps += 1;
+    }
+    return node;
+  }
+
   function mountSidebar() {
     const api = document.querySelector('[data-agy-custom-api-nav="1"]');
     const custom = document.querySelector('a[href="/customizations"]');
-    const anchor = api || custom;
+    const apiRow = api ? resolveSidebarAnchorRow(api) : null;
+    const customRow = custom ? resolveSidebarAnchorRow(custom) : null;
+    const anchor = apiRow || customRow;
     if (!anchor?.parentElement) return;
     let button = document.getElementById('agy-suite-sidebar-button');
     if (!button) {
@@ -30778,10 +30859,10 @@ window.__agySuiteModules.commandPalette=function(){
     }
     const name = text('增强套件控制中心', 'Enhancement Suite');
     if (button.lastElementChild.textContent !== name) button.lastElementChild.textContent = name;
-    if (api) {
-      if (button.nextElementSibling !== api) api.before(button);
-    } else if (custom.nextElementSibling !== button) {
-      custom.after(button);
+    if (apiRow) {
+      if (button.nextElementSibling !== apiRow) apiRow.before(button);
+    } else if (customRow.nextElementSibling !== button) {
+      customRow.after(button);
     }
   }
 
@@ -31743,4 +31824,4 @@ if(!window.__agyReverseProxy&&window.__agySuiteModules?.reverseProxy&&(!Array.is
 
 if(!window.__agyCommandPalette&&window.__agySuiteSettings?.commandPalette!==false&&window.__agySuiteModules?.commandPalette&&(!Array.isArray(window.__agySuiteSettings?.installedModules)||window.__agySuiteSettings.installedModules.includes('commandPalette'))){window.__agySuiteModules.commandPalette();}
 
-window.__agyRendererBundleId="9039163ea9e65fb53de77e7a8bb3c086d3358c42eef6520957cf4028e824d207";})();
+window.__agyRendererBundleId="557ea01521ca5121fd2014cfa9e62652b886ecba956cdeaac8e22597e128203f";})();

@@ -406,10 +406,30 @@
     return saveTask;
   }
 
+  function resolveSidebarAnchorRow(el) {
+    let node = el;
+    let steps = 0;
+    while (node && node.parentElement && steps < 3) {
+      const parent = node.parentElement;
+      if (parent === document.body || parent === document.documentElement || parent.matches('nav, aside, main, [role="navigation"]')) break;
+      const cs = getComputedStyle(parent);
+      const isHorizontalFlex =
+        (cs.display === 'flex' || cs.display === 'inline-flex') &&
+        cs.flexDirection !== 'column' &&
+        cs.flexDirection !== 'column-reverse';
+      if (!isHorizontalFlex) break;
+      node = parent;
+      steps += 1;
+    }
+    return node;
+  }
+
   function mountSidebar() {
     const api = document.querySelector('[data-agy-custom-api-nav="1"]');
     const custom = document.querySelector('a[href="/customizations"]');
-    const anchor = api || custom;
+    const apiRow = api ? resolveSidebarAnchorRow(api) : null;
+    const customRow = custom ? resolveSidebarAnchorRow(custom) : null;
+    const anchor = apiRow || customRow;
     if (!anchor?.parentElement) return;
     let button = document.getElementById('agy-suite-sidebar-button');
     if (!button) {
@@ -424,10 +444,10 @@
     }
     const name = text('增强套件控制中心', 'Enhancement Suite');
     if (button.lastElementChild.textContent !== name) button.lastElementChild.textContent = name;
-    if (api) {
-      if (button.nextElementSibling !== api) api.before(button);
-    } else if (custom.nextElementSibling !== button) {
-      custom.after(button);
+    if (apiRow) {
+      if (button.nextElementSibling !== apiRow) apiRow.before(button);
+    } else if (customRow.nextElementSibling !== button) {
+      customRow.after(button);
     }
   }
 

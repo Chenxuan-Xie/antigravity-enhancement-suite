@@ -1499,13 +1499,32 @@
             });
         });
 
+        const resolveSidebarAnchorRow = (el) => {
+            let node = el;
+            let steps = 0;
+            while (node && node.parentElement && steps < 3) {
+                const p = node.parentElement;
+                if (p === document.body || p === document.documentElement || p.matches('nav, aside, main, [role="navigation"]')) break;
+                const cs = getComputedStyle(p);
+                const isHorizontalFlex =
+                    (cs.display === 'flex' || cs.display === 'inline-flex') &&
+                    cs.flexDirection !== 'column' &&
+                    cs.flexDirection !== 'column-reverse';
+                if (!isHorizontalFlex) break;
+                node = p;
+                steps += 1;
+            }
+            return node;
+        };
+
         const customizationsLinks = document.querySelectorAll('a[href="/customizations"]');
         customizationsLinks.forEach((linkEl) => {
-            const parent = linkEl.parentElement;
+            const anchorRow = resolveSidebarAnchorRow(linkEl);
+            const parent = anchorRow?.parentElement;
             if (!parent) return;
 
             const navLabelText = window.__agySuiteSettings?.i18n === false ? 'Relay API' : '接入中转 API';
-            let navBtn = parent.querySelector('button[data-agy-custom-api-nav="1"]');
+            let navBtn = parent.querySelector('button[data-agy-custom-api-nav="1"]') || document.getElementById('agy-sidebar-custom-api-btn');
             if (!navBtn) {
                 navBtn = document.createElement('button');
                 navBtn.type = 'button';
@@ -1527,7 +1546,11 @@
                     e.stopPropagation();
                     openModelManagerModal();
                 });
-                linkEl.insertAdjacentElement('afterend', navBtn);
+            }
+            const suiteBtn = document.getElementById('agy-suite-sidebar-button');
+            const targetAnchor = suiteBtn && suiteBtn.parentElement === parent ? suiteBtn : anchorRow;
+            if (navBtn.parentElement !== parent || targetAnchor.nextElementSibling !== navBtn) {
+                targetAnchor.insertAdjacentElement('afterend', navBtn);
             }
             const navLabelEl = navBtn.querySelector('.agy-ms-nav-label') || navBtn.querySelector('span.truncate');
             if (navLabelEl && navLabelEl.textContent !== navLabelText) {

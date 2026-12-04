@@ -610,6 +610,24 @@
     modal.appendChild(footer);
   }
 
+  function resolveSidebarAnchorRow(el) {
+    let node = el;
+    let steps = 0;
+    while (node && node.parentElement && steps < 3) {
+      const parent = node.parentElement;
+      if (parent === document.body || parent === document.documentElement || parent.matches('nav, aside, main, [role="navigation"]')) break;
+      const cs = getComputedStyle(parent);
+      const isHorizontalFlex =
+        (cs.display === 'flex' || cs.display === 'inline-flex') &&
+        cs.flexDirection !== 'column' &&
+        cs.flexDirection !== 'column-reverse';
+      if (!isHorizontalFlex) break;
+      node = parent;
+      steps += 1;
+    }
+    return node;
+  }
+
   function mountSidebarEntry() {
     if (disposed) return;
     ensureStyle();
@@ -619,11 +637,12 @@
       existing?.remove();
       return;
     }
-    const anchor =
+    const rawAnchor =
       document.getElementById('agy-ms-usage') ||
       document.querySelector('[data-agy-custom-api-nav="1"]') ||
       document.getElementById('agy-suite-sidebar-button') ||
       document.querySelector('a[href="/customizations"]');
+    const anchor = rawAnchor ? resolveSidebarAnchorRow(rawAnchor) : null;
     if (!anchor?.parentElement) return;
     let btn = existing;
     if (!btn) {

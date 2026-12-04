@@ -608,6 +608,18 @@ try{
     await pause(1000);
     sbObs.disconnect();
     assert(sidebarMutations<20&&!!d.querySelector('#agy-suite-sidebar-button')&&!!d.querySelector('[data-agy-custom-api-nav="1"]')&&!!d.querySelector('#agy-ms-usage')&&!!d.querySelector('#agy-rp-sidebar-btn')&&!!d.querySelector('#agy-tstats-sidebar-btn'),'enabling api + showUsage + reverseProxy + tokenStats simultaneously causes zero infinite sidebar DOM ping-pong');
+    // Verify newer Antigravity horizontal plugin-row wrapper does not squish/overflow injected sidebar buttons horizontally
+    const custLink=d.querySelector('a[href="/customizations"]');
+    const colWrap=d.createElement('div');colWrap.style.cssText='display:flex;flex-direction:column;gap:4px;width:240px;';
+    const rowWrap=d.createElement('div');rowWrap.className='group/plugin-row';rowWrap.style.cssText='display:flex;flex-direction:row;align-items:center;width:100%;';
+    custLink.style.cssText='display:flex;width:100%;height:32px;align-items:center;';
+    custLink.before(colWrap);colWrap.appendChild(rowWrap);rowWrap.appendChild(custLink);
+    await pause(320);
+    const sbSuite=d.getElementById('agy-suite-sidebar-button'),sbApi=d.querySelector('[data-agy-custom-api-nav="1"]'),sbRp=d.getElementById('agy-rp-sidebar-btn'),sbTs=d.getElementById('agy-tstats-sidebar-btn');
+    assert(rowWrap.children.length===1&&sbSuite?.parentElement===colWrap&&sbApi?.parentElement===colWrap&&sbRp?.parentElement===colWrap&&sbTs?.parentElement===colWrap,'sidebar injectors climb out of horizontal flex-row plugin wrapper into vertical flex-col container');
+    const rCust=custLink.getBoundingClientRect(),rSuite=sbSuite.getBoundingClientRect(),rTs=sbTs.getBoundingClientRect();
+    assert(rCust.width>=200&&rSuite.top>=rCust.bottom-1&&rTs.top>rSuite.bottom-1&&rTs.right<=colWrap.getBoundingClientRect().right+2,'sidebar entries stack vertically at full width below Plugins row without horizontal squishing or right-edge clipping');
+    colWrap.before(custLink);colWrap.remove();custLink.style.cssText='';
     await w.__agySuite.save({api:false,showUsage:false,reverseProxy:false});await pause(60);
 
     // (h) Unified Z-Index layering & single-layer Escape (closing top overlay must never cascade-close lower modals)
