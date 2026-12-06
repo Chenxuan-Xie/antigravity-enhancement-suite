@@ -56,6 +56,8 @@
 
 ### 🐾 「Gemini 娘」桌面伴侣 v4.0 — 实机动态效果
 
+> 💡 **只想单独安装桌宠？** 查看独立仓库 👉 **[Chenxuan-Xie/antigravity-gemini-pet](https://github.com/Chenxuan-Xie/antigravity-gemini-pet)**（含 4 组实机动态 GIF 演示、完整 106 动作目录与轻量一键独立安装，与本套件自动兼容共存）。
+
 <p align="center">
   <img src="./assets/demo-gemini-pet.gif" width="100%" alt="Gemini 娘桌面伴侣 v4.0 浅/深双主题实机动态演示 GIF：工作联动、星光烟花、双子星召唤、涮火锅、舞狮头、挥手互动、圣诞树" />
   <br />

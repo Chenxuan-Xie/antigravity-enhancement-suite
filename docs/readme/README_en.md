@@ -56,6 +56,8 @@
 
 ### 🐾 "Gemini-chan" Desktop Companion v4.0 — Animated Preview
 
+> 💡 **Only want the desktop pet?** Check out the dedicated standalone repo 👉 **[Chenxuan-Xie/antigravity-gemini-pet](https://github.com/Chenxuan-Xie/antigravity-gemini-pet)** (4 live animated GIF showcases, full 106-action index & lightweight standalone installer — safely coexists with this suite).
+
 <p align="center">
   <img src="../../assets/demo-gemini-pet.gif" width="100%" alt="Gemini-chan Desktop Companion v4.0 live animated demo across light parchment and dark charcoal themes" />
   <br />
