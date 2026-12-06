@@ -26,10 +26,12 @@ jobs:
       - name: Sync dictionaries from upstream
         run: node antigravity-claude-skin/tools/fetch-i18n.js
       - name: Rebuild dictionary bundle
-        run: node antigravity-claude-skin/tools/build-i18n.js
+        run: |
+          node antigravity-claude-skin/tools/build-i18n.js
+          node --check antigravity-claude-skin/i18n/claude-cn-i18n.js
       - name: Open or update the sync pull request
         run: |
-          if git diff --quiet -- antigravity-claude-skin/i18n; then
+          if [ -z "$(git status --porcelain -- antigravity-claude-skin/i18n)" ]; then
             echo 'Dictionaries already up to date'
             exit 0
           fi
@@ -40,10 +42,32 @@ jobs:
           git add antigravity-claude-skin/i18n
           git commit -m 'chore(i18n): sync dictionaries from Silas-02/antigravity-desktop-cn'
           git push --force origin "$branch"
-          if [ -n "$(gh pr list --head "$branch" --state open --json number --jq '.[0].number')" ]; then
-            echo 'Existing sync pull request updated'
-          else
-            gh pr create --base main --head "$branch" \
-              --title 'chore(i18n): 自动同步上游汉化词典' \
-              --body 'Automated sync of the dictionaries from https://github.com/Silas-02/antigravity-desktop-cn, followed by a rebuild of `claude-cn-i18n.js`. Review the diff and merge to keep the localization current.'
+          existing_pr="$(gh pr list --head "$branch" --state open --json number --jq '.[0].number')"
+          if [ -n "$existing_pr" ]; then
+            echo "Existing sync pull request #$existing_pr updated"
+            exit 0
           fi
+          set +e
+          pr_out="$(gh pr create --base main --head "$branch" \
+            --title 'chore(i18n): 自动同步上游汉化词典' \
+            --body 'Automated sync of the dictionaries from https://github.com/Silas-02/antigravity-desktop-cn, followed by a rebuild of `claude-cn-i18n.js`. Review the diff and merge to keep the localization current.' 2>&1)"
+          pr_rc=$?
+          set -e
+          if [ "$pr_rc" -eq 0 ]; then
+            echo "$pr_out"
+            exit 0
+          fi
+          if echo "$pr_out" | grep -qi 'not permitted to create or approve pull requests'; then
+            compare_url="https://github.com/${{ github.repository }}/compare/main...${branch}?expand=1"
+            echo "::warning::Updated branch '${branch}', but GitHub Actions is not permitted to open PRs in this repo. Create PR manually: ${compare_url} (or enable Settings -> Actions -> General -> Allow GitHub Actions to create and approve pull requests)."
+            {
+              echo "### i18n 词典分支已更新，但仓库未开启 Actions 创建 PR 权限"
+              echo ""
+              echo "- 最新词典与构建产物已推送至分支 \`${branch}\`"
+              echo "- 手动一键提 PR：[打开对比并创建 PR](${compare_url})"
+              echo "- 如需全自动建 PR，请在仓库 **Settings → Actions → General → Workflow permissions** 勾选 **Allow GitHub Actions to create and approve pull requests**。"
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          echo "$pr_out" >&2
+          exit "$pr_rc"
