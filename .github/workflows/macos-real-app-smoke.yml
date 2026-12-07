@@ -21,11 +21,41 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Install official Google Antigravity.app via Homebrew Cask
+      - name: Download, SHA-256 verify & mount official Google Antigravity.app DMG
         run: |
+          set -euo pipefail
           sw_vers
-          uname -m
-          brew install --cask --no-quarantine antigravity
+          ARCH="$(uname -m)"
+          echo "Runner arch: $ARCH"
+          META_JSON="$(curl -fsSL https://formulae.brew.sh/api/cask/antigravity.json)"
+          DMG_INFO="$(node -e "
+            const c = JSON.parse(process.argv[1]);
+            const arch = process.argv[2];
+            const url = arch === 'x86_64' ? (c.variations?.sequoia?.url || c.url) : c.url;
+            const sha = arch === 'x86_64' ? (c.variations?.sequoia?.sha256 || c.sha256) : c.sha256;
+            console.log(JSON.stringify({ version: c.version, url, sha }));
+          " "$META_JSON" "$ARCH")"
+          DMG_VER="$(node -e "console.log(JSON.parse(process.argv[1]).version)" "$DMG_INFO")"
+          DMG_URL="$(node -e "console.log(JSON.parse(process.argv[1]).url)" "$DMG_INFO")"
+          DMG_SHA="$(node -e "console.log(JSON.parse(process.argv[1]).sha)" "$DMG_INFO")"
+          echo "Official Cask version: $DMG_VER"
+          echo "Downloading: $DMG_URL"
+          DMG_FILE="$RUNNER_TEMP/Antigravity.dmg"
+          curl -fSL --retry 2 -o "$DMG_FILE" "$DMG_URL"
+          ACTUAL_SHA="$(shasum -a 256 "$DMG_FILE" | awk '{print $1}')"
+          echo "Expected SHA-256: $DMG_SHA"
+          echo "Actual   SHA-256: $ACTUAL_SHA"
+          test "$ACTUAL_SHA" = "$DMG_SHA"
+          MOUNT_DIR="$RUNNER_TEMP/agy-mnt"
+          mkdir -p "$MOUNT_DIR"
+          hdiutil attach "$DMG_FILE" -nobrowse -readonly -mountpoint "$MOUNT_DIR"
+          trap 'hdiutil detach "$MOUNT_DIR" -force >/dev/null 2>&1 || true; rm -f "$DMG_FILE"' EXIT
+          APP_SRC="$(find "$MOUNT_DIR" -maxdepth 2 -name '*.app' -print -quit)"
+          echo "Found bundle in DMG: $APP_SRC"
+          rm -rf /Applications/Antigravity.app
+          ditto "$APP_SRC" /Applications/Antigravity.app
+          xattr -dr com.apple.quarantine /Applications/Antigravity.app 2>/dev/null || true
+          echo "=== /Applications/Antigravity.app layout ==="
           ls -la /Applications/Antigravity.app/Contents
           ls -la /Applications/Antigravity.app/Contents/MacOS
           ls -la /Applications/Antigravity.app/Contents/Resources
@@ -46,7 +76,7 @@ jobs:
           const exe = p.resolveAppExecutable(resDir);
           const lsBin = p.resolveLanguageServerBin(resDir);
           const pkg = ic.readAsarPackageJson(resDir + '/app.asar');
-          console.log(JSON.stringify({
+          const info = {
             resDir,
             exe,
             exeExists: fs.existsSync(exe),
@@ -55,7 +85,8 @@ jobs:
             appVersion: pkg.version,
             appMain: pkg.main,
             nodeBin: p.resolveNodeBin(),
-          }, null, 2));
+          };
+          console.log(JSON.stringify(info, null, 2));
           assert.equal(resDir, '/Applications/Antigravity.app/Contents/Resources');
           assert.ok(fs.existsSync(exe), 'Antigravity executable must exist');
           assert.ok(fs.existsSync(lsBin), 'language_server binary must exist');
@@ -96,7 +127,6 @@ jobs:
             'go-keyring-base64:',
             'jetski-standalone-oauth-token',
             'antigravity-oauth-token',
-            'security',
             'find-generic-password',
             'add-generic-password',
             'gemini:antigravity',
@@ -105,6 +135,9 @@ jobs:
           const found = {};
           for (const k of probes) found[k] = buf.includes(k);
           console.log('language_server macOS keyring probes:', JSON.stringify(found, null, 2));
+          if (process.env.GITHUB_STEP_SUMMARY) {
+            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, '### Keyring Probes\n```json\n' + JSON.stringify(found, null, 2) + '\n```\n');
+          }
           EOF
 
       - name: Launch real Antigravity.app via suite/launch.cjs & verify CDP + network-doctor
@@ -149,34 +182,47 @@ jobs:
             if (rawTargets && rawTargets.some((t) => t.type === 'page') && i >= 12) break;
           }
 
-          console.log('DevToolsActivePort exists:', fs.existsSync(portFile), 'content:', JSON.stringify(portFileContent));
-          console.log('CDP /json/version Browser:', rawVersion?.Browser || null);
-          console.log('CDP targets:', JSON.stringify((rawTargets || []).map((t) => ({ type: t.type, title: t.title, urlOrigin: (() => { try { return new URL(t.url).origin + new URL(t.url).pathname; } catch { return t.url; } })() })), null, 2));
-          console.log('discoverCdp result:', cdpInfo ? { port: cdpInfo.port, targetCount: cdpInfo.targets.length } : null);
-
+          let injectResult = null;
           if (cdpInfo) {
             try {
-              const inj = await coreMod.injectLiveViaCdp({ ignoreCache: true });
-              console.log('injectLiveViaCdp result:', JSON.stringify(inj));
+              injectResult = await coreMod.injectLiveViaCdp({ ignoreCache: true });
             } catch (err) {
-              console.log('injectLiveViaCdp note:', err.message);
+              injectResult = { note: err.message };
             }
           }
 
-          // 检查 ps 真实进程名与 network-doctor 检测结果
+          let liveProcs = [];
           try {
-            const psOut = execFileSync('ps', ['-axo', 'pid=,comm='], { encoding: 'utf8' })
+            liveProcs = execFileSync('ps', ['-axo', 'pid=,comm='], { encoding: 'utf8' })
               .split(/\r?\n/)
+              .map((l) => l.trim())
               .filter((l) => /antigravity|language_server/i.test(l));
-            console.log('Live macOS processes:\n' + psOut.join('\n'));
           } catch {}
 
           const scanPorts = await cdpMod.scanOwnedPorts();
-          console.log('scanOwnedPorts() on real Antigravity.app:', JSON.stringify(scanPorts));
-
           const doc = await fetch('http://127.0.0.1:19823/api/suite/network-doctor').then((r) => r.json());
           const lsDim = (doc?.report?.dimensions || []).find((d) => d.id === 'languageServer');
-          console.log('network-doctor languageServer dim:', JSON.stringify(lsDim, null, 2));
+
+          const summary = {
+            devToolsActivePortExists: fs.existsSync(portFile),
+            devToolsPort: portFileContent.split(/\r?\n/)[0] || null,
+            cdpBrowser: rawVersion?.Browser || null,
+            cdpTargets: (rawTargets || []).map((t) => ({
+              type: t.type,
+              title: t.title,
+              urlOrigin: (() => { try { const u = new URL(t.url); return u.origin + u.pathname; } catch { return t.url; } })(),
+            })),
+            discoverCdp: cdpInfo ? { port: cdpInfo.port, targetCount: cdpInfo.targets.length } : null,
+            injectResult,
+            scanOwnedPorts: scanPorts,
+            liveProcessCount: liveProcs.length,
+            liveProcs: liveProcs.slice(0, 12),
+            networkDoctorLs: lsDim ? { status: lsDim.status, metrics: lsDim.metrics } : null,
+          };
+          console.log(JSON.stringify(summary, null, 2));
+          if (process.env.GITHUB_STEP_SUMMARY) {
+            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, '### Real Antigravity.app Launch & CDP\n```json\n' + JSON.stringify(summary, null, 2) + '\n```\n');
+          }
 
           // 清理退出 Antigravity
           try { execFileSync('pkill', ['-f', '/Applications/Antigravity.app/Contents/']); } catch {}
