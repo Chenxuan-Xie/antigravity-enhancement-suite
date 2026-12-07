@@ -41,4 +41,4 @@ if [ ! -f "$INSTALL_CJS" ]; then
 fi
 
 "$NODE_BIN" "$INSTALL_CJS" --runtime "$RUNTIME_DIR" --uninstall true
-echo "✅ macOS 卸载完成（官方 Antigravity.app 未曾被修改；个人账号、模型配置与用量记录已保留在 $RUNTIME_DIR）。"
+echo "✅ macOS 卸载完成（官方 Antigravity.app 未曾被修改；个人账号、模型配置与用量记录已保留在 ${RUNTIME_DIR}）。"

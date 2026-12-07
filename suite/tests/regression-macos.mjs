@@ -166,6 +166,9 @@ async function main() {
     assert.ok(!buf.includes(0x0d), `${rel} must use LF line endings (no CRLF)`);
     const text = buf.toString('utf8');
     assert.ok(!/\bdeclare\s+-A\b|\bmapfile\b|\breadarray\b|\$\{[A-Za-z0-9_]+,,\}/.test(text), `${rel} must stay macOS Bash 3.2 compatible`);
+    // macOS Bash 3.2 在 set -u 下会把紧跟非 ASCII 字符/中文标点的裸 $VAR 并入变量名（导致 unbound variable）
+    const unbraced = text.match(/\$[A-Za-z_][A-Za-z0-9_]*[^\x00-\x7F]/);
+    assert.ok(!unbraced, `${rel} has unbraced variable before non-ASCII char (${unbraced?.[0]}), use \${VAR}`);
   }
   check(true, 'all 5 macOS shell scripts exist with pure LF endings, no BOM, and Bash 3.2 compatibility');
 

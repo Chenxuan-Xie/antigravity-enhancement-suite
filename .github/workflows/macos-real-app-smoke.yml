@@ -184,10 +184,15 @@ jobs:
 
           let injectResult = null;
           if (cdpInfo) {
-            try {
-              injectResult = await coreMod.injectLiveViaCdp({ ignoreCache: true });
-            } catch (err) {
-              injectResult = { note: err.message };
+            // 等待初始黑色 loading 闪屏跳转至正式 HostBridge (127.0.0.1) 页面并注入
+            for (let attempt = 0; attempt < 20; attempt++) {
+              try {
+                injectResult = await coreMod.injectLiveViaCdp({ ignoreCache: true });
+                if ((injectResult.injected || 0) > 0 || (injectResult.present || 0) > 0) break;
+              } catch (err) {
+                injectResult = { note: err.message };
+              }
+              await new Promise((r) => setTimeout(r, 750));
             }
           }
 

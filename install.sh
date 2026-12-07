@@ -101,7 +101,7 @@ fi
 NODE_VER="$("$NODE_BIN" -v | tr -d '[:space:]')"
 NODE_MAJOR="$(printf '%s' "$NODE_VER" | sed -E 's/^v([0-9]+).*/\1/')"
 if [ -z "$NODE_MAJOR" ] || [ "$NODE_MAJOR" -lt 22 ]; then
-  echo "❌ 当前 Node.js 版本为 $NODE_VER，需要 Node.js 22 或更高版本（内置 WebSocket 与 node:sqlite）。" >&2
+  echo "❌ 当前 Node.js 版本为 ${NODE_VER}，需要 Node.js 22 或更高版本（内置 WebSocket 与 node:sqlite）。" >&2
   echo "   可通过 Homebrew 升级：brew install node@22 && brew link --overwrite node@22" >&2
   exit 1
 fi
