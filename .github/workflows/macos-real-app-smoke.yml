@@ -1,0 +1,201 @@
+name: macOS real Antigravity.app smoke test
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/macos-real-app-smoke.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  real-app-smoke:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install official Google Antigravity.app via Homebrew Cask
+        run: |
+          sw_vers
+          uname -m
+          brew install --cask --no-quarantine antigravity
+          ls -la /Applications/Antigravity.app/Contents
+          ls -la /Applications/Antigravity.app/Contents/MacOS
+          ls -la /Applications/Antigravity.app/Contents/Resources
+          ls -la /Applications/Antigravity.app/Contents/Resources/bin 2>/dev/null || true
+
+      - name: Inspect codesign before install & check path resolvers
+        run: |
+          codesign --verify --deep --strict /Applications/Antigravity.app
+          echo "PASS codesign valid BEFORE install"
+          node --input-type=module <<'EOF'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          import { createRequire } from 'node:module';
+          const req = createRequire(import.meta.url);
+          const p = req('./antigravity-claude-skin/tools/agy-paths.cjs');
+          const ic = req('./antigravity-claude-skin/tools/install-core.js');
+          const resDir = p.resolveResourcesDir({ refresh: true });
+          const exe = p.resolveAppExecutable(resDir);
+          const lsBin = p.resolveLanguageServerBin(resDir);
+          const pkg = ic.readAsarPackageJson(resDir + '/app.asar');
+          console.log(JSON.stringify({
+            resDir,
+            exe,
+            exeExists: fs.existsSync(exe),
+            lsBin,
+            lsBinExists: fs.existsSync(lsBin),
+            appVersion: pkg.version,
+            appMain: pkg.main,
+            nodeBin: p.resolveNodeBin(),
+          }, null, 2));
+          assert.equal(resDir, '/Applications/Antigravity.app/Contents/Resources');
+          assert.ok(fs.existsSync(exe), 'Antigravity executable must exist');
+          assert.ok(fs.existsSync(lsBin), 'language_server binary must exist');
+
+          // 校验 OAuth 客户端只读提取（绝不输出任何 secret / clientId 明文！）
+          const am = await import('./antigravity-account-switcher/core/account-manager.mjs');
+          const client = am.getOfficialOAuthClient();
+          assert.ok(client && client.clientId && client.clientSecret, 'OAuth client must be extracted from real macOS language_server');
+          console.log('PASS readOfficialOAuthClient succeeded (secret redacted), userAgent=' + am.getAntigravityClientUserAgent());
+          EOF
+
+      - name: Run real install.sh (recommended preset, non-test mode)
+        run: |
+          bash ./install.sh --preset recommended --no-ui
+          echo "=== Verify codesign AFTER install ==="
+          codesign --verify --deep --strict /Applications/Antigravity.app
+          echo "PASS codesign STILL 100% valid AFTER install"
+          test ! -e /Applications/Antigravity.app/Contents/Resources/app/index.js
+          echo "PASS zero hook files written inside Antigravity.app"
+          echo "=== Verify generated Antigravity Enhanced.app ==="
+          ls -la "$HOME/Applications/Antigravity Enhanced.app/Contents"
+          ls -la "$HOME/Applications/Antigravity Enhanced.app/Contents/Resources"
+          plutil -lint "$HOME/Applications/Antigravity Enhanced.app/Contents/Info.plist"
+          bash -n "$HOME/Applications/Antigravity Enhanced.app/Contents/MacOS/launcher"
+          test -x "$HOME/Applications/Antigravity Enhanced.app/Contents/MacOS/launcher"
+          curl -fsS http://127.0.0.1:19823/api/health
+          echo ""
+
+      - name: Check macOS Keychain naming strings inside official language_server (non-secret)
+        run: |
+          node <<'EOF'
+          const fs = require('node:fs');
+          const p = require('./antigravity-claude-skin/tools/agy-paths.cjs');
+          const lsBin = p.resolveLanguageServerBin(p.resolveResourcesDir());
+          const buf = fs.readFileSync(lsBin, 'latin1');
+          const probes = [
+            'credential-user-scope',
+            'go-keyring-base64:',
+            'jetski-standalone-oauth-token',
+            'antigravity-oauth-token',
+            'security',
+            'find-generic-password',
+            'add-generic-password',
+            'gemini:antigravity',
+            'antigravity-',
+          ];
+          const found = {};
+          for (const k of probes) found[k] = buf.includes(k);
+          console.log('language_server macOS keyring probes:', JSON.stringify(found, null, 2));
+          EOF
+
+      - name: Launch real Antigravity.app via suite/launch.cjs & verify CDP + network-doctor
+        run: |
+          node --input-type=module <<'EOF'
+          import fs from 'node:fs';
+          import os from 'node:os';
+          import path from 'node:path';
+          import { execFileSync } from 'node:child_process';
+          import { createRequire } from 'node:module';
+          const req = createRequire(import.meta.url);
+          const runtime = path.join(os.homedir(), '.gemini', 'antigravity-suite');
+          const launchMod = req(path.join(runtime, 'suite', 'launch.cjs'));
+          const cdpMod = req(path.join(runtime, 'antigravity-claude-skin', 'tools', 'cdp-discovery.cjs'));
+          const coreMod = req(path.join(runtime, 'antigravity-claude-skin', 'tools', 'install-core.js'));
+          const appData = path.join(os.homedir(), 'Library', 'Application Support', 'Antigravity');
+          const portFile = path.join(appData, 'DevToolsActivePort');
+
+          const started = launchMod.launch({ skipBoot: true });
+          console.log('Launched real Antigravity:', JSON.stringify({ pid: started.pid, exe: started.exe, args: started.args }));
+
+          let portFileContent = '';
+          let cdpInfo = null;
+          let rawVersion = null;
+          let rawTargets = null;
+          for (let i = 0; i < 40; i++) {
+            await new Promise((r) => setTimeout(r, 500));
+            if (fs.existsSync(portFile)) {
+              portFileContent = fs.readFileSync(portFile, 'utf8').trim();
+              const port = Number(portFileContent.split(/\r?\n/)[0]);
+              if (port > 0) {
+                try {
+                  rawVersion = await fetch(`http://127.0.0.1:${port}/json/version`, { signal: AbortSignal.timeout(1000) }).then((r) => r.json());
+                  rawTargets = await fetch(`http://127.0.0.1:${port}/json`, { signal: AbortSignal.timeout(1000) }).then((r) => r.json());
+                } catch {}
+              }
+            }
+            try {
+              cdpInfo = await cdpMod.discoverCdp({ ignoreCache: true, noScan: i % 5 !== 4 });
+              if (cdpInfo) break;
+            } catch {}
+            if (rawTargets && rawTargets.some((t) => t.type === 'page') && i >= 12) break;
+          }
+
+          console.log('DevToolsActivePort exists:', fs.existsSync(portFile), 'content:', JSON.stringify(portFileContent));
+          console.log('CDP /json/version Browser:', rawVersion?.Browser || null);
+          console.log('CDP targets:', JSON.stringify((rawTargets || []).map((t) => ({ type: t.type, title: t.title, urlOrigin: (() => { try { return new URL(t.url).origin + new URL(t.url).pathname; } catch { return t.url; } })() })), null, 2));
+          console.log('discoverCdp result:', cdpInfo ? { port: cdpInfo.port, targetCount: cdpInfo.targets.length } : null);
+
+          if (cdpInfo) {
+            try {
+              const inj = await coreMod.injectLiveViaCdp({ ignoreCache: true });
+              console.log('injectLiveViaCdp result:', JSON.stringify(inj));
+            } catch (err) {
+              console.log('injectLiveViaCdp note:', err.message);
+            }
+          }
+
+          // 检查 ps 真实进程名与 network-doctor 检测结果
+          try {
+            const psOut = execFileSync('ps', ['-axo', 'pid=,comm='], { encoding: 'utf8' })
+              .split(/\r?\n/)
+              .filter((l) => /antigravity|language_server/i.test(l));
+            console.log('Live macOS processes:\n' + psOut.join('\n'));
+          } catch {}
+
+          const scanPorts = await cdpMod.scanOwnedPorts();
+          console.log('scanOwnedPorts() on real Antigravity.app:', JSON.stringify(scanPorts));
+
+          const doc = await fetch('http://127.0.0.1:19823/api/suite/network-doctor').then((r) => r.json());
+          const lsDim = (doc?.report?.dimensions || []).find((d) => d.id === 'languageServer');
+          console.log('network-doctor languageServer dim:', JSON.stringify(lsDim, null, 2));
+
+          // 清理退出 Antigravity
+          try { execFileSync('pkill', ['-f', '/Applications/Antigravity.app/Contents/']); } catch {}
+          await new Promise((r) => setTimeout(r, 1500));
+          try { execFileSync('pkill', ['-9', '-f', '/Applications/Antigravity.app/Contents/']); } catch {}
+
+          if (!fs.existsSync(portFile) && scanPorts.length === 0) {
+            throw new Error('Real Antigravity.app did not open DevToolsActivePort or any scanned loopback port');
+          }
+          EOF
+
+      - name: Run real uninstall.sh & verify clean teardown
+        run: |
+          bash "$HOME/.gemini/antigravity-suite/uninstall.sh"
+          test ! -e "$HOME/Applications/Antigravity Enhanced.app"
+          test ! -e "$HOME/.gemini/antigravity-suite/launch-antigravity.command"
+          if curl -fsS --max-time 1 http://127.0.0.1:19823/api/health >/dev/null 2>&1; then
+            echo "ERROR: daemon still listening on 19823 after uninstall"
+            exit 1
+          fi
+          codesign --verify --deep --strict /Applications/Antigravity.app
+          echo "PASS uninstall clean, daemon stopped, codesign valid!"
