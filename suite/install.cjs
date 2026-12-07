@@ -72,6 +72,9 @@ function copySingleFile(from, to) {
   const temp = `${to}.tmp-${process.pid}-${Date.now()}`;
   fs.copyFileSync(from, temp);
   fs.renameSync(temp, to);
+  if (process.platform !== 'win32' && /\.(sh|command)$/i.test(to)) {
+    try { fs.chmodSync(to, 0o755); } catch {}
+  }
 }
 
 function resolveInstallSelection(options = {}) {
@@ -102,7 +105,16 @@ function resolveInstallSelection(options = {}) {
  * - When `selectedModules` is provided: performs true zero-bundling modular copy of Core Base + selected modules only.
  */
 function copyRuntime(from, to, selectedModules = null) {
-  const rootScripts = ['install-all.ps1', 'uninstall-all.ps1', 'live-reload.ps1', '双击一键安装.cmd', '双击一键卸载.cmd'];
+  const rootScripts = [
+    'install-all.ps1',
+    'uninstall-all.ps1',
+    'live-reload.ps1',
+    'install.sh',
+    'uninstall.sh',
+    'live-reload.sh',
+    '双击一键安装.cmd',
+    '双击一键卸载.cmd',
+  ];
 
   if (selectedModules === null || selectedModules === undefined) {
     const allDirs = [
@@ -177,6 +189,7 @@ function copyRuntime(from, to, selectedModules = null) {
       'core/api-handler.mjs',
       'core/account-manager.mjs',
       'core/hot-switch-worker.mjs',
+      'core/system-cred.mjs',
       'core/win-cred.ps1',
       'core/inproc-server.cjs',
     ];
@@ -401,7 +414,7 @@ async function install(options) {
 
   const oldHook = path.join(resources, 'app', 'index.js');
   let oldRuntime = '';
-  if (fs.existsSync(oldHook)) {
+  if (process.platform !== 'darwin' && fs.existsSync(oldHook)) {
     const content = fs.readFileSync(oldHook, 'utf8');
     if (!content.includes('AGY_EXTERNAL_BOOTSTRAP_V2')) {
       throw Error('应用已有其他启动器，未覆盖；请先移除其他启动器');
@@ -426,31 +439,48 @@ async function install(options) {
     if (backend && (backend.activeRequests > 0 || (!rendererChecked && backend.activeRequests === undefined))) {
       throw Error('无法确认旧后端空闲；请打开 Antigravity 后重新安装');
     }
+    const sourcePlatform = require('../antigravity-claude-skin/tools/platform-utils.cjs');
     const allowed = [runtime, oldRuntime, options.legacy ? path.resolve(options.legacy) : source].filter(Boolean);
     if (backend) {
       const pid = Number(backend.pid);
       if (!Number.isInteger(pid) || pid <= 0) throw Error('端口对应其他安装的后端；未停止该进程');
-      const scripts = allowed.map((dir) => path.join(dir, 'antigravity-account-switcher', 'core', 'daemon.mjs').replace(/'/g, "''"));
-      const probe = `$p=Get-CimInstance Win32_Process -Filter 'ProcessId=${pid}'; if($p -and $p.Name -eq 'node.exe'){ if(-not $p.CommandLine){ 'unknown' } elseif(@(${scripts.map((s) => "'" + s + "'").join(',')}) | Where-Object { $p.CommandLine.Contains($_) }){ 'owned' } }`;
-      const verified = execFileSync('powershell.exe', ['-NoProfile', '-Command', probe], { windowsHide: true, encoding: 'utf8' }).trim();
+      const daemonPaths = allowed.map((dir) => path.join(dir, 'antigravity-account-switcher', 'core', 'daemon.mjs'));
+      let verified = '';
+      if (process.platform === 'win32') {
+        const scripts = daemonPaths.map((p) => p.replace(/'/g, "''"));
+        const probe = `$p=Get-CimInstance Win32_Process -Filter 'ProcessId=${pid}'; if($p -and $p.Name -eq 'node.exe'){ if(-not $p.CommandLine){ 'unknown' } elseif(@(${scripts.map((s) => "'" + s + "'").join(',')}) | Where-Object { $p.CommandLine.Contains($_) }){ 'owned' } }`;
+        verified = execFileSync('powershell.exe', ['-NoProfile', '-Command', probe], { windowsHide: true, encoding: 'utf8' }).trim();
+      } else {
+        verified = sourcePlatform.verifyNodeProcessCommandLine(pid, daemonPaths);
+      }
       checkBackendOwnership(backend, allowed, verified);
       if (verified === 'unknown') console.log('[Install] 后端命令行不可读，已按 runtimeRoot 校验归属');
     }
-    execFileSync(
-      'powershell.exe',
-      ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(source, 'antigravity-claude-skin', 'tools', 'register-guardian.ps1'), '-Disable'],
-      { windowsHide: true }
-    );
-    for (const dir of new Set([runtime, oldRuntime].filter(Boolean))) {
-      const guardian = path.join(dir, 'antigravity-claude-skin', 'tools', 'auto-heal-daemon.js').replace(/'/g, "''");
+    if (process.platform === 'win32') {
       execFileSync(
         'powershell.exe',
-        ['-NoProfile', '-Command', `Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.CommandLine -and $_.CommandLine.Contains('${guardian}') } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`],
+        ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(source, 'antigravity-claude-skin', 'tools', 'register-guardian.ps1'), '-Disable'],
         { windowsHide: true }
       );
+      for (const dir of new Set([runtime, oldRuntime].filter(Boolean))) {
+        const guardian = path.join(dir, 'antigravity-claude-skin', 'tools', 'auto-heal-daemon.js').replace(/'/g, "''");
+        execFileSync(
+          'powershell.exe',
+          ['-NoProfile', '-Command', `Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.CommandLine -and $_.CommandLine.Contains('${guardian}') } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`],
+          { windowsHide: true }
+        );
+      }
+    } else {
+      sourcePlatform.registerGuardianService(runtime, false);
+      for (const dir of new Set([runtime, oldRuntime].filter(Boolean))) {
+        sourcePlatform.stopNodeProcessesMatching(path.join(dir, 'antigravity-claude-skin', 'tools', 'auto-heal-daemon.js'));
+      }
     }
     if (backend) {
-      try { process.kill(backend.pid); } catch {}
+      try {
+        // daemon.mjs 在 POSIX 上主动屏蔽 SIGTERM 防止终端关闭误杀，确认归属后直接 SIGKILL 平滑替换
+        process.kill(backend.pid, process.platform === 'win32' ? 'SIGTERM' : 'SIGKILL');
+      } catch {}
       for (let w = 0; w < 20; w++) {
         try {
           await fetch('http://127.0.0.1:19823/api/health', { signal: AbortSignal.timeout(150) });
@@ -556,11 +586,16 @@ async function install(options) {
   );
 
   if (!test) {
-    execFileSync(
-      'powershell.exe',
-      ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(toolsDir, 'register-guardian.ps1'), ...(selected.guardian ? [] : ['-Disable'])],
-      { stdio: 'inherit', windowsHide: true }
-    );
+    if (process.platform === 'win32') {
+      execFileSync(
+        'powershell.exe',
+        ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(toolsDir, 'register-guardian.ps1'), ...(selected.guardian ? [] : ['-Disable'])],
+        { stdio: 'inherit', windowsHide: true }
+      );
+    } else {
+      const runtimePlatform = require(path.join(toolsDir, 'platform-utils.cjs'));
+      runtimePlatform.registerGuardianService(runtime, Boolean(selected.guardian), { nodeBin: process.execPath });
+    }
     const child = spawn(process.execPath, [path.join(runtime, 'antigravity-account-switcher', 'core', 'daemon.mjs')], {
       detached: true,
       stdio: 'ignore',
@@ -605,27 +640,34 @@ async function uninstall(options) {
     require(path.join(runtime, 'suite', 'launch.cjs')).restoreDesktopLauncher();
     const core = require(path.join(runtime, 'antigravity-claude-skin', 'tools', 'install-core.js'));
     await core.injectLiveViaCdp({ settings: disabled }).catch(() => {});
-    execFileSync(
-      'powershell.exe',
-      ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(runtime, 'antigravity-claude-skin', 'tools', 'register-guardian.ps1'), '-Disable'],
-      { windowsHide: true }
-    );
-    const stopTargets = [
-      path.join(runtime, 'antigravity-account-switcher', 'core', 'daemon.mjs'),
-      path.join(runtime, 'antigravity-claude-skin', 'tools', 'auto-heal-daemon.js'),
-    ];
-    for (const targetScript of stopTargets) {
-      const escaped = targetScript.replace(/'/g, "''");
+    if (process.platform === 'win32') {
       execFileSync(
         'powershell.exe',
-        ['-NoProfile', '-Command', `Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.CommandLine -and $_.CommandLine.Contains('${escaped}') } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`],
+        ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(runtime, 'antigravity-claude-skin', 'tools', 'register-guardian.ps1'), '-Disable'],
         { windowsHide: true }
       );
+      const stopTargets = [
+        path.join(runtime, 'antigravity-account-switcher', 'core', 'daemon.mjs'),
+        path.join(runtime, 'antigravity-claude-skin', 'tools', 'auto-heal-daemon.js'),
+      ];
+      for (const targetScript of stopTargets) {
+        const escaped = targetScript.replace(/'/g, "''");
+        execFileSync(
+          'powershell.exe',
+          ['-NoProfile', '-Command', `Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.CommandLine -and $_.CommandLine.Contains('${escaped}') } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`],
+          { windowsHide: true }
+        );
+      }
+    } else {
+      const runtimePlatform = require(path.join(runtime, 'antigravity-claude-skin', 'tools', 'platform-utils.cjs'));
+      runtimePlatform.registerGuardianService(runtime, false);
+      runtimePlatform.stopNodeProcessesMatching(path.join(runtime, 'antigravity-account-switcher', 'core', 'daemon.mjs'));
+      runtimePlatform.stopNodeProcessesMatching(path.join(runtime, 'antigravity-claude-skin', 'tools', 'auto-heal-daemon.js'));
     }
   }
 
   const hook = path.join(manifest.resourcesDir, 'app', 'index.js');
-  if (fs.existsSync(hook)) {
+  if (process.platform !== 'darwin' && fs.existsSync(hook)) {
     const content = fs.readFileSync(hook, 'utf8');
     if (
       content.includes('AGY_EXTERNAL_BOOTSTRAP_V2') &&

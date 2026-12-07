@@ -551,7 +551,7 @@ export async function executeAgentTool(callOrName, maybeArgs, options = {}) {
                     cmd,
                     {
                         cwd,
-                        shell: 'powershell.exe',
+                        shell: process.platform === 'win32' ? 'powershell.exe' : (process.env.SHELL || '/bin/zsh'),
                         timeout: 30000,
                         maxBuffer: 4 * 1024 * 1024,
                         windowsHide: true,

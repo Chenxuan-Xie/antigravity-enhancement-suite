@@ -1406,7 +1406,7 @@
   function onKeyDown(e) {
     if (disposed) return;
     if (isComposing || e.isComposing || e.keyCode === 229) return;
-    if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && String(e.key || '').toLowerCase() === 'f') {
+    if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && (String(e.key || '').toLowerCase() === 'f' || e.code === 'KeyF')) {
       if (window.__agySuiteSettings?.historySearch === false) return;
       e.preventDefault();
       e.stopPropagation();

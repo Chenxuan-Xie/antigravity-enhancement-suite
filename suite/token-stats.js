@@ -2073,7 +2073,7 @@
       }
       return;
     }
-    if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 't') {
+    if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key.toLowerCase() === 't' || e.code === 'KeyT')) {
       if (window.__agySuiteSettings?.tokenStats === false) return;
       e.preventDefault();
       if (isOpen()) close();

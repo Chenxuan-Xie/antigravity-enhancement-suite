@@ -1,6 +1,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFile } = require('node:child_process');
+const { resolveAppDataDir } = require('./agy-paths.cjs');
 
 let lastPort;
 let scanPromise;
@@ -20,7 +21,45 @@ async function probe(port) {
     } catch { return null; }
 }
 
+/**
+ * 解析 `lsof -nP -iTCP -sTCP:LISTEN -Fn` 输出中的本机回环监听端口。
+ */
+function parseLsofLoopbackPorts(stdout = '') {
+    const ports = new Set();
+    for (const line of String(stdout || '').split(/\r?\n/)) {
+        if (!line.startsWith('n')) continue;
+        const endpoint = line.slice(1).trim();
+        const m = /^(?:127\.0\.0\.1|\[::1\]|\*|localhost):(\d+)$/.exec(endpoint);
+        if (m) {
+            const p = Number(m[1]);
+            if (p >= 1 && p <= 65535) ports.add(p);
+        }
+    }
+    return [...ports];
+}
+
+function scanMacOwnedPorts() {
+    if (scanPromise) return scanPromise;
+    scanPromise = new Promise((resolve) => {
+        execFile('pgrep', ['-f', 'Antigravity\\.app/Contents/MacOS/'], { timeout: 5000 }, (pgErr, pgOut) => {
+            const pids = String(pgOut || '')
+                .split(/\r?\n/)
+                .map(s => s.trim())
+                .filter(s => /^\d+$/.test(s));
+            const lsofArgs = !pgErr && pids.length
+                ? ['-nP', '-a', '-p', pids.join(','), '-iTCP', '-sTCP:LISTEN', '-Fn']
+                : ['-nP', '-c', 'Antigravity', '-iTCP', '-sTCP:LISTEN', '-Fn'];
+            execFile('lsof', lsofArgs, { timeout: 8000 }, (err, stdout) => {
+                if (err && !stdout) return resolve([]);
+                resolve(parseLsofLoopbackPorts(stdout));
+            });
+        });
+    }).finally(() => { scanPromise = null; });
+    return scanPromise;
+}
+
 function scanOwnedPorts() {
+    if (process.platform === 'darwin') return scanMacOwnedPorts();
     if (process.platform !== 'win32') return Promise.resolve([]);
     if (scanPromise) return scanPromise;
     const script = "$ids=@(Get-CimInstance Win32_Process -Filter \"Name='Antigravity.exe'\" | Select-Object -ExpandProperty ProcessId); if($ids.Count){@(Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Where-Object {$ids -contains $_.OwningProcess -and $_.LocalAddress -in @('127.0.0.1','::1','0.0.0.0')} | Select-Object -ExpandProperty LocalPort -Unique) | ConvertTo-Json -Compress}";
@@ -37,10 +76,11 @@ function scanOwnedPorts() {
 async function discoverCdp(options = {}) {
     const candidates = options.ignoreCache ? [] : [process.env.AGY_CDP_PORT, lastPort];
     if (!options.ignoreCache) { try { candidates.push(JSON.parse(fs.readFileSync(cacheFile, 'utf8')).port); } catch {} }
-    const files = options.portFiles || [
-        path.join(process.env.APPDATA || '', 'Antigravity', 'DevToolsActivePort'),
-        ...(process.env.AGY_APPDATA_DIR ? [path.join(process.env.AGY_APPDATA_DIR, 'DevToolsActivePort')] : [])
-    ];
+    const files = options.portFiles || [...new Set([
+        path.join(resolveAppDataDir(), 'DevToolsActivePort'),
+        ...(process.env.APPDATA ? [path.join(process.env.APPDATA, 'Antigravity', 'DevToolsActivePort')] : []),
+        ...(process.env.AGY_APPDATA_DIR ? [path.join(process.env.AGY_APPDATA_DIR, 'DevToolsActivePort')] : []),
+    ])];
     for (const file of files) { try { candidates.push(fs.readFileSync(file, 'utf8').split(/\r?\n/)[0].trim()); } catch {} }
     const ports = [...new Set(candidates.filter(Boolean).map(Number))];
     let endpoint;
@@ -67,4 +107,4 @@ function isCommittedAppFrame(frame, targetUrl) {
     } catch { return false; }
 }
 
-module.exports = { discoverCdp, scanOwnedPorts, probe, isCommittedAppFrame };
+module.exports = { discoverCdp, scanOwnedPorts, parseLsofLoopbackPorts, probe, isCommittedAppFrame };

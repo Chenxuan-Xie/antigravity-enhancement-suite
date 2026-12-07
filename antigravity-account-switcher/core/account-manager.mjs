@@ -9,6 +9,7 @@ import tls from "node:tls";
 import { fileURLToPath } from "node:url";
 
 import { readSwitchStatus, writeSwitchStatus } from "./hot-switch-worker.mjs";
+import { readSystemCredential, readFileCredentialFallback } from "./system-cred.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.join(__dirname, "..", "data");
@@ -35,10 +36,22 @@ export function classifyRefreshError(rawMessage = "") {
   return msg || "Token 刷新失败";
 }
 
+function resolveAntigravityUserDataDir() {
+  try {
+    const { resolveAppDataDir } = requireCjs("../../antigravity-claude-skin/tools/agy-paths.cjs");
+    return resolveAppDataDir();
+  } catch {
+    if (process.platform === "darwin") {
+      return path.join(os.homedir(), "Library", "Application Support", "Antigravity");
+    }
+    const appData = process.env.APPDATA || path.join(os.homedir(), "AppData", "Roaming");
+    return path.join(appData, "Antigravity");
+  }
+}
+
 function readCredentialUserScope() {
   try {
-    const appData = process.env.APPDATA || path.join(os.homedir(), "AppData", "Roaming");
-    return fs.readFileSync(path.join(appData, "Antigravity", "credential-user-scope"), "utf8").trim();
+    return fs.readFileSync(path.join(resolveAntigravityUserDataDir(), "credential-user-scope"), "utf8").trim();
   } catch {
     return "";
   }
@@ -103,9 +116,9 @@ function readOfficialOAuthClients() {
     return cachedOAuthClients;
   }
   try {
-    const { resolveResourcesDir } = requireCjs("../../antigravity-claude-skin/tools/agy-paths.cjs");
+    const { resolveResourcesDir, resolveLanguageServerBin } = requireCjs("../../antigravity-claude-skin/tools/agy-paths.cjs");
     const resourcesDir = resolveResourcesDir();
-    const lsBin = path.join(resourcesDir, "bin", "language_server.exe");
+    const lsBin = resolveLanguageServerBin(resourcesDir);
     if (fs.existsSync(lsBin)) {
       const content = fs.readFileSync(lsBin, "latin1");
       // Antigravity 2.28 carries multiple OAuth clients (legacy and current);
@@ -253,30 +266,11 @@ export function getSystemProxyUrl() {
   }
 
   try {
-    const out = execFileSync(
-      "reg.exe",
-      [
-        "query",
-        "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings",
-      ],
-      { windowsHide: true, encoding: "utf8", timeout: 3000 }
-    );
-    const enableMatch = /ProxyEnable\s+REG_DWORD\s+0x([0-9a-fA-F]+)/i.exec(out);
-    const serverMatch = /ProxyServer\s+REG_SZ\s+([^\r\n]+)/i.exec(out);
-    const enabled = enableMatch ? parseInt(enableMatch[1], 16) === 1 : false;
-    if (enabled && serverMatch && serverMatch[1]) {
-      let raw = serverMatch[1].trim();
-      if (raw.includes("=")) {
-        const httpsPart = raw
-          .split(";")
-          .map((s) => s.trim())
-          .find((s) => s.startsWith("https=") || s.startsWith("http="));
-        if (httpsPart) raw = httpsPart.split("=")[1];
-      }
-      if (!/^https?:\/\//i.test(raw)) {
-        raw = `http://${raw}`;
-      }
-      cachedProxy = raw;
+    const { getProxyEnvironment } = requireCjs("../../antigravity-claude-skin/tools/native-proxy.cjs");
+    const detected = getProxyEnvironment(process.env);
+    const url = detected.HTTPS_PROXY || detected.HTTP_PROXY || "";
+    if (url) {
+      cachedProxy = url;
       cachedProxyAt = now;
       return cachedProxy;
     }
@@ -416,34 +410,19 @@ export function httpsRequestJson(urlStr, options = {}) {
 }
 
 /**
- * Read current credential from Windows Credential Manager.
+ * Read current credential from Windows Credential Manager or macOS Keychain
+ * (with file-based fallback when keyring is empty/unavailable on non-Windows).
  * Antigravity 2.28+ uses `antigravity-<scope>`; older versions use `gemini:antigravity`.
  */
 export function readCurrentSystemCredential() {
   try {
     let parsed = null;
     for (const target of credentialTargets()) {
-      const out = execFileSync(
-        "powershell.exe",
-        [
-          "-NoProfile",
-          "-NonInteractive",
-          "-ExecutionPolicy",
-          "Bypass",
-          "-File",
-          WIN_CRED_PS1,
-          "-Action",
-          "read",
-          "-Target",
-          target,
-        ],
-        { windowsHide: true, encoding: "utf8", timeout: 8000 }
-      ).trim();
-      if (!out || out === "NOT_FOUND" || !out.startsWith("OK:")) continue;
-      const b64 = out.slice(3).trim();
-      if (!b64) continue;
-      parsed = JSON.parse(Buffer.from(b64, "base64").toString("utf8"));
-      break;
+      parsed = readSystemCredential(target);
+      if (parsed) break;
+    }
+    if (!parsed && process.platform !== "win32") {
+      parsed = readFileCredentialFallback();
     }
     if (!parsed) return null;
     const idClaims = decodeJwtPayload(parsed.id_token);
@@ -451,9 +430,7 @@ export function readCurrentSystemCredential() {
     // Also read app_storage.json fallback email
     let lastLoginUsername = "";
     try {
-      const appData =
-        process.env.APPDATA || path.join(os.homedir(), "AppData", "Roaming");
-      const storagePath = path.join(appData, "Antigravity", "app_storage.json");
+      const storagePath = path.join(resolveAntigravityUserDataDir(), "app_storage.json");
       if (fs.existsSync(storagePath)) {
         const st = JSON.parse(fs.readFileSync(storagePath, "utf8"));
         lastLoginUsername = st["jetski.onboarding.lastLoginUsername"] || "";
@@ -1417,16 +1394,8 @@ export async function startOAuthAddAccountFlow(options = {}) {
 
       if (openBrowser) {
         try {
-          execFileSync(
-            "powershell.exe",
-            [
-              "-NoProfile",
-              "-NonInteractive",
-              "-Command",
-              `Start-Process '${authUrl.replace(/'/g, "''")}'`,
-            ],
-            { windowsHide: true, timeout: 4000 }
-          );
+          const { openExternalUrl } = requireCjs("../../antigravity-claude-skin/tools/platform-utils.cjs");
+          openExternalUrl(authUrl);
         } catch {}
       }
 
@@ -1663,19 +1632,22 @@ export async function switchToAccount(emailOrId) {
     }, 60_000);
     cleanupPayloadTimer.unref?.();
 
-    // Spawn hot-switch-worker via WMI Win32_Process.Create so it is 100% outside language_server's Job Object!
-    const scopeArg = targetScope ? ` --scope "${targetScope}"` : "";
-    const cmdLine = `"${process.execPath}" "${HOT_SWITCH_WORKER}" --email "${target.email}" --payload-file "${payloadFile}"${scopeArg}`;
+    // Windows: spawn via WMI Win32_Process.Create so it is outside language_server's Job Object.
+    // macOS / Linux: detached spawn runs in its own POSIX session (setsid), isolated from language_server.
     let launchedViaWmi = false;
-    try {
-      const psCmd = `Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = '${cmdLine.replace(/'/g, "''")}' } | Out-Null`;
-      execFileSync(
-        "powershell.exe",
-        ["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", psCmd],
-        { windowsHide: true, stdio: "ignore", timeout: 5000 }
-      );
-      launchedViaWmi = true;
-    } catch {}
+    if (process.platform === "win32") {
+      const scopeArg = targetScope ? ` --scope "${targetScope}"` : "";
+      const cmdLine = `"${process.execPath}" "${HOT_SWITCH_WORKER}" --email "${target.email}" --payload-file "${payloadFile}"${scopeArg}`;
+      try {
+        const psCmd = `Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = '${cmdLine.replace(/'/g, "''")}' } | Out-Null`;
+        execFileSync(
+          "powershell.exe",
+          ["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", psCmd],
+          { windowsHide: true, stdio: "ignore", timeout: 5000 }
+        );
+        launchedViaWmi = true;
+      } catch {}
+    }
 
     if (!launchedViaWmi) {
       const child = spawn(

@@ -39,6 +39,11 @@ function installNativeAppHook(options = {}) {
     const pkg = readAsarPackageJson(path.join(resources, 'app.asar'));
     const main = pkg.main || 'dist/main.js';
     if (path.isAbsolute(main) || main.split(/[\\/]/).includes('..')) throw Error('Unexpected official entry point');
+    // macOS .app 包带有 Apple 代码签名与公证封签：严禁写入 Contents/Resources/app/，
+    // 统一通过用户态启动器（~/Applications/Antigravity Enhanced.app）携带本地 CDP 参数无侵入启动。
+    if (process.platform === 'darwin' && !options.forceWrite) {
+        return { changed: false, skipped: true, reason: 'macos-preserve-codesign', version: pkg.version, main, asarModified: false };
+    }
     const bootstrap = path.join(__dirname, 'native-bootstrap.cjs');
     const index = `"use strict";\n// AGY_EXTERNAL_BOOTSTRAP_V2; official ASAR remains untouched.\nrequire(${JSON.stringify(bootstrap)})(require('node:path').dirname(__dirname));\n`;
     const changed = writeIfChanged(path.join(resources, 'app', 'index.js'), index);

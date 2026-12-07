@@ -8,8 +8,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { injectLiveViaCdp } = require('./install-core');
 const { ensureGuardian, ensureSwitcherDaemon } = require('./guardian-runtime.cjs');
+const { resolveAppDataDir } = require('./agy-paths.cjs');
 
-const DEFAULT_PORT_FILE = process.env?.APPDATA ? path.join(process.env.APPDATA, 'Antigravity', 'DevToolsActivePort') : '';
+const DEFAULT_PORT_FILE = path.join(resolveAppDataDir(), 'DevToolsActivePort');
 
 function waitMs(ms) {
   return new Promise(resolve => setTimeout(resolve, ms));

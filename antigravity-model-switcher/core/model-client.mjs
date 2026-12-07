@@ -45,6 +45,35 @@ export function detectSystemProxy(targetUrl = '') {
     }
 
     cachedProxyAt = now;
+    if (process.platform === 'darwin') {
+        try {
+            const out = execSync('scutil --proxy', {
+                encoding: 'utf-8',
+                stdio: ['ignore', 'pipe', 'ignore'],
+                timeout: 1500
+            });
+            const getVal = (k) => {
+                const m = new RegExp(`^\\s*${k}\\s*:\\s*(.+)$`, 'm').exec(out);
+                return m ? m[1].trim() : '';
+            };
+            const httpsOn = getVal('HTTPSEnable') === '1' && getVal('HTTPSProxy');
+            const httpOn = getVal('HTTPEnable') === '1' && getVal('HTTPProxy');
+            if (httpsOn) {
+                const port = getVal('HTTPSPort');
+                cachedProxyUrl = `http://${getVal('HTTPSProxy')}${port ? `:${port}` : ''}`;
+                return cachedProxyUrl;
+            }
+            if (httpOn) {
+                const port = getVal('HTTPPort');
+                cachedProxyUrl = `http://${getVal('HTTPProxy')}${port ? `:${port}` : ''}`;
+                return cachedProxyUrl;
+            }
+        } catch {
+            // ignore scutil query error
+        }
+        cachedProxyUrl = null;
+        return null;
+    }
     if (process.platform !== 'win32') {
         cachedProxyUrl = null;
         return null;

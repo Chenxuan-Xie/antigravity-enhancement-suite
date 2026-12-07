@@ -232,8 +232,12 @@ try{
   const installed=JSON.parse(fs.readFileSync(path.join(runtime,'data','suite-settings.json'),'utf8'));
   check(installed.i18n&&!installed.skin&&!installed.accounts&&!installed.api&&!installed.reverseProxy&&!installed.guardian&&!installed.geminiPet&&!installed.tokenStats,'install can select localization alone without background tasks, reverse proxy or unselected modules');
   check(!fs.existsSync(path.join(runtime,'antigravity-reverse-proxy'))&&!fs.existsSync(path.join(runtime,'antigravity-gemini-pet'))&&!fs.existsSync(path.join(configDir,'plugins','account-switcher'))&&!fs.existsSync(path.join(configDir,'plugins','api-model-switcher')),'zero-bundling install omits unselected reverse-proxy, pet and sidecar plugins');
-  const hook=fs.readFileSync(path.join(app,'resources','app','index.js'),'utf8');
-  check(hook.includes(JSON.stringify(path.join(runtime,'antigravity-claude-skin','tools','native-bootstrap.cjs')))&&!hook.includes(download),'bootstrap references only the fixed installed runtime');
+  if(process.platform==='darwin'){
+    check(!fs.existsSync(path.join(app,'resources','app','index.js')),'macOS install leaves app bundle untouched to preserve code signature');
+  }else{
+    const hook=fs.readFileSync(path.join(app,'resources','app','index.js'),'utf8');
+    check(hook.includes(JSON.stringify(path.join(runtime,'antigravity-claude-skin','tools','native-bootstrap.cjs')))&&!hook.includes(download),'bootstrap references only the fixed installed runtime');
+  }
   check(fs.readFileSync(path.join(app,'resources','app.asar')).equals(archive),'installation leaves the official ASAR byte-identical');
   check(JSON.parse(fs.readFileSync(path.join(configDir,'config.json'),'utf8')).unrelated.keep,'installer preserves unrelated app/plugin configuration');
   // Now verify explicit modular install selecting api + reverseProxy + geminiPet (reverseProxy auto-adds accounts dependency)

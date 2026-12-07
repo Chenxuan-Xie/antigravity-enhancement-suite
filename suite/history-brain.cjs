@@ -1152,6 +1152,57 @@ async function movePathsToRecycleBin(verifiedPaths, brainDir) {
     return;
   }
 
+  if (process.platform === 'darwin') {
+    // 优先通过 Finder AppleScript 移入 macOS 废纸篓（支持「放回原处」），路径全部通过临时清单文件传递，零脚本插值；
+    // 若无头环境（如 SSH/CI）Finder 不可用，则安全回退移动到 ~/.Trash（保留防重名后缀，绝不直接永久删除）。
+    const manifestFile = path.join(
+      os.tmpdir(),
+      `agy-trash-${process.pid}-${crypto.randomBytes(6).toString('hex')}.txt`
+    );
+    fs.writeFileSync(manifestFile, verifiedPaths.join('\n') + '\n', { encoding: 'utf8', mode: 0o600 });
+    const appleScript = [
+      'set manifestPath to (system attribute "AGY_TRASH_MANIFEST")',
+      'set rawText to read (POSIX file manifestPath) as «class utf8»',
+      'set lineList to paragraphs of rawText',
+      'tell application "Finder"',
+      '  repeat with p in lineList',
+      '    set s to (p as text)',
+      '    if length of s > 0 then',
+      '      delete (POSIX file s as alias)',
+      '    end if',
+      '  end repeat',
+      'end tell',
+    ].join('\n');
+    try {
+      await execFileAsync('osascript', ['-e', appleScript], {
+        env: { ...process.env, AGY_TRASH_MANIFEST: manifestFile },
+        timeout: 30000,
+      });
+      return;
+    } catch {
+      const trashDir = path.join(os.homedir(), '.Trash');
+      fs.mkdirSync(trashDir, { recursive: true });
+      for (const src of verifiedPaths) {
+        if (!fs.existsSync(src)) continue;
+        const base = path.basename(src);
+        let dest = path.join(trashDir, base);
+        let idx = 1;
+        while (fs.existsSync(dest)) {
+          dest = path.join(trashDir, `${base}-${Date.now()}-${idx++}`);
+        }
+        try {
+          fs.renameSync(src, dest);
+        } catch {
+          fs.cpSync(src, dest, { recursive: true });
+          fs.rmSync(src, { recursive: true, force: true });
+        }
+      }
+      return;
+    } finally {
+      try { fs.unlinkSync(manifestFile); } catch {}
+    }
+  }
+
   if (process.platform !== 'win32') {
     throw new Error('当前平台暂不支持自动移入系统回收站，请手动清理或配置测试回收站目录');
   }

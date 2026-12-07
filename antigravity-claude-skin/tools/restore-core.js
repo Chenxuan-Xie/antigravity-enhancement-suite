@@ -3,12 +3,12 @@ const path = require('path');
 const http = require('http');
 
 const os = require('os');
-const { skinRoot, resolveResourcesDir } = require('./agy-paths.cjs');
+const { skinRoot, resolveResourcesDir, resolveAppDataDir } = require('./agy-paths.cjs');
 const resourcesDir = resolveResourcesDir();
 const appHookDir = path.join(resourcesDir, 'app');
 const backupDir = path.join(skinRoot, 'backup');
 const pidFile = path.join(backupDir, 'daemon.pid');
-const configPath = path.join(process.env.USERPROFILE || os.homedir(), '.gemini', 'config', 'config.json');
+const configPath = path.join(os.homedir(), '.gemini', 'config', 'config.json');
 
 function stopDaemon() {
   if (fs.existsSync(pidFile)) {
@@ -26,12 +26,12 @@ function stopDaemon() {
 }
 
 function removeNativeHook() {
-  if (fs.existsSync(appHookDir)) {
+  if (process.platform !== 'darwin' && fs.existsSync(appHookDir)) {
     fs.rmSync(appHookDir, { recursive: true, force: true });
     console.log('[Restore] Removed native Electron hook directory:', appHookDir);
   }
   // External bootstrap never modifies ASAR. Do not restore an older archive after an update.
-  const appStoragePath = path.join(process.env.APPDATA, 'Antigravity', 'app_storage.json');
+  const appStoragePath = path.join(resolveAppDataDir(), 'app_storage.json');
   if (fs.existsSync(appStoragePath)) {
     try {
       const obj = JSON.parse(fs.readFileSync(appStoragePath, 'utf8'));

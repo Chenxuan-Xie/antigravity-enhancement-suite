@@ -20,12 +20,13 @@ const SENSITIVE_BASENAMES = [
   /^jetski-standalone-oauth-token$/i,
   /^antigravity-oauth-token$/i,
   /^win-cred\.ps1$/i,
+  /^system-cred\.mjs$/i,
   /^credential-user-scope$/i,
   /^app_storage\.json$/i,
   /^\.env(\..+)?$/i,
   /^\.git-credentials$/i,
   /^id_(rsa|dsa|ecdsa|ed25519)(\.pub)?$/i,
-  /\.(pem|key|pfx|p12|kdbx)$/i,
+  /\.(pem|key|pfx|p12|kdbx|keychain|keychain-db)$/i,
   /^\.(npmrc|pypirc|netrc)$/i,
   /^(cookies|login data|local state)$/i,
 ];
@@ -36,6 +37,7 @@ const BLOCKED_EXTERNAL_EXTS = new Set([
   '.wsf', '.wsh', '.hta', '.lnk', '.url', '.scr', '.pif',
   '.reg', '.cpl', '.dll', '.sys', '.drv', '.jar', '.inf',
   '.scf', '.gadget', '.appref-ms', '.sh', '.bash', '.zsh',
+  '.command', '.app', '.pkg', '.dmg', '.scpt', '.applescript', '.workflow',
   '.py', '.pyw', '.rb', '.pl',
 ]);
 
@@ -160,7 +162,8 @@ function checkSensitiveSinglePath(filePath) {
     norm.includes('/.ssh/') ||
     norm.includes('/.gnupg/') ||
     norm.includes('/.aws/credentials') ||
-    norm.includes('/.aws/config')
+    norm.includes('/.aws/config') ||
+    norm.includes('/library/keychains/')
   ) {
     return true;
   }
@@ -1116,17 +1119,29 @@ function openSystemFileAction(uriOrPath, action) {
   const safePath = resolveRealSafePath(filePath);
   const stat = fs.statSync(safePath);
   if (action === 'reveal') {
-    execFile('explorer.exe', [`/select,${safePath}`], { windowsHide: true }, () => {});
+    if (process.platform === 'darwin') {
+      execFile('open', ['-R', safePath], () => {});
+    } else if (process.platform === 'win32') {
+      execFile('explorer.exe', [`/select,${safePath}`], { windowsHide: true }, () => {});
+    } else {
+      execFile('xdg-open', [path.dirname(safePath)], () => {});
+    }
     return { ok: true, filePath: safePath };
   }
   if (action === 'openExternal') {
     assertSafeOpenExternalTarget(safePath, stat);
-    execFile(
-      'powershell.exe',
-      ['-NoProfile', '-NonInteractive', '-Command', 'Start-Process -FilePath $env:AGY_OPEN_PATH'],
-      { windowsHide: true, env: { ...process.env, AGY_OPEN_PATH: safePath } },
-      () => {}
-    );
+    if (process.platform === 'darwin') {
+      execFile('open', [safePath], () => {});
+    } else if (process.platform === 'win32') {
+      execFile(
+        'powershell.exe',
+        ['-NoProfile', '-NonInteractive', '-Command', 'Start-Process -FilePath $env:AGY_OPEN_PATH'],
+        { windowsHide: true, env: { ...process.env, AGY_OPEN_PATH: safePath } },
+        () => {}
+      );
+    } else {
+      execFile('xdg-open', [safePath], () => {});
+    }
     return { ok: true, filePath: safePath };
   }
   throw new Error('未知的文件系统操作');

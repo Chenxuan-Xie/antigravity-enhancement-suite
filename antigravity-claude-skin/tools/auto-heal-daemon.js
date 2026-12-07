@@ -2,13 +2,16 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { installNativeAppHook, injectLiveViaCdp, writeIfChanged } = require('./install-core');
 const { guardianAlive, ensureSwitcherDaemon, pidFile } = require('./guardian-runtime.cjs');
-const { resolveResourcesDir } = require('./agy-paths.cjs');
+const agyPaths = require('./agy-paths.cjs');
+const { resolveResourcesDir } = agyPaths;
 const root = path.resolve(__dirname, '..');
 let resourcesDir = resolveResourcesDir();
 const logFile = path.join(root, 'backup', 'auto-heal.log');
 const healthFile = path.join(root, 'backup', 'guardian-health.json');
 let busy = false, stableArchive, failure = '', stopped = false, lastCdpMissAt = 0, lastPortFileMtime = 0, lastHealthDigest = '', lastHealthWriteAt = 0;
-const appDataDir = process.env?.APPDATA ? path.join(process.env.APPDATA, 'Antigravity') : '';
+const appDataDir = typeof agyPaths.resolveAppDataDir === 'function'
+    ? agyPaths.resolveAppDataDir()
+    : (process.env?.APPDATA ? path.join(process.env.APPDATA, 'Antigravity') : '');
 const devToolsPortFile = appDataDir ? path.join(appDataDir, 'DevToolsActivePort') : '';
 const watchers = new Map();
 const status = { pid: process.pid, revision: 'external-bootstrap-v2', startedAt: new Date().toISOString() };

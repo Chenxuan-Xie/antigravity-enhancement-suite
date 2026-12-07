@@ -1,4 +1,4 @@
-(()=>{if(window.__agyRendererBundleId==="b2841bfa2ca7c137388932d6238080b5c99c2e70e8c23ee804550bd89258e948"&&window.__agySuite)return;if(window.__AGY_MODEL_SWITCHER?.getState().isSendingCustomChat)return;
+(()=>{if(window.__agyRendererBundleId==="f8ddf7b81ff0e1d0e5e78366aee6ebfdd5a109703d3bb3e128efb236a00533d5"&&window.__agySuite)return;if(window.__AGY_MODEL_SWITCHER?.getState().isSendingCustomChat)return;
 window.__agySuiteModules={i18n:function(){
 '__ANTIGRAVITY_CHINESE_LOCALIZATION_START__';
 (() => {
@@ -16881,17 +16881,17 @@ document.querySelectorAll('.copy-code').forEach(b=>b.onclick=()=>{navigator.clip
       closeMermaidLightbox();
       return;
     }
-    if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'o') {
+    if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key.toLowerCase() === 'o' || e.code === 'KeyO')) {
       if (window.__agySuiteSettings?.outline === false) return;
       if (getTurns().length > 0) {
         e.preventDefault();
         toggle();
       }
-    } else if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'z') {
+    } else if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key.toLowerCase() === 'z' || e.code === 'KeyZ')) {
       if (window.__agySuiteSettings?.outline === false) return;
       e.preventDefault();
       toggleZenMode();
-    } else if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'c') {
+    } else if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key.toLowerCase() === 'c' || e.code === 'KeyC')) {
       if (window.__agySuiteSettings?.outline === false) return;
       e.preventDefault();
       toggleToolBlocksCollapse();
@@ -18262,7 +18262,7 @@ window.__agySuiteModules.prompts=function(){
   }
 
   function onKeyDown(e) {
-    if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'p') {
+    if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key.toLowerCase() === 'p' || e.code === 'KeyP')) {
       if (window.__agySuiteSettings?.prompts === false) return;
       e.preventDefault();
       if (document.getElementById('agy-prompt-vault-backdrop')) close();
@@ -19099,7 +19099,7 @@ window.__agySuiteModules.pinboard=function(){
   }
 
   function onKeyDown(e) {
-    if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'b') {
+    if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key.toLowerCase() === 'b' || e.code === 'KeyB')) {
       if (window.__agySuiteSettings?.pinboard === false) return;
       e.preventDefault();
       if (document.getElementById('agy-pinboard-backdrop')) close();
@@ -23527,7 +23527,7 @@ window.__agySuiteModules.tokenStats=function(){
       }
       return;
     }
-    if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 't') {
+    if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key.toLowerCase() === 't' || e.code === 'KeyT')) {
       if (window.__agySuiteSettings?.tokenStats === false) return;
       e.preventDefault();
       if (isOpen()) close();
@@ -25015,7 +25015,7 @@ window.__agySuiteModules.historySearch=function(){
   function onKeyDown(e) {
     if (disposed) return;
     if (isComposing || e.isComposing || e.keyCode === 229) return;
-    if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && String(e.key || '').toLowerCase() === 'f') {
+    if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && (String(e.key || '').toLowerCase() === 'f' || e.code === 'KeyF')) {
       if (window.__agySuiteSettings?.historySearch === false) return;
       e.preventDefault();
       e.stopPropagation();
@@ -26633,7 +26633,7 @@ window.__agySuiteModules.contextHealth=function(){
       close();
       return;
     }
-    if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'h') {
+    if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key.toLowerCase() === 'h' || e.code === 'KeyH')) {
       if (window.__agySuiteSettings?.contextHealth === false) return;
       e.preventDefault();
       toggle();
@@ -30387,7 +30387,7 @@ window.__agySuiteModules.commandPalette=function(){
       close();
       return;
     }
-    if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && String(e.key || '').toLowerCase() === 'k') {
+    if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && (String(e.key || '').toLowerCase() === 'k' || e.code === 'KeyK')) {
       if (window.__agySuiteSettings?.commandPalette === false) return;
       e.preventDefault();
       e.stopPropagation();
@@ -31824,4 +31824,4 @@ if(!window.__agyReverseProxy&&window.__agySuiteModules?.reverseProxy&&(!Array.is
 
 if(!window.__agyCommandPalette&&window.__agySuiteSettings?.commandPalette!==false&&window.__agySuiteModules?.commandPalette&&(!Array.isArray(window.__agySuiteSettings?.installedModules)||window.__agySuiteSettings.installedModules.includes('commandPalette'))){window.__agySuiteModules.commandPalette();}
 
-window.__agyRendererBundleId="b2841bfa2ca7c137388932d6238080b5c99c2e70e8c23ee804550bd89258e948";})();
+window.__agyRendererBundleId="f8ddf7b81ff0e1d0e5e78366aee6ebfdd5a109703d3bb3e128efb236a00533d5";})();

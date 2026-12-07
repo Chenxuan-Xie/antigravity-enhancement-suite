@@ -15,10 +15,11 @@
   <img src="https://img.shields.io/badge/i18n-3%2C059%20Entries-2E7D47?style=for-the-badge" alt="3,059 Localization Entries" />
   <img src="https://img.shields.io/badge/app.asar-Zero%20Modification-6F5B4B?style=for-the-badge" alt="Zero app.asar modification" />
   <img src="https://img.shields.io/badge/Windows-10%2F11-0078D6?style=for-the-badge" alt="Windows 10/11" />
+  <img src="https://img.shields.io/badge/macOS-12%2B%20Beta-1F2937?style=for-the-badge&logo=apple" alt="macOS 12+ Beta" />
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/License-MIT-141413?style=for-the-badge" alt="MIT License" /></a>
 </p>
 
-> **All-in-one open-source enhancement suite for Google Antigravity 2.0 (Windows)** — zero `app.asar` modification, 19 pick-and-choose modules, clean teardown when toggled off.
+> **All-in-one open-source enhancement suite for Google Antigravity 2.0 (Windows &amp; macOS)** — zero `app.asar` modification or `.app` code-signature tampering, 19 pick-and-choose modules, clean teardown when toggled off.
 
 <p align="center">
   <a href="#features"><strong>✨ At a Glance</strong></a> &nbsp;·&nbsp;
@@ -180,7 +181,9 @@
 
 ## 🚀 Quick Install
 
-> **Requirements**: Windows 10 / 11 (64-bit) · [Node.js 22+](https://nodejs.org/) · Antigravity Desktop (v2.22 – v2.38+)
+> **Requirements**: Windows 10 / 11 (64-bit) or macOS 12+ (Apple Silicon / Intel) · [Node.js 22+](https://nodejs.org/) · Antigravity Desktop (v2.22 – v2.38+)
+
+#### 🪟 Windows (PowerShell)
 
 Run in PowerShell to open the **interactive 19-module GUI picker** (or download the [ZIP](https://github.com/Chenxuan-Xie/antigravity-enhancement-suite/archive/refs/heads/main.zip) and double-click **`双击一键安装.cmd`**):
 
@@ -192,16 +195,36 @@ Run in PowerShell to open the **interactive 19-module GUI picker** (or download 
 & { $installer = Join-Path $env:TEMP 'agy-suite-install.ps1'; Invoke-WebRequest 'https://raw.githubusercontent.com/Chenxuan-Xie/antigravity-enhancement-suite/main/install-online.ps1' -OutFile $installer; powershell -NoProfile -ExecutionPolicy Bypass -File $installer -Preset minimal -NoUi }
 ```
 
+#### 🍎 macOS (Terminal · Beta)
+
+> Requires Node.js 22+ (e.g. `brew install node@22`). The installer writes **zero files inside `/Applications/Antigravity.app`** (preserving Apple's code signature) and creates a standalone launcher **`~/Applications/Antigravity Enhanced.app`** (pin it to your Dock). Integrates natively with macOS Keychain, `scutil --proxy`, Notification Center, Finder Trash, and optional `LaunchAgent`.
+
+```bash
+# Interactive preset / module picker (recommended)
+curl -fsSL https://raw.githubusercontent.com/Chenxuan-Xie/antigravity-enhancement-suite/main/install-online.sh | bash
+
+# Minimal preset only (Theme + Chinese i18n + Option+K Command Palette)
+curl -fsSL https://raw.githubusercontent.com/Chenxuan-Xie/antigravity-enhancement-suite/main/install-online.sh | bash -s -- --preset minimal --no-ui
+```
+
+> Quit stock Antigravity (`Cmd+Q`) and launch **`~/Applications/Antigravity Enhanced.app`**. Verified end-to-end on Apple Silicon GitHub Actions (`macos-latest`); feedback on real Macs is welcome!
+
 | Preset | Modules | Scope |
 | :--- | :---: | :--- |
 | **`minimal`** | **3** | Theme + Chinese UI + Command Palette |
-| **`recommended`** *(default)* | **17** | All safe appearance, pet, accounts, relay &amp; diagnostic tools (no proxy or scheduled task) |
-| **`full`** | **18** | Recommended + Update Auto-Heal Guardian (proxy still requires explicit opt-in) |
+| **`recommended`** *(default)* | **17** | All safe appearance, pet, accounts, relay &amp; diagnostic tools (no proxy or background guardian) |
+| **`full`** | **18** | Recommended + Update Auto-Heal Guardian (Task Scheduler / `LaunchAgent`) |
 
 **📦 Optional: One-Line Full 106-Action HD Pet Pack (~356 MB, hot-loads with zero restart)**
 
 ```powershell
+# Windows (PowerShell)
 irm https://raw.githubusercontent.com/Chenxuan-Xie/antigravity-enhancement-suite/main/antigravity-gemini-pet/install-full-pack.ps1 | iex
+```
+
+```bash
+# macOS (Terminal)
+curl -fsSL https://raw.githubusercontent.com/Chenxuan-Xie/antigravity-enhancement-suite/main/antigravity-gemini-pet/install-full-pack.sh | bash
 ```
 
 ---
@@ -249,7 +272,7 @@ Every module can be cherry-picked at install time and hot-toggled live inside Co
 | **`Alt+T`** | Token Analytics | **`Alt+B`** | Context Pinboard | **`Alt+C`** | Fold Tool Blocks |
 | **`Alt+F`** | History &amp; Cleaner | **`Alt+H`** | Context Health | **`Alt+Z`** | Zen Focus Mode |
 
-<sub>Press `Escape` to close overlays one layer at a time.</sub>
+<sub>On macOS, use **`Option (⌥)`** instead of `Alt` (matched via `e.code` so Option special characters never break shortcuts). Press `Escape` to close overlays one layer at a time.</sub>
 
 ---
 
@@ -257,13 +280,10 @@ Every module can be cherry-picked at install time and hot-toggled live inside Co
 
 ## 🛠️ Clean Uninstall &amp; Advanced Details
 
-Double-click **`双击一键卸载.cmd`** or run inside `~/.gemini/antigravity-suite`:
+- **Windows**: Double-click **`双击一键卸载.cmd`** or run `powershell -ExecutionPolicy Bypass -File .\uninstall-all.ps1` inside `~/.gemini/antigravity-suite`.
+- **macOS**: Run `bash ~/.gemini/antigravity-suite/uninstall.sh` (removes `Antigravity Enhanced.app` &amp; optional `LaunchAgent`).
 
-```powershell
-powershell -ExecutionPolicy Bypass -File .\uninstall-all.ps1
-```
-
-Removes external launch hooks, optional scheduled task, and suite plugins while restoring original shortcuts (personal data stays safe in `~/.gemini/antigravity-suite`). Restart Antigravity to return to stock.
+Removes external launch hooks, background guardian, and suite plugins while restoring original shortcuts (personal data stays safe in `~/.gemini/antigravity-suite`). Restart Antigravity to return to stock.
 
 <details>
 <summary><strong>📂 Expand CLI install options, proxy endpoints, layout &amp; privacy notes</strong></summary>

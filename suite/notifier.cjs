@@ -767,11 +767,38 @@ async function sendWindowsToast(eventSummary, options = {}) {
     };
   }
 
-  if (process.platform !== 'win32') {
-    return { ok: false, skipped: true, reason: 'non-windows', channel: 'toast' };
+  const runner = typeof options.execFileRunner === 'function' ? options.execFileRunner : execFileAsync;
+
+  if (process.platform === 'darwin') {
+    // 安全：零字符串插值！所有标题/正文/副标题严格通过环境变量 system attribute 传入 AppleScript，彻底杜绝脚本注入。
+    const appleScript = envPayload.AGY_TOAST_SILENT === '0'
+      ? 'display notification (system attribute "AGY_TOAST_BODY") with title (system attribute "AGY_TOAST_TITLE") subtitle (system attribute "AGY_TOAST_SUBTITLE") sound name "Glass"'
+      : 'display notification (system attribute "AGY_TOAST_BODY") with title (system attribute "AGY_TOAST_TITLE") subtitle (system attribute "AGY_TOAST_SUBTITLE")';
+    try {
+      await runner(
+        'osascript',
+        ['-e', appleScript],
+        {
+          env: { ...process.env, ...envPayload },
+          timeout: TOAST_TIMEOUT_MS,
+          encoding: 'utf8',
+        }
+      );
+      return { ok: true, channel: 'toast', platform: 'darwin' };
+    } catch (err) {
+      return {
+        ok: false,
+        channel: 'toast',
+        platform: 'darwin',
+        error: redactSensitiveText(err?.message || 'macOS 系统通知调用失败', 140),
+      };
+    }
   }
 
-  const runner = typeof options.execFileRunner === 'function' ? options.execFileRunner : execFileAsync;
+  if (process.platform !== 'win32') {
+    return { ok: false, skipped: true, reason: 'unsupported-platform', channel: 'toast' };
+  }
+
   try {
     await runner(
       'powershell.exe',

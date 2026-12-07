@@ -2652,17 +2652,17 @@ document.querySelectorAll('.copy-code').forEach(b=>b.onclick=()=>{navigator.clip
       closeMermaidLightbox();
       return;
     }
-    if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'o') {
+    if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key.toLowerCase() === 'o' || e.code === 'KeyO')) {
       if (window.__agySuiteSettings?.outline === false) return;
       if (getTurns().length > 0) {
         e.preventDefault();
         toggle();
       }
-    } else if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'z') {
+    } else if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key.toLowerCase() === 'z' || e.code === 'KeyZ')) {
       if (window.__agySuiteSettings?.outline === false) return;
       e.preventDefault();
       toggleZenMode();
-    } else if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'c') {
+    } else if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key.toLowerCase() === 'c' || e.code === 'KeyC')) {
       if (window.__agySuiteSettings?.outline === false) return;
       e.preventDefault();
       toggleToolBlocksCollapse();

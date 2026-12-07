@@ -2,6 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { spawn, execFileSync } = require('node:child_process');
 const { resolveNodeBin } = require('./agy-paths.cjs');
+const { verifyNodeProcessCommandLine } = require('./platform-utils.cjs');
 const root = path.resolve(__dirname, '..');
 const pidFile = path.join(root, 'backup', 'daemon.pid');
 const guardianScript = path.join(__dirname, 'auto-heal-daemon.js');
@@ -11,9 +12,12 @@ function guardianAlive(pid) {
     if (!Number.isInteger(pid) || pid < 1) return false;
     try {
         process.kill(pid, 0);
-        const encoded = guardianScript.replace(/'/g, "''");
-        const check = `$p=Get-CimInstance Win32_Process -Filter 'ProcessId=${pid}'; if($p -and $p.Name -eq 'node.exe' -and $p.CommandLine -and $p.CommandLine.Contains('${encoded}')){'owned'}`;
-        return execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', check], { windowsHide: true, timeout: 5000, encoding: 'utf8' }).trim() === 'owned';
+        if (process.platform === 'win32') {
+            const encoded = guardianScript.replace(/'/g, "''");
+            const check = `$p=Get-CimInstance Win32_Process -Filter 'ProcessId=${pid}'; if($p -and $p.Name -eq 'node.exe' -and $p.CommandLine -and $p.CommandLine.Contains('${encoded}')){'owned'}`;
+            return execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', check], { windowsHide: true, timeout: 5000, encoding: 'utf8' }).trim() === 'owned';
+        }
+        return verifyNodeProcessCommandLine(pid, [guardianScript]) === 'owned';
     } catch { return false; }
 }
 

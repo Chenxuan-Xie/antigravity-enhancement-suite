@@ -815,14 +815,21 @@ export async function handleSuiteApi(req, res, pathname) {
       }
     }
     if (patch.guardian !== undefined && !process.env.AGY_SUITE_TEST) {
-      const script = path.join(settings.root, 'antigravity-claude-skin', 'tools', 'register-guardian.ps1');
       settings.writeSettings({ guardian: patch.guardian });
       try {
-        await run(
-          'powershell.exe',
-          ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script, ...(patch.guardian ? [] : ['-Disable'])],
-          { windowsHide: true, timeout: 180000 }
-        );
+        if (process.platform === 'win32') {
+          const script = path.join(settings.root, 'antigravity-claude-skin', 'tools', 'register-guardian.ps1');
+          await run(
+            'powershell.exe',
+            ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script, ...(patch.guardian ? [] : ['-Disable'])],
+            { windowsHide: true, timeout: 180000 }
+          );
+        } else {
+          const platformUtils = loadOptionalCjs('../antigravity-claude-skin/tools/platform-utils.cjs');
+          if (platformUtils) {
+            platformUtils.registerGuardianService(settings.root, Boolean(patch.guardian));
+          }
+        }
       } catch (error) {
         settings.writeSettings({ guardian: previous.guardian });
         throw error;

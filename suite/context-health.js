@@ -1518,7 +1518,7 @@
       close();
       return;
     }
-    if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'h') {
+    if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key.toLowerCase() === 'h' || e.code === 'KeyH')) {
       if (window.__agySuiteSettings?.contextHealth === false) return;
       e.preventDefault();
       toggle();

@@ -715,7 +715,7 @@
   }
 
   function onKeyDown(e) {
-    if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'b') {
+    if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key.toLowerCase() === 'b' || e.code === 'KeyB')) {
       if (window.__agySuiteSettings?.pinboard === false) return;
       e.preventDefault();
       if (document.getElementById('agy-pinboard-backdrop')) close();

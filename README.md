@@ -15,10 +15,11 @@
   <img src="https://img.shields.io/badge/i18n-3%2C059%20%E8%AF%8D%E6%9D%A1-2E7D47?style=for-the-badge" alt="3,059 汉化词条" />
   <img src="https://img.shields.io/badge/app.asar-%E9%9B%B6%E6%94%B9%E5%86%99-6F5B4B?style=for-the-badge" alt="官方 app.asar 零改写" />
   <img src="https://img.shields.io/badge/Windows-10%2F11-0078D6?style=for-the-badge" alt="Windows 10/11" />
+  <img src="https://img.shields.io/badge/macOS-12%2B%20Beta-1F2937?style=for-the-badge&logo=apple" alt="macOS 12+ Beta" />
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-141413?style=for-the-badge" alt="MIT License" /></a>
 </p>
 
-> **Google Antigravity 2.0（Windows）一站式开源增强套件**——不改官方 `app.asar`，19 项功能按需单选，关闭即还原无残留。
+> **Google Antigravity 2.0（Windows / macOS）一站式开源增强套件**——不改官方 `app.asar` 与 `.app` 代码签名，19 项功能按需单选，关闭即还原无残留。
 
 <p align="center">
   <a href="#features"><strong>✨ 核心功能</strong></a> &nbsp;·&nbsp;
@@ -180,7 +181,9 @@
 
 ## 🚀 一键安装
 
-> **环境要求**：Windows 10 / 11（64 位）· [Node.js 22+](https://nodejs.org/) · Antigravity 桌面端（v2.22 – v2.38+）
+> **环境要求**：Windows 10 / 11（64 位）或 macOS 12+（Apple Silicon / Intel）· [Node.js 22+](https://nodejs.org/) · Antigravity 桌面端（v2.22 – v2.38+）
+
+#### 🪟 Windows（PowerShell）
 
 在 PowerShell 中粘贴运行即可打开**可视化 19 模块勾选向导**（也可下载 [ZIP](https://github.com/Chenxuan-Xie/antigravity-enhancement-suite/archive/refs/heads/main.zip) 解压后双击 **`双击一键安装.cmd`**）：
 
@@ -192,16 +195,36 @@
 & { $installer = Join-Path $env:TEMP 'agy-suite-install.ps1'; Invoke-WebRequest 'https://raw.githubusercontent.com/Chenxuan-Xie/antigravity-enhancement-suite/main/install-online.ps1' -OutFile $installer; powershell -NoProfile -ExecutionPolicy Bypass -File $installer -Preset minimal -NoUi }
 ```
 
+#### 🍎 macOS（Terminal · Beta）
+
+> 先确保已安装 Node.js 22+（如 `brew install node@22`）。安装器**不会修改 `/Applications/Antigravity.app` 内部任何文件**（完整保留 Apple 代码签名），而是生成独立启动器 **`~/Applications/Antigravity Enhanced.app`**（可拖到程序坞 Dock 常驻，原生适配 Keychain、`scutil` 系统代理、通知中心、废纸篓与可选 LaunchAgent 守护）。
+
+```bash
+# 交互式选择预设 / 模块安装（推荐）
+curl -fsSL https://raw.githubusercontent.com/Chenxuan-Xie/antigravity-enhancement-suite/main/install-online.sh | bash
+
+# 只要轻量版（仅皮肤 + 汉化 + Option+K 命令面板）
+curl -fsSL https://raw.githubusercontent.com/Chenxuan-Xie/antigravity-enhancement-suite/main/install-online.sh | bash -s -- --preset minimal --no-ui
+```
+
+> 首次安装后请先 `Cmd+Q` 完全退出原版 Antigravity，再通过 **`~/Applications/Antigravity Enhanced.app`** 启动；已在 GitHub Actions Apple Silicon (`macos-latest`) 通过全套自动化回归验证，如遇真机环境差异欢迎提 Issue 反馈。
+
 | 预设 | 模块数 | 包含内容 |
 | :--- | :---: | :--- |
 | **`minimal`**（轻量） | **3** | 皮肤 + 中文汉化 + 命令面板 |
-| **`recommended`**（推荐默认） | **17** | 全部常用外观、桌宠、多账号、中转与效率诊断功能（不含反代与计划任务） |
-| **`full`**（完整） | **18** | 推荐预设 + 官方更新自愈守护计划任务（反代仍需单独确认开启） |
+| **`recommended`**（推荐默认） | **17** | 全部常用外观、桌宠、多账号、中转与效率诊断功能（不含反代与后台守护） |
+| **`full`**（完整） | **18** | 推荐预设 + 官方更新自愈守护（Windows 计划任务 / macOS LaunchAgent） |
 
 **📦 可选：一键扩充 Gemini 娘全量 106 动作高清包（~356 MB，免重启自动生效）**
 
 ```powershell
+# Windows (PowerShell)
 irm https://raw.githubusercontent.com/Chenxuan-Xie/antigravity-enhancement-suite/main/antigravity-gemini-pet/install-full-pack.ps1 | iex
+```
+
+```bash
+# macOS (Terminal)
+curl -fsSL https://raw.githubusercontent.com/Chenxuan-Xie/antigravity-enhancement-suite/main/antigravity-gemini-pet/install-full-pack.sh | bash
 ```
 
 ---
@@ -249,7 +272,7 @@ irm https://raw.githubusercontent.com/Chenxuan-Xie/antigravity-enhancement-suite
 | **`Alt+T`** | Token 用量统计 | **`Alt+B`** | 跨会话暂存匣 | **`Alt+C`** | 折叠/展开工具块 |
 | **`Alt+F`** | 历史检索 & 清理 | **`Alt+H`** | 上下文健康透视 | **`Alt+Z`** | 沉浸专注阅读 |
 
-<sub>所有弹窗均支持按 `Escape` 逐层关闭。</sub>
+<sub>macOS 请使用 **`Option (⌥)`** 替代 `Alt`（已适配物理键位 `e.code`，不受 Option 特殊字符影响）；所有弹窗均支持按 `Escape` 逐层关闭。</sub>
 
 ---
 
@@ -257,13 +280,10 @@ irm https://raw.githubusercontent.com/Chenxuan-Xie/antigravity-enhancement-suite
 
 ## 🛠️ 一键卸载 & 进阶说明
 
-双击 **`双击一键卸载.cmd`** 或在安装目录（`~/.gemini/antigravity-suite`）运行：
+- **Windows**：双击 **`双击一键卸载.cmd`** 或在 `~/.gemini/antigravity-suite` 运行 `powershell -ExecutionPolicy Bypass -File .\uninstall-all.ps1`
+- **macOS**：运行 `bash ~/.gemini/antigravity-suite/uninstall.sh`（自动移除 `Antigravity Enhanced.app` 与可选 LaunchAgent）
 
-```powershell
-powershell -ExecutionPolicy Bypass -File .\uninstall-all.ps1
-```
-
-卸载会自动移除启动引导、可选计划任务与套件插件并还原桌面快捷方式（个人账号与数据保留在 `~/.gemini/antigravity-suite` 不丢失），重启即可恢复 100% 官方原版。
+卸载会自动移除启动引导、后台守护与套件插件并还原快捷方式（个人账号与数据保留在 `~/.gemini/antigravity-suite` 不丢失），重启即可恢复 100% 官方原版。
 
 <details>
 <summary><strong>📂 展开查看本地命令行安装、反代调用示例、目录结构与隐私说明</strong></summary>

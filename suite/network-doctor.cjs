@@ -9,6 +9,7 @@ const { execFile } = require('node:child_process');
 const { promisify } = require('node:util');
 
 const execFileAsync = promisify(execFile);
+const { parseMacProxyOutput } = require('../antigravity-claude-skin/tools/native-proxy.cjs');
 
 const ROOT_DIR = path.resolve(__dirname, '..');
 const PROBE_TARGETS = Object.freeze([
@@ -206,9 +207,21 @@ async function inspectSystemProxy(options = {}) {
   let registryText = '';
   let registryQueried = false;
 
-  if (typeof options.registryOutput === 'string') {
+  let reg;
+  if (typeof options.scutilOutput === 'string') {
+    const mac = parseMacProxyOutput(options.scutilOutput);
+    reg = {
+      enabled: mac.enabled,
+      server: sanitizeProxyUrl(mac.server),
+      pacUrl: mac.pacUrl ? redactSensitiveString(mac.pacUrl) : '',
+      override: mac.exceptions.join(';'),
+      hasLoopbackBypass: mac.hasLoopbackBypass,
+    };
+    registryQueried = true;
+  } else if (typeof options.registryOutput === 'string') {
     registryText = options.registryOutput;
     registryQueried = true;
+    reg = parseWindowsProxyRegistry(registryText);
   } else if (process.platform === 'win32') {
     const runner = typeof options.execFileRunner === 'function' ? options.execFileRunner : execFileAsync;
     try {
@@ -222,9 +235,28 @@ async function inspectSystemProxy(options = {}) {
     } catch {
       registryQueried = false;
     }
+    reg = parseWindowsProxyRegistry(registryText);
+  } else if (process.platform === 'darwin') {
+    const runner = typeof options.execFileRunner === 'function' ? options.execFileRunner : execFileAsync;
+    let scutilText = '';
+    try {
+      const res = await runner('scutil', ['--proxy'], { encoding: 'utf8', timeout: 3000 });
+      scutilText = typeof res === 'string' ? res : String(res?.stdout || '');
+      registryQueried = true;
+    } catch {
+      registryQueried = false;
+    }
+    const mac = parseMacProxyOutput(scutilText);
+    reg = {
+      enabled: mac.enabled,
+      server: sanitizeProxyUrl(mac.server),
+      pacUrl: mac.pacUrl ? redactSensitiveString(mac.pacUrl) : '',
+      override: mac.exceptions.join(';'),
+      hasLoopbackBypass: mac.hasLoopbackBypass,
+    };
+  } else {
+    reg = parseWindowsProxyRegistry('');
   }
-
-  const reg = parseWindowsProxyRegistry(registryText);
   const envHttp = sanitizeProxyUrl(env.HTTP_PROXY || env.http_proxy || '');
   const envHttps = sanitizeProxyUrl(env.HTTPS_PROXY || env.https_proxy || '');
   const envAll = sanitizeProxyUrl(env.ALL_PROXY || env.all_proxy || '');
@@ -962,6 +994,79 @@ async function inspectLanguageServer(proxyDim, cloudcodeDim, options = {}) {
       }
     } catch (err) {
       queryError = err?.code || 'PS_QUERY_FAILED';
+    }
+  } else if (process.platform === 'darwin') {
+    const runner = typeof options.execFileRunner === 'function' ? options.execFileRunner : execFileAsync;
+    try {
+      const psRes = await runner('ps', ['-axo', 'pid=,rss=,comm='], {
+        timeout: DEFAULT_PROCESS_TIMEOUT_MS,
+        encoding: 'utf8',
+      });
+      const psOut = typeof psRes === 'string' ? psRes : String(psRes?.stdout || '');
+      const lsList = [];
+      let agyCount = 0;
+      let agyRssKb = 0;
+      for (const line of psOut.split(/\r?\n/)) {
+        const m = /^\s*(\d+)\s+(\d+)\s+(.+)$/.exec(line);
+        if (!m) continue;
+        const pid = Number(m[1]);
+        const rssKb = Number(m[2]) || 0;
+        const comm = m[3].trim();
+        const base = path.basename(comm);
+        if (/^language_server(?:_[a-z0-9_]+)?$/i.test(base)) {
+          const mb = Math.round((rssKb / 1024) * 10) / 10;
+          lsList.push({
+            pid,
+            name: base,
+            memoryMB: mb,
+            privateMemoryMB: mb,
+            threads: 0,
+            totalConnections: 0,
+            establishedConnections: 0,
+            proxyConnections: 0,
+            directHttpsConnections: 0,
+          });
+        } else if (/(?:^|\/)(?:Google\s+)?Antigravity\.app\/Contents\/(?:MacOS|Frameworks)\//i.test(comm) || /^Antigravity(?:\s+Helper.*)?$/i.test(base)) {
+          agyCount += 1;
+          agyRssKb += rssKb;
+        }
+      }
+      if (lsList.length > 0) {
+        const proxyHost = String(proxyDim?.metrics?.proxyHost || '').toLowerCase();
+        const proxyPort = Number(proxyDim?.metrics?.proxyPort || 0);
+        try {
+          const lsofRes = await runner(
+            'lsof',
+            ['-nP', '-a', '-p', lsList.map((p) => p.pid).join(','), '-iTCP'],
+            { timeout: DEFAULT_PROCESS_TIMEOUT_MS, encoding: 'utf8' }
+          );
+          const lsofOut = typeof lsofRes === 'string' ? lsofRes : String(lsofRes?.stdout || '');
+          const byPid = new Map(lsList.map((p) => [p.pid, p]));
+          for (const line of lsofOut.split(/\r?\n/)) {
+            const lm = /^\S+\s+(\d+)\s+.*\sTCP\s+\S+->(\S+?):(\d+)\s+\((\w+)\)/i.exec(line);
+            if (!lm) continue;
+            const entry = byPid.get(Number(lm[1]));
+            if (!entry) continue;
+            const remoteHost = lm[2].replace(/^\[|\]$/g, '').toLowerCase();
+            const remotePort = Number(lm[3]);
+            const state = lm[4].toUpperCase();
+            entry.totalConnections += 1;
+            if (state === 'ESTABLISHED') entry.establishedConnections += 1;
+            if (proxyPort > 0 && remotePort === proxyPort && (!proxyHost || remoteHost === proxyHost || (proxyHost === 'localhost' && remoteHost === '127.0.0.1'))) {
+              entry.proxyConnections += 1;
+            } else if (remotePort === 443 && !['127.0.0.1', '::1', 'localhost'].includes(remoteHost)) {
+              entry.directHttpsConnections += 1;
+            }
+          }
+        } catch {}
+      }
+      snapshot = {
+        languageServers: lsList,
+        antigravityProcessCount: agyCount,
+        antigravityTotalMemoryMB: Math.round((agyRssKb / 1024) * 10) / 10,
+      };
+    } catch (err) {
+      queryError = err?.code || 'MAC_PS_QUERY_FAILED';
     }
   } else {
     snapshot = { languageServers: [], antigravityProcessCount: 0, antigravityTotalMemoryMB: 0 };

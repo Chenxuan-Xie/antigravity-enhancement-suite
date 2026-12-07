@@ -1130,7 +1130,7 @@
   }
 
   function onKeyDown(e) {
-    if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'p') {
+    if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key.toLowerCase() === 'p' || e.code === 'KeyP')) {
       if (window.__agySuiteSettings?.prompts === false) return;
       e.preventDefault();
       if (document.getElementById('agy-prompt-vault-backdrop')) close();

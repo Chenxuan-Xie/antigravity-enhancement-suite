@@ -37,9 +37,13 @@ async function main() {
             const result = installNativeAppHook({ resourcesDir: resources });
             check(result.version === version && result.main === 'dist/updated-main.js', 'bootstrap delegates to updated package metadata ' + version);
             check(before === digest(), 'archive is byte-identical with preload size ' + size);
-            check(!installNativeAppHook({ resourcesDir: resources }).changed, 'repeated restoration is idempotent ' + version);
-            fs.unlinkSync(path.join(resources, 'app', 'index.js'));
-            check(installNativeAppHook({ resourcesDir: resources }).changed, 'removed bootstrap is restored after simulated update ' + version);
+            if (process.platform === 'darwin') {
+                check(result.skipped && !result.changed && !fs.existsSync(path.join(resources, 'app', 'index.js')), 'macOS skips writing inside .app bundle to preserve code signature ' + version);
+            } else {
+                check(!installNativeAppHook({ resourcesDir: resources }).changed, 'repeated restoration is idempotent ' + version);
+                fs.unlinkSync(path.join(resources, 'app', 'index.js'));
+                check(installNativeAppHook({ resourcesDir: resources }).changed, 'removed bootstrap is restored after simulated update ' + version);
+            }
         }
         for (const source of ['const MAX_RESTARTS = 3;\nconst RESTART_COOLDOWN_MS = 2000;', 'const MAX_RESTARTS=5;const RESTART_COOLDOWN_MS=3500;']) {
             const result = languageServerPolicy(source);

@@ -743,7 +743,7 @@
       close();
       return;
     }
-    if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && String(e.key || '').toLowerCase() === 'k') {
+    if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && (String(e.key || '').toLowerCase() === 'k' || e.code === 'KeyK')) {
       if (window.__agySuiteSettings?.commandPalette === false) return;
       e.preventDefault();
       e.stopPropagation();

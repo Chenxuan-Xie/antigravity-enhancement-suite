@@ -8,6 +8,7 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-credential-scope-'));
 const appData = path.join(root, 'Roaming');
 fs.mkdirSync(path.join(appData, 'Antigravity'), { recursive: true });
 process.env.APPDATA = appData;
+process.env.AGY_APPDATA_DIR = path.join(appData, 'Antigravity');
 
 const {
   credentialTargets,

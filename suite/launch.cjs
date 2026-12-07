@@ -9,15 +9,44 @@ const scriptFile = path.join(runtime, 'data', 'launch-antigravity.vbs');
 const shortcutBackup = path.join(runtime, 'data', 'desktop-shortcut.before.lnk');
 const startMenuBackup = path.join(runtime, 'data', 'startmenu-shortcut.before.lnk');
 const startMenuSubBackup = path.join(runtime, 'data', 'startmenu-sub-shortcut.before.lnk');
+const macCommandFile = path.join(runtime, 'launch-antigravity.command');
+const macLauncherMetaFile = path.join(runtime, 'data', 'mac-launcher.json');
 const bootScript = path.join(runtime, 'antigravity-claude-skin', 'tools', 'boot-on-launch.cjs');
 let lastRepair;
 
+function resolveExecutable(resources) {
+  if (typeof paths.resolveAppExecutable === 'function') {
+    return paths.resolveAppExecutable(resources);
+  }
+  return path.join(path.dirname(resources), 'Antigravity.exe');
+}
+
+function escapeXml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+function shellQuote(value) {
+  return "'" + String(value ?? '').replace(/'/g, "'\\''") + "'";
+}
+
+function getMacLauncherAppPath(options = {}) {
+  if (options.launcherAppPath) return path.resolve(options.launcherAppPath);
+  if (process.env.AGY_MAC_LAUNCHER_APP) return path.resolve(process.env.AGY_MAC_LAUNCHER_APP);
+  const home = process.env.HOME || '';
+  return home ? path.join(home, 'Applications', 'Antigravity Enhanced.app') : '';
+}
+
 function launch(options = {}) {
   const resources = options.resourcesDir || paths.resolveResourcesDir({ refresh: true });
-  const exe = path.join(path.dirname(resources), 'Antigravity.exe');
+  const exe = resolveExecutable(resources);
   if (!fs.existsSync(exe)) throw Error('Antigravity executable is unavailable');
   const env = { ...process.env, ...proxy.getProxyEnvironment() };
-  // Read the current Windows proxy on every launch, never a recorded exit IP.
+  // Read the current system proxy (Windows registry / macOS scutil) on every launch, never a recorded exit IP.
   const servers = [];
   for (const [protocol, key] of [['http', 'HTTP_PROXY'], ['https', 'HTTPS_PROXY']]) {
     const rawProxy = String(env[key] || '').trim();
@@ -49,10 +78,177 @@ function launch(options = {}) {
     boot.on('error', () => {});
     boot.unref();
   }
-  return { pid: child.pid, args };
+  return { pid: child.pid, args, exe };
+}
+
+function buildMacLauncherScript(nodeBin, launchJs) {
+  return [
+    '#!/bin/bash',
+    '# AGY_SUITE_MAC_LAUNCHER — 零改写官方 Antigravity.app 代码签名',
+    'set -euo pipefail',
+    `NODE_BIN=${shellQuote(nodeBin)}`,
+    'if [ ! -x "$NODE_BIN" ]; then',
+    '  for cand in /opt/homebrew/bin/node /usr/local/bin/node "$HOME/.nvm/current/bin/node" "$(command -v node 2>/dev/null || true)"; do',
+    '    if [ -n "$cand" ] && [ -x "$cand" ]; then NODE_BIN="$cand"; break; fi',
+    '  done',
+    'fi',
+    'if [ ! -x "$NODE_BIN" ]; then',
+    '  /usr/bin/osascript -e \'display alert "Antigravity Enhancement Suite" message "未找到 Node.js 22+，请先运行 brew install node@22 或前往 nodejs.org 安装。" as critical\' >/dev/null 2>&1 || true',
+    '  exit 1',
+    'fi',
+    `exec "$NODE_BIN" ${shellQuote(launchJs)} "$@"`,
+    '',
+  ].join('\n');
+}
+
+function buildMacInfoPlist(iconFileName) {
+  const iconEntry = iconFileName
+    ? `  <key>CFBundleIconFile</key>\n  <string>${escapeXml(iconFileName)}</string>\n`
+    : '';
+  return [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">',
+    '<plist version="1.0">',
+    '<dict>',
+    '  <key>CFBundleDevelopmentRegion</key>',
+    '  <string>zh_CN</string>',
+    '  <key>CFBundleDisplayName</key>',
+    '  <string>Antigravity Enhanced</string>',
+    '  <key>CFBundleExecutable</key>',
+    '  <string>launcher</string>',
+    iconEntry.trimEnd(),
+    '  <key>CFBundleIdentifier</key>',
+    '  <string>com.antigravity.enhancement-suite.launcher</string>',
+    '  <key>CFBundleInfoDictionaryVersion</key>',
+    '  <string>6.0</string>',
+    '  <key>CFBundleName</key>',
+    '  <string>Antigravity Enhanced</string>',
+    '  <key>CFBundlePackageType</key>',
+    '  <string>APPL</string>',
+    '  <key>CFBundleShortVersionString</key>',
+    '  <string>4.0.0</string>',
+    '  <key>CFBundleVersion</key>',
+    '  <string>1</string>',
+    '  <key>LSMinimumSystemVersion</key>',
+    '  <string>12.0</string>',
+    '  <key>LSUIElement</key>',
+    '  <true/>',
+    '  <key>NSHighResolutionCapable</key>',
+    '  <true/>',
+    '</dict>',
+    '</plist>',
+    '',
+  ].filter(Boolean).join('\n');
+}
+
+/**
+ * 在 macOS 上生成独立的用户态启动器包 `~/Applications/Antigravity Enhanced.app`
+ * 与 `launch-antigravity.command`，完全不修改官方 Antigravity.app 内部任何文件。
+ */
+function installMacAppLauncher(resources, options = {}) {
+  const appPath = getMacLauncherAppPath(options);
+  if (!appPath) return { skipped: true };
+  if (!options.force && lastRepair?.resources === resources && lastRepair?.appPath === appPath && Date.now() - lastRepair.time < 300000) {
+    return { ...lastRepair.result, changed: false, throttled: true };
+  }
+  const nodeBin = paths.resolveNodeBin();
+  const contentsDir = path.join(appPath, 'Contents');
+  const macosDir = path.join(contentsDir, 'MacOS');
+  const resDir = path.join(contentsDir, 'Resources');
+  fs.mkdirSync(macosDir, { recursive: true });
+  fs.mkdirSync(resDir, { recursive: true });
+
+  // 复制官方 Antigravity.app 的 .icns 图标（只读），让 Dock / Spotlight 图标原生美观
+  let iconFileName = '';
+  try {
+    if (resources && fs.existsSync(resources) && typeof fs.readdirSync === 'function') {
+      const icns = fs.readdirSync(resources).find((name) => name.toLowerCase().endsWith('.icns'));
+      if (icns) {
+        const srcIcon = path.join(resources, icns);
+        const dstIcon = path.join(resDir, icns);
+        if (typeof fs.copyFileSync === 'function') {
+          fs.copyFileSync(srcIcon, dstIcon);
+          iconFileName = icns;
+        }
+      }
+    }
+  } catch {}
+
+  const launcherBin = path.join(macosDir, 'launcher');
+  const scriptContent = buildMacLauncherScript(nodeBin, __filename);
+  let changed = false;
+  if (!fs.existsSync(launcherBin) || String(fs.readFileSync(launcherBin, 'utf8')) !== scriptContent) {
+    fs.writeFileSync(launcherBin, scriptContent, 'utf8');
+    changed = true;
+  }
+  if (typeof fs.chmodSync === 'function') {
+    try { fs.chmodSync(launcherBin, 0o755); } catch {}
+  }
+
+  const plistPath = path.join(contentsDir, 'Info.plist');
+  const plistContent = buildMacInfoPlist(iconFileName);
+  if (!fs.existsSync(plistPath) || String(fs.readFileSync(plistPath, 'utf8')) !== plistContent) {
+    fs.writeFileSync(plistPath, plistContent, 'utf8');
+    changed = true;
+  }
+
+  const markerPath = path.join(resDir, '.agy-suite-launcher');
+  const markerContent = JSON.stringify({ runtime, createdBy: 'antigravity-enhancement-suite', resourcesDir: resources }, null, 2) + '\n';
+  fs.writeFileSync(markerPath, markerContent, 'utf8');
+
+  // 同步写入 Finder 可双击的 .command 启动脚本
+  if (!fs.existsSync(macCommandFile) || String(fs.readFileSync(macCommandFile, 'utf8')) !== scriptContent) {
+    fs.writeFileSync(macCommandFile, scriptContent, 'utf8');
+    changed = true;
+  }
+  if (typeof fs.chmodSync === 'function') {
+    try { fs.chmodSync(macCommandFile, 0o755); } catch {}
+  }
+
+  fs.mkdirSync(path.dirname(macLauncherMetaFile), { recursive: true });
+  fs.writeFileSync(macLauncherMetaFile, JSON.stringify({ appPath, commandFile: macCommandFile, runtime }, null, 2) + '\n', 'utf8');
+
+  const result = { changed, appPath, commandFile: macCommandFile, iconCopied: Boolean(iconFileName) };
+  lastRepair = { resources, appPath, time: Date.now(), result };
+  return result;
+}
+
+function restoreMacAppLauncher(options = {}) {
+  const candidates = new Set();
+  const defaultApp = getMacLauncherAppPath(options);
+  if (defaultApp) candidates.add(defaultApp);
+  try {
+    if (fs.existsSync(macLauncherMetaFile)) {
+      const meta = JSON.parse(String(fs.readFileSync(macLauncherMetaFile, 'utf8')));
+      if (meta?.appPath) candidates.add(path.resolve(meta.appPath));
+    }
+  } catch {}
+
+  let removed = false;
+  for (const appPath of candidates) {
+    const markerPath = path.join(appPath, 'Contents', 'Resources', '.agy-suite-launcher');
+    if (!fs.existsSync(markerPath)) continue;
+    try {
+      const marker = JSON.parse(String(fs.readFileSync(markerPath, 'utf8')));
+      if (marker?.runtime && path.resolve(marker.runtime) === path.resolve(runtime)) {
+        fs.rmSync(appPath, { recursive: true, force: true });
+        removed = true;
+      }
+    } catch {}
+  }
+  if (fs.existsSync(macCommandFile)) {
+    try { fs.unlinkSync(macCommandFile); } catch {}
+  }
+  if (fs.existsSync(macLauncherMetaFile)) {
+    try { fs.unlinkSync(macLauncherMetaFile); } catch {}
+  }
+  return { removed };
 }
 
 function installDesktopLauncher(resources, options = {}) {
+  if (process.platform === 'darwin') {
+    return installMacAppLauncher(resources, options);
+  }
   if (process.platform !== 'win32') return { skipped: true };
   if (!options.force && lastRepair?.resources === resources && Date.now() - lastRepair.time < 300000) {
     return { ...lastRepair.result, changed: false, throttled: true };
@@ -105,7 +301,10 @@ function installDesktopLauncher(resources, options = {}) {
   return result;
 }
 
-function restoreDesktopLauncher() {
+function restoreDesktopLauncher(options = {}) {
+  if (process.platform === 'darwin') {
+    return restoreMacAppLauncher(options);
+  }
   if (process.platform !== 'win32') return;
   if (!fs.existsSync(shortcutBackup) && !fs.existsSync(startMenuBackup) && !fs.existsSync(startMenuSubBackup)) return;
   execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', [
@@ -129,4 +328,12 @@ function restoreDesktopLauncher() {
 }
 
 if (require.main === module) { try { launch({ args: process.argv.slice(2) }); } catch (error) { console.error(error.message); process.exitCode = 1; } }
-module.exports = { launch, installDesktopLauncher, restoreDesktopLauncher };
+module.exports = {
+  launch,
+  installDesktopLauncher,
+  restoreDesktopLauncher,
+  installMacAppLauncher,
+  restoreMacAppLauncher,
+  buildMacInfoPlist,
+  buildMacLauncherScript,
+};

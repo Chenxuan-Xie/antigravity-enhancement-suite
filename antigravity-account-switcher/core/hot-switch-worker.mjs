@@ -4,10 +4,26 @@ import path from "node:path";
 import os from "node:os";
 import { fileURLToPath } from "node:url";
 
+import { createRequire } from "node:module";
+import { readSystemCredential, writeSystemCredential } from "./system-cred.mjs";
+
+const requireCjs = createRequire(import.meta.url);
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const WIN_CRED_PS1 = path.join(__dirname, "win-cred.ps1");
 const DAEMON_JS = path.join(__dirname, "daemon.mjs");
+
+function resolveAntigravityUserDataDir() {
+  try {
+    const { resolveAppDataDir } = requireCjs("../../antigravity-claude-skin/tools/agy-paths.cjs");
+    return resolveAppDataDir();
+  } catch {
+    if (process.platform === "darwin") {
+      return path.join(os.homedir(), "Library", "Application Support", "Antigravity");
+    }
+    const appData = process.env.APPDATA || path.join(os.homedir(), "AppData", "Roaming");
+    return path.join(appData, "Antigravity");
+  }
+}
 const DATA_DIR = path.join(__dirname, "..", "data");
 const LOG_FILE = path.join(DATA_DIR, "switch.log");
 export const SWITCH_STATUS_FILE = path.join(DATA_DIR, "switch-status.json");
@@ -67,8 +83,7 @@ export function credentialTargets(explicitScope = "") {
   let scope = explicitScope;
   if (!scope) {
     try {
-      const appData = process.env.APPDATA || path.join(os.homedir(), "AppData", "Roaming");
-      scope = fs.readFileSync(path.join(appData, "Antigravity", "credential-user-scope"), "utf8").trim();
+      scope = fs.readFileSync(path.join(resolveAntigravityUserDataDir(), "credential-user-scope"), "utf8").trim();
     } catch {}
   }
   return [...new Set([scope ? `antigravity-${scope}` : "", "gemini:antigravity"])].filter(Boolean);
@@ -77,8 +92,7 @@ export function credentialTargets(explicitScope = "") {
 function writeCredentialUserScope(scope) {
   if (!scope) return;
   try {
-    const appData = process.env.APPDATA || path.join(os.homedir(), "AppData", "Roaming");
-    const scopeFile = path.join(appData, "Antigravity", "credential-user-scope");
+    const scopeFile = path.join(resolveAntigravityUserDataDir(), "credential-user-scope");
     atomicWriteText(scopeFile, scope);
     log(`Credential scope set: ${scope}`);
   } catch (err) {
@@ -144,30 +158,7 @@ export function writeFileCredentials(rawJson, homeDir = os.homedir()) {
 }
 
 function readSystemCredentialTarget(target) {
-  try {
-    const out = execFileSync(
-      "powershell.exe",
-      [
-        "-NoProfile",
-        "-NonInteractive",
-        "-ExecutionPolicy",
-        "Bypass",
-        "-File",
-        WIN_CRED_PS1,
-        "-Action",
-        "read",
-        "-Target",
-        target,
-      ],
-      { windowsHide: true, encoding: "utf8", timeout: 8000 }
-    ).trim();
-    if (!out || out === "NOT_FOUND" || !out.startsWith("OK:")) return null;
-    const b64 = out.slice(3).trim();
-    if (!b64) return null;
-    return JSON.parse(Buffer.from(b64, "base64").toString("utf8"));
-  } catch {
-    return null;
-  }
+  return readSystemCredential(target);
 }
 
 export function verifyPayloadMatch(stored, expectedPayload) {
@@ -197,24 +188,7 @@ function writeCredentialAndStorage(email, payloadBase64, scope = "") {
   for (let attempt = 0; attempt < 2 && !verified; attempt++) {
     for (const target of targets) {
       try {
-        execFileSync(
-          "powershell.exe",
-          [
-            "-NoProfile",
-            "-NonInteractive",
-            "-ExecutionPolicy",
-            "Bypass",
-            "-File",
-            WIN_CRED_PS1,
-            "-Action",
-            "write",
-            "-Target",
-            target,
-            "-UserName",
-            "antigravity",
-          ],
-          { windowsHide: true, encoding: "utf8", timeout: 8000, input: `${payloadBase64}\n` }
-        );
+        writeSystemCredential(target, payloadBase64, { userName: "antigravity" });
         log(`CredWrite ok: ${target} (attempt ${attempt + 1})`);
       } catch (err) {
         log(`CredWrite error (${target}): ${err.message}`);
@@ -233,10 +207,9 @@ function writeCredentialAndStorage(email, payloadBase64, scope = "") {
     }
   }
 
-  // 2. Update %APPDATA%\Antigravity\app_storage.json atomically
+  // 2. Update Antigravity userData app_storage.json atomically
   try {
-    const appData = process.env.APPDATA || path.join(os.homedir(), "AppData", "Roaming");
-    const storagePath = path.join(appData, "Antigravity", "app_storage.json");
+    const storagePath = path.join(resolveAntigravityUserDataDir(), "app_storage.json");
     let data = {};
     if (fs.existsSync(storagePath)) {
       data = JSON.parse(fs.readFileSync(storagePath, "utf8"));
@@ -258,20 +231,38 @@ function writeCredentialAndStorage(email, payloadBase64, scope = "") {
 
 function listLanguageServerPids() {
   try {
-    const out = execFileSync(
-      "powershell.exe",
-      [
-        "-NoProfile",
-        "-NonInteractive",
-        "-Command",
-        "Get-CimInstance Win32_Process -Filter \"Name='language_server.exe'\" | Select-Object -ExpandProperty ProcessId",
-      ],
-      { windowsHide: true, encoding: "utf8", timeout: 6000 }
-    );
-    return out
-      .split(/\r?\n/)
-      .map((s) => s.trim())
-      .filter((s) => /^\d+$/.test(s));
+    if (process.platform === "win32") {
+      const out = execFileSync(
+        "powershell.exe",
+        [
+          "-NoProfile",
+          "-NonInteractive",
+          "-Command",
+          "Get-CimInstance Win32_Process -Filter \"Name='language_server.exe'\" | Select-Object -ExpandProperty ProcessId",
+        ],
+        { windowsHide: true, encoding: "utf8", timeout: 6000 }
+      );
+      return out
+        .split(/\r?\n/)
+        .map((s) => s.trim())
+        .filter((s) => /^\d+$/.test(s));
+    }
+    // macOS / Linux: 匹配 language_server / language_server_macos_arm / language_server_macos_x64
+    const out = execFileSync("ps", ["-axo", "pid=,comm="], {
+      encoding: "utf8",
+      timeout: 5000,
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+    const pids = [];
+    for (const line of out.split(/\r?\n/)) {
+      const m = /^\s*(\d+)\s+(.+)$/.exec(line);
+      if (!m) continue;
+      const base = path.basename(m[2].trim());
+      if (/^language_server(?:_[a-z0-9_]+)?$/i.test(base)) {
+        pids.push(m[1]);
+      }
+    }
+    return pids;
   } catch (err) {
     log(`listLanguageServerPids error: ${err.message}`);
     return [];
@@ -280,17 +271,21 @@ function listLanguageServerPids() {
 
 function killLanguageServerOnly() {
   const pids = listLanguageServerPids();
-  log(`Found language_server.exe PIDs: ${pids.join(", ") || "none"}`);
+  log(`Found language_server PIDs: ${pids.join(", ") || "none"}`);
   for (const pid of pids) {
     try {
-      execFileSync("taskkill.exe", ["/F", "/PID", pid], {
-        windowsHide: true,
-        stdio: "ignore",
-        timeout: 5000,
-      });
-      log(`Killed language_server.exe PID ${pid}`);
+      if (process.platform === "win32") {
+        execFileSync("taskkill.exe", ["/F", "/PID", pid], {
+          windowsHide: true,
+          stdio: "ignore",
+          timeout: 5000,
+        });
+      } else {
+        process.kill(Number(pid), "SIGKILL");
+      }
+      log(`Killed language_server PID ${pid}`);
     } catch (e) {
-      log(`taskkill PID ${pid} warning: ${e.message}`);
+      log(`kill language_server PID ${pid} warning: ${e.message}`);
     }
   }
   return pids;
