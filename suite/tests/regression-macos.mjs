@@ -150,12 +150,14 @@ async function main() {
   check(filePreview.isSensitiveFilePath('/Users/demo/Library/Keychains/login.keychain-db'), 'file-preview blocks macOS login.keychain-db');
   check(filePreview.isSensitiveFilePath('/Users/demo/.gemini/antigravity-suite/antigravity-account-switcher/core/system-cred.mjs'), 'file-preview blocks system-cred.mjs');
 
-  // 7. 全部 5 个 .sh 脚本：存在、LF 换行、无 UTF-8 BOM、兼容 Bash 3.2
+  // 7. 全部 7 个 macOS Shell / .command 脚本：存在、LF 换行、无 UTF-8 BOM、兼容 Bash 3.2
   const shFiles = [
     'install.sh',
     'install-online.sh',
     'uninstall.sh',
     'live-reload.sh',
+    '双击一键安装.command',
+    '双击一键卸载.command',
     'antigravity-gemini-pet/install-full-pack.sh',
   ];
   for (const rel of shFiles) {

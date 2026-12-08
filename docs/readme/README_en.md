@@ -183,9 +183,16 @@
 
 > **Requirements**: Windows 10 / 11 (64-bit) or macOS 12+ (Apple Silicon / Intel) · [Node.js 22+](https://nodejs.org/) · Antigravity Desktop (v2.22 – v2.38+)
 
-#### 🪟 Windows (PowerShell)
+### 📦 Dedicated Packages by Platform ([Download from Releases](https://github.com/Chenxuan-Xie/antigravity-enhancement-suite/releases/latest))
 
-Run in PowerShell to open the **interactive 19-module GUI picker** (or download the [ZIP](https://github.com/Chenxuan-Xie/antigravity-enhancement-suite/archive/refs/heads/main.zip) and double-click **`双击一键安装.cmd`**):
+| Platform | Dedicated Package | Install Method |
+| :--- | :--- | :--- |
+| **🪟 Windows 10 / 11** | `antigravity-enhancement-suite-windows-v2.38.0.zip` | Windows-only scripts; unzip and double-click **`双击一键安装.cmd`** |
+| **🍎 macOS 12+ (Beta)** | `antigravity-enhancement-suite-macos-v2.38.0.tar.gz` | macOS-only scripts (`0755` preserved); extract and run **`bash ./install.sh`** (or right-click **`双击一键安装.command`**) |
+
+#### 🪟 Windows (PowerShell One-Line Install)
+
+Run in PowerShell to open the **interactive 19-module GUI picker**:
 
 ```powershell
 # Interactive GUI installer (recommended)

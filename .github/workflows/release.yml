@@ -1,0 +1,174 @@
+name: Release Windows & macOS packages
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v2.38.0)'
+        required: true
+        default: 'v2.38.0'
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Build fresh theme & i18n runtime bundles
+        run: |
+          node antigravity-claude-skin/tools/build-theme.js
+          node antigravity-claude-skin/tools/build-i18n.js
+
+      - name: Build & verify separate Windows (.zip) and macOS (.tar.gz) packages
+        id: pkg
+        env:
+          INPUT_TAG: ${{ github.event.inputs.tag }}
+        run: |
+          set -euo pipefail
+          TAG="${INPUT_TAG:-${GITHUB_REF_NAME}}"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          DIST="$RUNNER_TEMP/dist"
+          WIN_NAME="antigravity-enhancement-suite-windows-${TAG}"
+          MAC_NAME="antigravity-enhancement-suite-macos-${TAG}"
+          WIN_DIR="$DIST/$WIN_NAME"
+          MAC_DIR="$DIST/$MAC_NAME"
+          mkdir -p "$WIN_DIR" "$MAC_DIR"
+
+          # 使用官方 copyRuntime 复制全部运行时目录（自动排除 .git / data / backup / 临时文件 / 符号链接）
+          node -e "
+            const { copyRuntime } = require('./suite/install.cjs');
+            copyRuntime(process.cwd(), process.argv[1], null);
+            copyRuntime(process.cwd(), process.argv[2], null);
+          " "$WIN_DIR" "$MAC_DIR"
+
+          # 附带文档与许可证
+          for target in "$WIN_DIR" "$MAC_DIR"; do
+            cp README.md LICENSE "$target/"
+            mkdir -p "$target/docs/readme"
+            cp docs/readme/README_en.md "$target/docs/readme/"
+          done
+
+          # 精简 Windows 专属包（移除顶层 macOS 脚本避免混淆）
+          rm -f "$WIN_DIR/install.sh" "$WIN_DIR/install-online.sh" "$WIN_DIR/uninstall.sh" "$WIN_DIR/live-reload.sh" \
+                "$WIN_DIR/双击一键安装.command" "$WIN_DIR/双击一键卸载.command" \
+                "$WIN_DIR/antigravity-gemini-pet/install-full-pack.sh"
+
+          # 精简 macOS 专属包（移除顶层 Windows 脚本，附带双击 .command 并设置 0755 可执行位）
+          rm -f "$MAC_DIR/install-all.ps1" "$MAC_DIR/install-online.ps1" "$MAC_DIR/uninstall-all.ps1" "$MAC_DIR/live-reload.ps1" \
+                "$MAC_DIR/双击一键安装.cmd" "$MAC_DIR/双击一键卸载.cmd" \
+                "$MAC_DIR/antigravity-gemini-pet/install-full-pack.ps1" \
+                "$MAC_DIR/antigravity-claude-skin/install-claude-skin.ps1" \
+                "$MAC_DIR/antigravity-claude-skin/live-reload.ps1" \
+                "$MAC_DIR/antigravity-claude-skin/restore-default.ps1" \
+                "$MAC_DIR/antigravity-claude-skin/tools/register-guardian.ps1" \
+                "$MAC_DIR/antigravity-claude-skin/tools/start-auto-heal.vbs" \
+                "$MAC_DIR/antigravity-account-switcher/core/win-cred.ps1"
+          cp "双击一键安装.command" "双击一键卸载.command" "$MAC_DIR/"
+          chmod 755 "$MAC_DIR"/*.sh "$MAC_DIR"/*.command "$MAC_DIR/antigravity-gemini-pet/install-full-pack.sh"
+
+          # 语法与隔离安装自检（确保裁剪后的包完全自洽可安装）
+          bash -n "$MAC_DIR/install.sh" "$MAC_DIR/uninstall.sh" "$MAC_DIR/live-reload.sh" \
+                  "$MAC_DIR/双击一键安装.command" "$MAC_DIR/双击一键卸载.command" \
+                  "$MAC_DIR/antigravity-gemini-pet/install-full-pack.sh"
+          node -e "
+            const fs = require('node:fs');
+            const path = require('node:path');
+            const { execFileSync } = require('node:child_process');
+            const tmp = fs.mkdtempSync('/tmp/agy-pkg-check-');
+            const app = path.join(tmp, 'app');
+            fs.mkdirSync(path.join(app, 'resources'), { recursive: true });
+            const pkg = Buffer.from(JSON.stringify({ name: 'antigravity', version: '2.38.0', main: 'dist/main.js' }));
+            const hdr = Buffer.from(JSON.stringify({ files: { 'package.json': { offset: '0', size: pkg.length } } }));
+            const pre = Buffer.alloc(16);
+            pre.writeUInt32LE(hdr.length + 8, 4);
+            pre.writeUInt32LE(hdr.length, 12);
+            fs.writeFileSync(path.join(app, 'resources', 'app.asar'), Buffer.concat([pre, hdr, pkg]));
+            const cfg = path.join(tmp, 'cfg');
+            fs.mkdirSync(cfg, { recursive: true });
+            fs.writeFileSync(path.join(cfg, 'config.json'), '{}');
+            for (const dir of [process.argv[1], process.argv[2]]) {
+              const rt = path.join(tmp, 'rt-' + path.basename(dir));
+              execFileSync(process.execPath, [path.join(dir, 'suite', 'install.cjs'), '--runtime', rt, '--config', cfg, '--app', app, '--preset', 'recommended', '--test', 'true'], { stdio: 'pipe' });
+              execFileSync(process.execPath, [path.join(rt, 'suite', 'install.cjs'), '--runtime', rt, '--uninstall', 'true', '--test', 'true'], { stdio: 'pipe' });
+            }
+            fs.rmSync(tmp, { recursive: true, force: true });
+            console.log('PASS both Windows & macOS release packages pass isolated install/uninstall check');
+          " "$WIN_DIR" "$MAC_DIR"
+
+          cd "$DIST"
+          WIN_ZIP="${WIN_NAME}.zip"
+          MAC_TGZ="${MAC_NAME}.tar.gz"
+          zip -q -r "$WIN_ZIP" "$WIN_NAME"
+          tar -czf "$MAC_TGZ" "$MAC_NAME"
+          sha256sum "$WIN_ZIP" "$MAC_TGZ" > SHA256SUMS.txt
+          ls -lh "$WIN_ZIP" "$MAC_TGZ" SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.pkg.outputs.tag }}
+        run: |
+          set -euo pipefail
+          DIST="$RUNNER_TEMP/dist"
+          NOTES="$RUNNER_TEMP/release-notes.md"
+          cat <<EOF > "$NOTES"
+          ## 🚀 Antigravity Enhancement Suite ${TAG}（Windows / macOS 双平台版）
+
+          全面兼容 **Google Antigravity 2.0（v2.22 – v2.38+）**，提供 **19 项真模块化功能按需勾选**，内置 **Gemini 娘 v4.0 核心 18 款 720p 24fps 透明动画** 与 **3,059 词条简体中文汉化**。**零改写官方 \`app.asar\` 与 macOS \`.app\` 代码签名**，需要 **Node.js 22+**。
+
+          ### 📦 请按操作系统下载对应安装包
+
+          | 系统 | 专属安装包 | 安装与启动方式 |
+          | :--- | :--- | :--- |
+          | **🪟 Windows 10 / 11 (64 位)** | \`antigravity-enhancement-suite-windows-${TAG}.zip\` | 解压后双击 **\`双击一键安装.cmd\`**（可视化 19 模块勾选向导） |
+          | **🍎 macOS 12+ (Apple Silicon / Intel · Beta)** | \`antigravity-enhancement-suite-macos-${TAG}.tar.gz\` | 解压后在终端执行 **\`bash ./install.sh\`**（或右键打开 \`双击一键安装.command\`），安装后退出原版 Antigravity 并通过 **\`~/Applications/Antigravity Enhanced.app\`** 启动 |
+
+          > **macOS 实机验证亮点**：
+          > - 已在 **Apple Silicon \`macos-latest\` 云端真机** 上实装官方签名 \`Google Antigravity 2.38.0\` 通过完整冒烟测试（安装前/后/卸载后 \`codesign --verify --deep --strict\` 均有效，实测 CDP 自动发现与 \`injectLiveViaCdp\` 注入成功）。
+          > - 原生集成 **macOS Keychain**（\`security -i\` stdin 十六进制写入，命令行零泄露 Token）、**\`scutil --proxy\` 系统代理**、**通知中心**、**Finder 废纸篓**、**\`LaunchAgent\` 可选守护** 与 **\`Option+字母\` 物理键位适配**。
+          > - 因无账号云端 CI 无法实测登录后的多账号首次钥匙串授权弹窗与 Retina 屏视觉细节，当前标为 **Beta**，欢迎反馈！
+
+          ### ⚡ 或直接使用在线一行命令安装（推荐）
+
+          **Windows (PowerShell):**
+          \`\`\`powershell
+          & { \$installer = Join-Path \$env:TEMP 'agy-suite-install.ps1'; Invoke-WebRequest 'https://raw.githubusercontent.com/Chenxuan-Xie/antigravity-enhancement-suite/main/install-online.ps1' -OutFile \$installer; powershell -NoProfile -ExecutionPolicy Bypass -File \$installer }
+          \`\`\`
+
+          **macOS (Terminal):**
+          \`\`\`bash
+          curl -fsSL https://raw.githubusercontent.com/Chenxuan-Xie/antigravity-enhancement-suite/main/install-online.sh | bash
+          \`\`\`
+
+          ### 🐾 可选扩展：Gemini 娘全量 106 动作高清包（~356 MB，双平台通用）
+          请见独立扩展 Release：**[\`pet-pack-v4.0\`](https://github.com/Chenxuan-Xie/antigravity-enhancement-suite/releases/tag/pet-pack-v4.0)**，或运行 \`install-full-pack.ps1\`（Windows）/ \`install-full-pack.sh\`（macOS）免重启自动热生效。
+
+          > **完整性校验**：下载后可对照 \`SHA256SUMS.txt\` 校验 SHA-256。
+          EOF
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" \
+              "$DIST/antigravity-enhancement-suite-windows-${TAG}.zip" \
+              "$DIST/antigravity-enhancement-suite-macos-${TAG}.tar.gz" \
+              "$DIST/SHA256SUMS.txt" \
+              --clobber
+            gh release edit "$TAG" --title "🚀 Antigravity Enhancement Suite ${TAG}（Windows / macOS 双平台版）" --notes-file "$NOTES"
+          else
+            gh release create "$TAG" \
+              "$DIST/antigravity-enhancement-suite-windows-${TAG}.zip" \
+              "$DIST/antigravity-enhancement-suite-macos-${TAG}.tar.gz" \
+              "$DIST/SHA256SUMS.txt" \
+              --title "🚀 Antigravity Enhancement Suite ${TAG}（Windows / macOS 双平台版）" \
+              --notes-file "$NOTES"
+          fi

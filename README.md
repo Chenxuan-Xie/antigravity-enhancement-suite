@@ -183,9 +183,16 @@
 
 > **环境要求**：Windows 10 / 11（64 位）或 macOS 12+（Apple Silicon / Intel）· [Node.js 22+](https://nodejs.org/) · Antigravity 桌面端（v2.22 – v2.38+）
 
-#### 🪟 Windows（PowerShell）
+### 📦 按系统选择专属版本（[前往 Releases 下载独立安装包](https://github.com/Chenxuan-Xie/antigravity-enhancement-suite/releases/latest)）
 
-在 PowerShell 中粘贴运行即可打开**可视化 19 模块勾选向导**（也可下载 [ZIP](https://github.com/Chenxuan-Xie/antigravity-enhancement-suite/archive/refs/heads/main.zip) 解压后双击 **`双击一键安装.cmd`**）：
+| 系统版本 | 专属离线安装包 | 特点与安装方式 |
+| :--- | :--- | :--- |
+| **🪟 Windows 10 / 11** | `antigravity-enhancement-suite-windows-v2.38.0.zip` | 仅含 Windows 脚本；解压后双击 **`双击一键安装.cmd`** 打开可视化向导 |
+| **🍎 macOS 12+ (Beta)** | `antigravity-enhancement-suite-macos-v2.38.0.tar.gz` | 仅含 macOS 脚本（保留 `0755` 权限）；解压后运行 **`bash ./install.sh`** 或右键打开 **`双击一键安装.command`** |
+
+#### 🪟 Windows（PowerShell 在线一行安装）
+
+在 PowerShell 中粘贴运行即可打开**可视化 19 模块勾选向导**：
 
 ```powershell
 # 打开可视化安装向导（推荐）
