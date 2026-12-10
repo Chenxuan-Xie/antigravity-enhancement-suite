@@ -337,3 +337,17 @@ powershell -ExecutionPolicy Bypass -File .\install-all.ps1 -Modules skin,geminiP
 - 106-action catalog &amp; festival interaction inspiration (MIT): [PC2005-cloud/dsh-pet](https://github.com/PC2005-cloud/dsh-pet)
 - Exact local Antigravity token usage telemetry reference: [jlcodes99/cockpit-tools](https://github.com/jlcodes99/cockpit-tools)
 - Released under the [MIT License](../../LICENSE). Stars, issues, and PRs are welcome!
+
+---
+
+## ⭐ Star History
+
+Every Star keeps Antigravity Enhancement Suite moving forward.
+
+<a href="https://www.star-history.com/#Chenxuan-Xie/antigravity-enhancement-suite&Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=Chenxuan-Xie/antigravity-enhancement-suite&type=Date&theme=dark" />
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=Chenxuan-Xie/antigravity-enhancement-suite&type=Date" />
+    <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=Chenxuan-Xie/antigravity-enhancement-suite&type=Date" />
+  </picture>
+</a>

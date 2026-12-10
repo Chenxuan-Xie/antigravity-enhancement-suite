@@ -337,3 +337,17 @@ powershell -ExecutionPolicy Bypass -File .\install-all.ps1 -Modules skin,geminiP
 - 106 动作分类与节日交互灵感（MIT）：[PC2005-cloud/dsh-pet](https://github.com/PC2005-cloud/dsh-pet)
 - 本地 Antigravity 精确 Token 统计方案参考：[jlcodes99/cockpit-tools](https://github.com/jlcodes99/cockpit-tools)
 - 本项目基于 [MIT License](./LICENSE) 开源，欢迎 Star、Issue 与 PR！
+
+---
+
+## ⭐ Star History
+
+每一颗 Star 都是 Antigravity Enhancement Suite 持续往前走的动力。
+
+<a href="https://www.star-history.com/#Chenxuan-Xie/antigravity-enhancement-suite&Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=Chenxuan-Xie/antigravity-enhancement-suite&type=Date&theme=dark" />
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=Chenxuan-Xie/antigravity-enhancement-suite&type=Date" />
+    <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=Chenxuan-Xie/antigravity-enhancement-suite&type=Date" />
+  </picture>
+</a>
