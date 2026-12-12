@@ -56,6 +56,10 @@
     bubbleOpacity: 0.86,
     tucked: false,
     dockSide: 'right',
+    desktopFloat: false, // 默认关闭：桌宠留在 Antigravity 应用内；在桌宠设置中开启后可以独立透明窗口拖出应用区域
+    desktopAlwaysOnTop: true,
+    desktopX: null,
+    desktopY: null,
     affinity: 0,
     pats: 0,
     feeds: 0,
@@ -535,6 +539,12 @@
   let remotePrefsHydrated = false;
   let userMutatedBeforeHydrate = false;
   let pendingRemoteSync = false;
+  let inFlightRemotePrefsPosts = 0;
+  let lastRemotePrefsPromise = Promise.resolve();
+  let desktopActive = false;
+  let desktopHostReady = false;
+  let desktopSyncTimer = null;
+  let lastPushedWorkState = 'idle';
 
   function getPrefsApiUrl() {
     if (typeof window.__agyPetAssetBase === 'string' && window.__agyPetAssetBase.trim()) {
@@ -543,19 +553,174 @@
     return `${LOOPBACK_API}/api/suite/pet-prefs`;
   }
 
+  function getStateApiUrl() {
+    if (typeof window.__agyPetAssetBase === 'string' && window.__agyPetAssetBase.trim()) {
+      return window.__agyPetAssetBase.replace(/\/pet-assets\/?$/, '/pet-state');
+    }
+    return `${LOOPBACK_API}/api/suite/pet-state`;
+  }
+
+  function mapWorkStateForDesktop(ws) {
+    if (ws === 'think') return 'work_think';
+    if (ws === 'tool' || ws === 'tool_search' || ws === 'tool_code' || ws === 'writing') return 'work_tool';
+    if (ws === 'wait') return 'work_wait';
+    return 'idle';
+  }
+
+  function pushDesktopState(mappedWorkState) {
+    if (disposed || !prefs.desktopFloat) return;
+    if (mappedWorkState === lastPushedWorkState) return;
+    lastPushedWorkState = mappedWorkState;
+    try {
+      fetch(getStateApiUrl(), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ role: 'main', workState: mappedWorkState }),
+      }).catch(() => {});
+    } catch {}
+  }
+
+  function pushDesktopCommand(type, payload = {}) {
+    if (disposed || !prefs.desktopFloat || !desktopActive) return;
+    try {
+      fetch(getStateApiUrl(), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ role: 'main', command: { type, payload } }),
+      }).catch(() => {});
+    } catch {}
+  }
+
+  function syncDesktopFloatVisibility() {
+    const hideInApp = Boolean(prefs.desktopFloat && desktopActive);
+    rootEl?.classList.toggle('desktop-floating', hideInApp);
+    if (hideInApp) {
+      closeMenu();
+      clearTimeout(bubbleTimer);
+      bubbleEl?.classList.remove('show');
+    }
+  }
+
+  async function pollDesktopFloatState() {
+    if (disposed || !prefs.desktopFloat) return;
+    try {
+      const res = await fetch(getStateApiUrl(), { cache: 'no-store' });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (disposed || !data?.ok || !data.state) return;
+      const st = data.state;
+      const prevActive = desktopActive;
+      const prevHost = desktopHostReady;
+      desktopActive = Boolean(st.desktopActive);
+      desktopHostReady = Boolean(st.hostReady);
+      // 若用户在桌面悬浮窗右键点了「回到应用内」或修改了尺寸/气泡/免打扰，自动同步回主界面
+      // 本地仍有在途保存或防抖待发时跳过反向覆盖，防止旧快照回滚刚勾选的开关
+      if (!pendingRemoteSync && inFlightRemotePrefsPosts === 0 && st.prefs && typeof st.prefs === 'object') {
+        let prefsChanged = false;
+        if (st.prefs.desktopFloat === false && prefs.desktopFloat === true) {
+          prefs.desktopFloat = false;
+          prefsChanged = true;
+        }
+        if (typeof st.prefs.desktopAlwaysOnTop === 'boolean' && st.prefs.desktopAlwaysOnTop !== prefs.desktopAlwaysOnTop) {
+          prefs.desktopAlwaysOnTop = st.prefs.desktopAlwaysOnTop;
+          prefsChanged = true;
+        }
+        if (Number.isFinite(Number(st.prefs.sizePx)) && clampSize(st.prefs.sizePx) !== prefs.sizePx) {
+          prefs.sizePx = clampSize(st.prefs.sizePx);
+          prefsChanged = true;
+        }
+        if (typeof st.prefs.showBubbles === 'boolean' && st.prefs.showBubbles !== prefs.showBubbles) {
+          prefs.showBubbles = st.prefs.showBubbles;
+          prefsChanged = true;
+        }
+        if (typeof st.prefs.dndMode === 'boolean' && st.prefs.dndMode !== prefs.dndMode) {
+          prefs.dndMode = st.prefs.dndMode;
+          prefsChanged = true;
+        }
+        if (prefsChanged) {
+          try { localStorage.setItem(STORAGE_KEY, JSON.stringify(prefs)); } catch {}
+          applyHydratedPrefsToDom();
+          if (!prefs.desktopFloat) {
+            desktopActive = false;
+            syncDesktopFloatPolling();
+            syncDesktopFloatVisibility();
+            dockToComposer(false, { persist: false, resetOffset: false });
+            showBubble(t('🏠 欢迎回到 Antigravity 应用内喵~', '🏠 Back inside Antigravity~'), 2800);
+          }
+          return;
+        }
+      }
+      if (prevActive !== desktopActive || prevHost !== desktopHostReady) {
+        syncDesktopFloatVisibility();
+        refreshAllControlPanels();
+      }
+    } catch {}
+  }
+
+  function syncDesktopFloatPolling() {
+    clearInterval(desktopSyncTimer);
+    desktopSyncTimer = null;
+    if (disposed || !prefs.desktopFloat) {
+      desktopActive = false;
+      syncDesktopFloatVisibility();
+      return;
+    }
+    if (inFlightRemotePrefsPosts > 0 || pendingRemoteSync) {
+      lastRemotePrefsPromise.finally(() => {
+        if (!disposed && prefs.desktopFloat) pollDesktopFloatState();
+      });
+    } else {
+      pollDesktopFloatState();
+    }
+    desktopSyncTimer = setInterval(() => {
+      if (!disposed) pollDesktopFloatState();
+    }, 1500);
+  }
+
+  function setDesktopFloat(enabled) {
+    prefs.desktopFloat = Boolean(enabled);
+    if (!prefs.desktopFloat) {
+      desktopActive = false;
+    }
+    savePrefs({ immediate: true });
+    syncDesktopFloatPolling();
+    syncDesktopFloatVisibility();
+    if (!prefs.desktopFloat) {
+      dockToComposer(false, { persist: false, resetOffset: false });
+      showBubble(t('🏠 已关闭桌面自由悬浮，回到应用内啦~', '🏠 Desktop float off—back inside the app~'), 2800);
+    }
+    refreshAllControlPanels();
+    return prefs.desktopFloat;
+  }
+
+  function setDesktopAlwaysOnTop(enabled) {
+    prefs.desktopAlwaysOnTop = Boolean(enabled);
+    savePrefs({ immediate: true });
+    refreshAllControlPanels();
+    return prefs.desktopAlwaysOnTop;
+  }
+
   function flushRemotePrefsNow() {
     clearTimeout(remotePrefsTimer);
     remotePrefsTimer = null;
     if (!pendingRemoteSync) return;
     pendingRemoteSync = false;
+    inFlightRemotePrefsPosts += 1;
     try {
-      fetch(getPrefsApiUrl(), {
+      const p = fetch(getPrefsApiUrl(), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ prefs }),
         keepalive: true,
-      }).catch(() => {});
-    } catch {}
+      })
+        .catch(() => {})
+        .finally(() => {
+          inFlightRemotePrefsPosts = Math.max(0, inFlightRemotePrefsPosts - 1);
+        });
+      lastRemotePrefsPromise = p;
+    } catch {
+      inFlightRemotePrefsPosts = Math.max(0, inFlightRemotePrefsPosts - 1);
+    }
   }
 
   function pushRemotePrefs(immediate = false) {
@@ -591,6 +756,8 @@
     }
     // 无论坐标是否变化都强制刷新 DOM 宽高与 transform，确保跨重启恢复的 sizePx 立即生效
     applyRootPosition();
+    syncDesktopFloatPolling();
+    syncDesktopFloatVisibility();
     if (menuOpen) positionMenu();
     syncVisualMedia(true);
     refreshAllControlPanels();
@@ -1362,6 +1529,24 @@
       #agy-gemini-pet-root .agp-lens-scan { animation: agpLensScan 1.8s ease-in-out infinite; }
       #agy-gemini-pet-root.bubbles-off .agp-bubble,
       #agy-gemini-pet-root.bubbles-off .agp-status-pill { display: none !important; }
+      #agy-gemini-pet-root.desktop-floating {
+        opacity: 0 !important;
+        pointer-events: none !important;
+        visibility: hidden !important;
+      }
+      .agp-desktop-subbox {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        padding: 8px 10px;
+        border-radius: 10px;
+        border: 1px solid rgba(217, 119, 87, 0.28);
+        background: rgba(217, 119, 87, 0.06);
+        font-size: 11px;
+        line-height: 1.45;
+      }
+      .agp-desktop-status { opacity: 0.85; }
+      .agp-desktop-status.is-live { color: #059669; font-weight: 500; opacity: 1; }
 
       /* 状态徽章 */
       #agy-gemini-pet-root .agp-status-pill {
@@ -2785,9 +2970,12 @@
       savePrefs();
     }
 
-    if (act.sound && !opts.silentSound) playSound(act.sound);
+    if (act.sound && !opts.silentSound && !(prefs.desktopFloat && desktopActive)) playSound(act.sound);
     const msg = opts.bubbleText !== undefined ? opts.bubbleText : pickLine(id);
-    if (msg) showBubble(msg, Math.min(5600, Math.max(2800, durationMs)), id === 'work_wait' || id === 'work_error');
+    if (msg && !(prefs.desktopFloat && desktopActive)) showBubble(msg, Math.min(5600, Math.max(2800, durationMs)), id === 'work_wait' || id === 'work_error');
+    if (prefs.desktopFloat && desktopActive && !opts.fromDesktop) {
+      pushDesktopCommand('playAction', { id, bubbleText: msg || undefined, durationMs });
+    }
     syncVisualMedia();
     return true;
   }
@@ -3217,6 +3405,25 @@
       </div>
 
       <div class="agp-switch-row">
+        <span>🪟 ${escHtml(t('允许拖出应用窗口（桌面自由悬浮 · 默认关闭）', 'Desktop Free-Float (drag outside app · default off)'))}</span>
+        <input type="checkbox" data-agp-opt="desktop-float" ${prefs.desktopFloat ? 'checked' : ''} />
+      </div>
+      ${prefs.desktopFloat ? `
+        <div class="agp-desktop-subbox">
+          <div class="agp-desktop-status ${desktopActive ? 'is-live' : ''}">
+            ${desktopActive
+              ? escHtml(t('🟢 桌面悬浮窗运行中：可自由拖出 Antigravity 区域，透明边缘点击穿透，右键桌宠可随时收回。', '🟢 Desktop floating window active: drag freely outside Antigravity; right-click pet to dock back anytime.'))
+              : escHtml(t('⏳ 已开启配置：如桌面悬浮窗尚未弹出，重启一次 Antigravity 即可生效（当前先保留在应用内）。', '⏳ Enabled: restart Antigravity once if the floating desktop window has not appeared yet (kept inside app meanwhile).'))}
+          </div>
+          <div class="agp-switch-row" style="padding:2px 0;border:0;background:transparent;">
+            <span>📌 ${escHtml(t('悬浮窗始终置顶在其他窗口上方', 'Keep floating pet always on top'))}</span>
+            <input type="checkbox" data-agp-opt="desktop-ontop" ${prefs.desktopAlwaysOnTop !== false ? 'checked' : ''} />
+          </div>
+          <button type="button" class="agp-action-btn" data-agp-opt="desktop-return" style="text-align:center;">🏠 ${escHtml(t('立即收回应用内（关闭桌面悬浮）', 'Return Inside App (Turn Off Float)'))}</button>
+        </div>
+      ` : ''}
+
+      <div class="agp-switch-row">
         <span>🎬 ${escHtml(t('24fps 透明 WebM 流畅动画', '24fps Transparent WebM'))}</span>
         <input type="checkbox" data-agp-opt="webm" ${prefs.useWebm ? 'checked' : ''} />
       </div>
@@ -3265,6 +3472,15 @@
 
     body.querySelector('[data-agp-opt="bubbles"]')?.addEventListener('change', (e) => {
       setBubblesEnabled(!!e.target.checked);
+    });
+    body.querySelector('[data-agp-opt="desktop-float"]')?.addEventListener('change', (e) => {
+      setDesktopFloat(!!e.target.checked);
+    });
+    body.querySelector('[data-agp-opt="desktop-ontop"]')?.addEventListener('change', (e) => {
+      setDesktopAlwaysOnTop(!!e.target.checked);
+    });
+    body.querySelector('[data-agp-opt="desktop-return"]')?.addEventListener('click', () => {
+      setDesktopFloat(false);
     });
     body.querySelector('[data-agp-opt="webm"]')?.addEventListener('change', (e) => {
       prefs.useWebm = !!e.target.checked;
@@ -3520,6 +3736,7 @@
       sleeping = false;
       roamMode = 'idle';
       setStatusPill(t('待确认', 'Wait'), true);
+      pushDesktopState('work_wait');
       playAction('wait', { durationMs: 4800 });
       wasDomGenerating = true;
       return;
@@ -3541,6 +3758,7 @@
           wait: t('待确认', 'Wait'),
         };
         setStatusPill(labelMap[nextState] || '', nextState === 'wait');
+        pushDesktopState(mapWorkStateForDesktop(nextState));
         syncVisualMedia();
       }
     } else if (wasDomGenerating || workState !== 'idle') {
@@ -3548,6 +3766,7 @@
       wasDomGenerating = false;
       workState = 'idle';
       setStatusPill('', false);
+      pushDesktopState('idle');
       if (wasActive) playAction('happy', { durationMs: 2800 });
       else syncVisualMedia();
     }
@@ -4005,6 +4224,7 @@
 
     // 异步恢复套件后端持久化的用户偏好（跨随机端口重启不丢失气泡/尺寸/位置设置）
     hydrateRemotePrefs();
+    syncDesktopFloatPolling();
 
     // 异步拉取本地 720p 24fps 透明 WebM 清单，并每 45 秒静默检测新生成视频自动纳入随机池与菜单
     scanAssets(false);
@@ -4037,6 +4257,8 @@
     setSizePx,
     setScale: (scale) => setSizePx(Math.round(DEFAULT_SIZE_PX * Number(scale || 1))),
     setBubblesEnabled,
+    setDesktopFloat,
+    setDesktopAlwaysOnTop,
     dockToComposer,
     openMenu,
     closeMenu,
@@ -4050,6 +4272,10 @@
       sizePx: prefs.sizePx,
       showBubbles: prefs.showBubbles !== false,
       dndMode: !!prefs.dndMode,
+      desktopFloat: Boolean(prefs.desktopFloat),
+      desktopAlwaysOnTop: prefs.desktopAlwaysOnTop !== false,
+      desktopActive,
+      desktopHostReady,
       currentAction,
       workState,
       sleeping,
@@ -4081,6 +4307,8 @@
     clearTimeout(bubbleTimer);
     clearTimeout(remotePrefsTimer);
     remotePrefsTimer = null;
+    clearInterval(desktopSyncTimer);
+    desktopSyncTimer = null;
     while (cleanups.length) {
       try { cleanups.pop()?.(); } catch {}
     }

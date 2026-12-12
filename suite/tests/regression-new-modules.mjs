@@ -18,7 +18,9 @@ const origEnv = {
   AGY_BRAIN_DIR: process.env.AGY_BRAIN_DIR,
   AGY_GEMINI_DIR: process.env.AGY_GEMINI_DIR,
   AGY_SUITE_SETTINGS_FILE: process.env.AGY_SUITE_SETTINGS_FILE,
+  AGY_SUITE_TEST: process.env.AGY_SUITE_TEST,
 };
+process.env.AGY_SUITE_TEST = '1';
 
 let passed = 0;
 function check(condition, message) {
@@ -960,8 +962,231 @@ try {
 
     settingsMod.writeSettings({ geminiPet: false });
     const disabledRes = await mockInvoke('GET', '/api/suite/pet-assets');
-    check(disabledRes.statusCode === 403, '/api/suite/pet-assets returns 403 when geminiPet is toggled off');
+    const disabledHtmlRes = await mockInvoke('GET', '/api/suite/pet-desktop-html');
+    check(
+      disabledRes.statusCode === 403 && disabledHtmlRes.statusCode === 403,
+      '/api/suite/pet-assets and /api/suite/pet-desktop-html return 403 when geminiPet is toggled off'
+    );
     settingsMod.writeSettings({ geminiPet: true });
+
+    // Verify opt-in Desktop Free-Float APIs (/api/suite/pet-prefs, /api/suite/pet-state, /api/suite/pet-desktop-html)
+    const floatPrefsRes = await mockInvoke('POST', '/api/suite/pet-prefs', {}, {
+      prefs: { desktopFloat: true, desktopAlwaysOnTop: false, desktopX: 999999, desktopY: -999999 },
+    });
+    const floatPrefsJson = JSON.parse(floatPrefsRes.body.toString('utf8'));
+    check(
+      floatPrefsRes.statusCode === 200 &&
+        floatPrefsJson.prefs.desktopFloat === true &&
+        floatPrefsJson.prefs.desktopAlwaysOnTop === false &&
+        floatPrefsJson.prefs.desktopX === 32768 &&
+        floatPrefsJson.prefs.desktopY === -16384,
+      '/api/suite/pet-prefs persists desktopFloat/desktopAlwaysOnTop and clamps desktop coordinates safely'
+    );
+
+    const xSiteStateRes = await mockInvoke('GET', '/api/suite/pet-state', { origin: 'https://evil.example' });
+    const xSiteHtmlRes = await mockInvoke('GET', '/api/suite/pet-desktop-html', { origin: 'https://evil.example' });
+    check(
+      xSiteStateRes.statusCode === 403 && xSiteHtmlRes.statusCode === 403,
+      '/api/suite/pet-state and /api/suite/pet-desktop-html block cross-site origins with 403'
+    );
+
+    const htmlRes = await mockInvoke('GET', '/api/suite/pet-desktop-html');
+    const htmlBody = htmlRes.body.toString('utf8');
+    check(
+      htmlRes.statusCode === 200 &&
+        String(htmlRes.headers['Content-Type'] || '').includes('text/html') &&
+        htmlBody.includes('__AGY_DESKTOP_PET__') &&
+        htmlBody.includes('/api/suite/pet-state'),
+      '/api/suite/pet-desktop-html serves standalone transparent desktop pet renderer HTML'
+    );
+
+    const beforeStateRes = await mockInvoke('GET', '/api/suite/pet-state');
+    const beforeVer = JSON.parse(beforeStateRes.body.toString('utf8')).state.prefsVersion;
+    await mockInvoke('POST', '/api/suite/pet-state', {}, { role: 'host', hostReady: true, platform: 'win32' });
+    await mockInvoke('POST', '/api/suite/pet-state', {}, { role: 'desktop', desktopActive: true });
+    await mockInvoke('POST', '/api/suite/pet-state', {}, { role: 'main', workState: 'work_tool', command: { type: 'fireworks', payload: {} } });
+    await mockInvoke('POST', '/api/suite/pet-prefs', {}, { prefs: { desktopFloat: false } });
+    const afterStateRes = await mockInvoke('GET', '/api/suite/pet-state');
+    const afterState = JSON.parse(afterStateRes.body.toString('utf8')).state;
+    check(
+      afterStateRes.statusCode === 200 &&
+        afterState.workState === 'work_tool' &&
+        afterState.command?.type === 'fireworks' &&
+        afterState.command?.seq >= 1 &&
+        afterState.desktopActive === true &&
+        afterState.hostReady === true &&
+        afterState.prefsVersion > beforeVer &&
+        afterState.prefs?.desktopFloat === false,
+      '/api/suite/pet-state tracks workState, command sequence, host/desktop heartbeats, and prefsVersion bumps'
+    );
+    await mockInvoke('POST', '/api/suite/pet-state', {}, { role: 'desktop', desktopActive: false });
+    const clearedState = JSON.parse((await mockInvoke('GET', '/api/suite/pet-state')).body.toString('utf8')).state;
+    check(clearedState.desktopActive === false, '/api/suite/pet-state clears desktopActive immediately when floating window closes');
+
+    // Verify Electron main-process desktop window manager (desktop-window.cjs)
+    const desktopWinMod = require(path.join(root, 'antigravity-gemini-pet', 'core', 'desktop-window.cjs'));
+    const mockIpcHandlers = new Map();
+    const mockAppHandlers = new Map();
+    const createdWins = [];
+    let mockCursor = { x: 1200, y: 700 };
+    class MockBrowserWindow {
+      constructor(opts) {
+        this.opts = opts;
+        this.bounds = { x: opts.x, y: opts.y, width: opts.width, height: opts.height };
+        this.destroyed = false;
+        this.ignoreMouse = null;
+        this.alwaysOnTop = [opts.alwaysOnTop, 'normal'];
+        this.loadedUrl = '';
+        this.events = new Map();
+        this.webContents = { send: () => {} };
+        createdWins.push(this);
+      }
+      on(ev, fn) { this.events.set(ev, [...(this.events.get(ev) || []), fn]); }
+      once(ev, fn) { this.on(ev, fn); }
+      emit(ev, ...args) { for (const fn of (this.events.get(ev) || [])) fn(...args); }
+      isDestroyed() { return this.destroyed; }
+      getBounds() { return { ...this.bounds }; }
+      setBounds(b) { this.bounds = { ...b }; }
+      setAlwaysOnTop(flag, level) { this.alwaysOnTop = [flag, level]; }
+      setVisibleOnAllWorkspaces() {}
+      setIgnoreMouseEvents(ignore, opts) { this.ignoreMouse = { ignore, opts }; }
+      showInactive() {}
+      show() {}
+      loadURL(url) { this.loadedUrl = url; return Promise.resolve(); }
+      destroy() {
+        if (this.destroyed) return;
+        this.destroyed = true;
+        this.emit('closed');
+      }
+      static getAllWindows() { return createdWins.filter((w) => !w.destroyed); }
+    }
+    const mockElectron = {
+      BrowserWindow: MockBrowserWindow,
+      app: {
+        isReady: () => true,
+        whenReady: () => Promise.resolve(),
+        on(ev, fn) { mockAppHandlers.set(ev, [...(mockAppHandlers.get(ev) || []), fn]); },
+      },
+      ipcMain: {
+        on(ch, fn) { mockIpcHandlers.set(ch, fn); },
+      },
+      screen: {
+        getAllDisplays: () => [
+          { workArea: { x: 0, y: 0, width: 1920, height: 1040 } },
+          { workArea: { x: 1920, y: 0, width: 1920, height: 1040 } },
+        ],
+        getPrimaryDisplay: () => ({ workArea: { x: 0, y: 0, width: 1920, height: 1040 } }),
+        getCursorScreenPoint: () => ({ ...mockCursor }),
+      },
+      Menu: { buildFromTemplate: () => ({ popup() {} }) },
+    };
+    const mockDataDir = path.join(tmpRoot, 'desktop-win-data');
+    fs.mkdirSync(mockDataDir, { recursive: true });
+    const mockPrefsPath = path.join(mockDataDir, 'pet-prefs.json');
+    const mockSettingsPath = path.join(mockDataDir, 'suite-settings.json');
+    fs.writeFileSync(mockSettingsPath, JSON.stringify({ geminiPet: true }), 'utf8');
+    fs.writeFileSync(mockPrefsPath, JSON.stringify({ desktopFloat: false, sizePx: 96, showBubbles: true }), 'utf8');
+    const postedEvents = [];
+    const manager = desktopWinMod.createDesktopPetManager({
+      electron: mockElectron,
+      suiteRoot: root,
+      petPrefsFile: mockPrefsPath,
+      settingsFile: mockSettingsPath,
+      postJson: (urlPath, payload) => { postedEvents.push({ urlPath, payload }); return Promise.resolve(); },
+    });
+    manager.start();
+    check(
+      createdWins.length === 0 && manager.getWindow() === null,
+      'desktop-window.cjs creates zero extra BrowserWindows when desktopFloat is default false'
+    );
+
+    fs.writeFileSync(mockPrefsPath, JSON.stringify({ desktopFloat: true, desktopAlwaysOnTop: true, sizePx: 96, showBubbles: true }), 'utf8');
+    manager.sync(true);
+    const petWin = manager.getWindow();
+    check(
+      !!petWin &&
+        petWin.opts.transparent === true &&
+        petWin.opts.frame === false &&
+        petWin.opts.skipTaskbar === true &&
+        petWin.__agyDesktopPetWindow === true &&
+        petWin.ignoreMouse?.ignore === true &&
+        petWin.ignoreMouse?.opts?.forward === true &&
+        petWin.loadedUrl.includes('/api/suite/pet-desktop-html'),
+      'desktop-window.cjs creates transparent frameless click-through window only when desktopFloat is turned on'
+    );
+
+    // Multi-monitor DPI-safe drag across primary + secondary display
+    const initBounds = petWin.getBounds();
+    const senderEvt = { sender: petWin.webContents };
+    mockCursor = { x: 1000, y: 600 };
+    mockIpcHandlers.get('agy-pet-drag-start')(senderEvt);
+    mockCursor = { x: 2400, y: 450 };
+    mockIpcHandlers.get('agy-pet-drag-move')(senderEvt);
+    mockIpcHandlers.get('agy-pet-drag-end')(senderEvt);
+    const draggedBounds = petWin.getBounds();
+    const persistedAfterDrag = JSON.parse(fs.readFileSync(mockPrefsPath, 'utf8'));
+    check(
+      draggedBounds.x === initBounds.x + 1400 &&
+        draggedBounds.y === initBounds.y - 150 &&
+        draggedBounds.width === initBounds.width &&
+        draggedBounds.height === initBounds.height &&
+        persistedAfterDrag.desktopX === draggedBounds.x &&
+        persistedAfterDrag.desktopY === draggedBounds.y,
+      'desktop-window.cjs drags smoothly across dual monitors with fixed dimensions and persists desktopX/desktopY'
+    );
+
+    // Click-through toggle + Return-to-App IPC
+    mockIpcHandlers.get('agy-pet-ignore-mouse')(senderEvt, false);
+    const interactiveIgnore = petWin.ignoreMouse?.ignore;
+    mockIpcHandlers.get('agy-pet-ignore-mouse')(senderEvt, true);
+    const passthroughIgnore = petWin.ignoreMouse?.ignore;
+    mockIpcHandlers.get('agy-pet-return-to-app')(senderEvt);
+    const persistedAfterReturn = JSON.parse(fs.readFileSync(mockPrefsPath, 'utf8'));
+    check(
+      interactiveIgnore === false &&
+        passthroughIgnore === true &&
+        petWin.isDestroyed() &&
+        manager.getWindow() === null &&
+        persistedAfterReturn.desktopFloat === false,
+      'desktop-window.cjs toggles mouse pass-through accurately and returns to app cleanly via IPC'
+    );
+
+    // Closing last non-pet main window auto-destroys floating pet window
+    fs.writeFileSync(mockPrefsPath, JSON.stringify({ desktopFloat: true, sizePx: 96, showBubbles: true }), 'utf8');
+    manager.sync(true);
+    const petWin2 = manager.getWindow();
+    const fakeMainWin = new MockBrowserWindow({ x: 0, y: 0, width: 1200, height: 800 });
+    for (const fn of (mockAppHandlers.get('browser-window-created') || [])) fn({}, fakeMainWin);
+    fakeMainWin.destroy();
+    check(
+      !!petWin2 && petWin2.isDestroyed() && manager.getWindow() === null,
+      'desktop-window.cjs auto-destroys floating window when last Antigravity main window closes'
+    );
+
+    // Toggling geminiPet off in suite-settings destroys floating window
+    manager.sync(true);
+    const petWin3 = manager.getWindow();
+    fs.writeFileSync(mockSettingsPath, JSON.stringify({ geminiPet: false }), 'utf8');
+    manager.sync(true);
+    check(
+      !!petWin3 && petWin3.isDestroyed() && manager.getWindow() === null,
+      'desktop-window.cjs destroys floating window immediately when geminiPet module is disabled'
+    );
+    manager.dispose();
+
+    // Verify CDP target discovery excludes /api/suite/pet-desktop-html so live-reload never injects bundle into desktop pet
+    const cdpDiscovery = require(path.join(root, 'antigravity-claude-skin', 'tools', 'cdp-discovery.cjs'));
+    check(
+      cdpDiscovery.isCommittedAppFrame(
+        { url: 'http://127.0.0.1:19823/api/suite/pet-desktop-html?platform=win32', securityOrigin: 'http://127.0.0.1:19823', loaderId: 'L1', mimeType: 'text/html' },
+        'http://127.0.0.1:19823/api/suite/pet-desktop-html?platform=win32'
+      ) === false &&
+        cdpDiscovery.isCommittedAppFrame(
+          { url: 'http://127.0.0.1:43210/workbench.html', securityOrigin: 'http://127.0.0.1:43210', loaderId: 'L2', mimeType: 'text/html' },
+          'http://127.0.0.1:43210/workbench.html'
+        ) === true,
+      'cdp-discovery.cjs excludes /api/suite/pet-desktop-html from Antigravity app injection targets'
+    );
   }
 
   console.log(`\n${passed} new-module CI regression checks passed.`);

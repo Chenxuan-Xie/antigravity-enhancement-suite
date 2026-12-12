@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -27,6 +27,8 @@ const SUITE_ROUTES = new Set([
   '/api/suite/network-doctor',
   '/api/suite/pet-assets',
   '/api/suite/pet-prefs',
+  '/api/suite/pet-state',
+  '/api/suite/pet-desktop-html',
 ]);
 
 const PET_ASSET_MIME = Object.freeze({
@@ -47,10 +49,16 @@ function sanitizePetPrefs(input) {
   const boolKeys = [
     'useWebm', 'showBubbles', 'soundEnabled', 'dndMode', 'quietMode',
     'autoReact', 'randomEnabled', 'randomAllAvailable', 'roamEnabled',
-    'fixedMode', 'tucked',
+    'fixedMode', 'tucked', 'desktopFloat', 'desktopAlwaysOnTop',
   ];
   for (const k of boolKeys) {
     if (typeof input[k] === 'boolean') out[k] = input[k];
+  }
+  for (const k of ['desktopX', 'desktopY']) {
+    if (input[k] === null) out[k] = null;
+    else if (input[k] !== undefined && Number.isFinite(Number(input[k]))) {
+      out[k] = Math.max(-16384, Math.min(32768, Math.round(Number(input[k]))));
+    }
   }
   if (Number.isFinite(Number(input.sizePx))) {
     out.sizePx = Math.max(64, Math.min(180, Math.round(Number(input.sizePx))));
@@ -147,6 +155,69 @@ function writePetPrefs(patch) {
   fs.renameSync(temp, f);
   return merged;
 }
+
+const PET_WORK_STATES = new Set(['idle', 'work_think', 'work_tool', 'work_wait', 'work_success', 'work_error']);
+const PET_CMD_TYPES = new Set(['playAction', 'pat', 'feed', 'roll', 'fireworks', 'rescan']);
+const petRuntimeState = {
+  workState: 'idle',
+  command: null,
+  commandSeq: 0,
+  desktopHeartbeatAt: 0,
+  hostHeartbeatAt: 0,
+  hostPlatform: process.platform,
+  prefsVersion: 1,
+};
+
+let macDesktopPetChild = null;
+let macDesktopPetSignature = '';
+
+function stopMacDesktopPet() {
+  if (macDesktopPetChild) {
+    try { macDesktopPetChild.kill('SIGTERM'); } catch {}
+    macDesktopPetChild = null;
+  }
+  macDesktopPetSignature = '';
+  petRuntimeState.desktopHeartbeatAt = 0;
+}
+
+function syncMacDesktopPet(prefs, curSettings) {
+  if (process.platform !== 'darwin' || process.env.AGY_SUITE_TEST || process.env.GITHUB_ACTIONS) return;
+  const want = Boolean(curSettings?.geminiPet !== false && settings.isModuleInstalled('geminiPet', curSettings) && prefs?.desktopFloat === true);
+  if (!want) {
+    stopMacDesktopPet();
+    return;
+  }
+  const scriptPath = path.resolve(settings.root, 'antigravity-gemini-pet', 'core', 'macos-desktop-pet.js');
+  if (!fs.existsSync(scriptPath)) return;
+  const sizePx = Math.max(64, Math.min(180, Math.round(Number(prefs.sizePx) || 96)));
+  const showBubbles = prefs.showBubbles !== false;
+  const width = showBubbles ? Math.max(250, sizePx + 148) : Math.max(112, sizePx + 36);
+  const height = showBubbles ? sizePx + 110 : Math.max(112, sizePx + 36);
+  const onTop = prefs.desktopAlwaysOnTop !== false ? '1' : '0';
+  const sig = `${width}x${height}:${onTop}`;
+  if (macDesktopPetChild && !macDesktopPetChild.killed && macDesktopPetSignature === sig) return;
+  stopMacDesktopPet();
+  const port = String(Number(process.env.AGY_SWITCHER_PORT || 19823));
+  const xArg = Number.isFinite(Number(prefs.desktopX)) ? String(Math.round(Number(prefs.desktopX))) : 'auto';
+  const yArg = Number.isFinite(Number(prefs.desktopY)) ? String(Math.round(Number(prefs.desktopY))) : 'auto';
+  try {
+    const child = spawn('/usr/bin/osascript', ['-l', 'JavaScript', scriptPath, port, String(width), String(height), onTop, xArg, yArg], {
+      detached: false,
+      stdio: 'ignore',
+    });
+    macDesktopPetChild = child;
+    macDesktopPetSignature = sig;
+    child.once('exit', () => {
+      if (macDesktopPetChild === child) {
+        macDesktopPetChild = null;
+        macDesktopPetSignature = '';
+        petRuntimeState.desktopHeartbeatAt = 0;
+      }
+    });
+  } catch {}
+}
+
+process.once('exit', stopMacDesktopPet);
 
 const lazyCjsCache = new Map();
 const lazyEsmCache = new Map();
@@ -656,7 +727,107 @@ export async function handleSuiteApi(req, res, pathname) {
       }
       const body = await readJsonBody(req, 65536, 'Pet prefs');
       const saved = writePetPrefs(body.prefs && typeof body.prefs === 'object' ? body.prefs : body);
+      petRuntimeState.prefsVersion += 1;
+      syncMacDesktopPet(saved, cur);
       send(200, { ok: true, prefs: saved });
+      return true;
+    }
+
+    // 10.7 Gemini 娘桌面悬浮窗实时同步状态 / 心跳 / 指令桥接
+    if (pathname === '/api/suite/pet-state') {
+      const cur = settings.readSettings();
+      if (!settings.isModuleInstalled('geminiPet', cur)) {
+        send(501, { ok: false, error: 'Gemini 娘桌面宠物模块未安装', module: 'geminiPet' });
+        return true;
+      }
+      if (!cur.geminiPet) {
+        send(403, { ok: false, error: 'Gemini 娘桌面宠物已在控制中心关闭', module: 'geminiPet' });
+        return true;
+      }
+      const now = Date.now();
+      if (req.method === 'GET') {
+        const curPrefs = readPetPrefs();
+        const macHostReady = process.platform === 'darwin' && fs.existsSync(path.resolve(settings.root, 'antigravity-gemini-pet', 'core', 'macos-desktop-pet.js'));
+        send(200, {
+          ok: true,
+          state: {
+            workState: petRuntimeState.workState,
+            command: petRuntimeState.command,
+            desktopActive: petRuntimeState.desktopHeartbeatAt > 0 && (now - petRuntimeState.desktopHeartbeatAt) < 7000,
+            hostReady: (petRuntimeState.hostHeartbeatAt > 0 && (now - petRuntimeState.hostHeartbeatAt) < 15000) || macHostReady,
+            hostPlatform: petRuntimeState.hostPlatform,
+            prefsVersion: petRuntimeState.prefsVersion,
+            prefs: curPrefs,
+          },
+        });
+        return true;
+      }
+      if (req.method !== 'POST') {
+        send(405, { ok: false, error: 'Method not allowed' });
+        return true;
+      }
+      const body = await readJsonBody(req, 16384, 'Pet state');
+      if (body.role === 'host') {
+        if (body.hostReady !== false) petRuntimeState.hostHeartbeatAt = now;
+        if (typeof body.platform === 'string' && body.platform.length <= 24) petRuntimeState.hostPlatform = body.platform;
+      } else if (body.role === 'desktop') {
+        petRuntimeState.desktopHeartbeatAt = body.desktopActive === false ? 0 : now;
+      } else {
+        if (typeof body.workState === 'string' && PET_WORK_STATES.has(body.workState)) {
+          petRuntimeState.workState = body.workState;
+        }
+        if (body.command && typeof body.command === 'object' && PET_CMD_TYPES.has(body.command.type)) {
+          petRuntimeState.commandSeq += 1;
+          const payload = body.command.payload && typeof body.command.payload === 'object' ? {
+            id: typeof body.command.payload.id === 'string' && PET_ACTION_KEY_RE.test(body.command.payload.id) ? body.command.payload.id : undefined,
+            bubbleText: typeof body.command.payload.bubbleText === 'string' ? body.command.payload.bubbleText.slice(0, 140) : undefined,
+            durationMs: Number.isFinite(Number(body.command.payload.durationMs)) ? Math.max(1000, Math.min(20000, Number(body.command.payload.durationMs))) : undefined,
+          } : {};
+          petRuntimeState.command = {
+            seq: petRuntimeState.commandSeq,
+            type: body.command.type,
+            payload,
+            at: now,
+          };
+        }
+      }
+      send(200, {
+        ok: true,
+        state: {
+          workState: petRuntimeState.workState,
+          command: petRuntimeState.command,
+          desktopActive: petRuntimeState.desktopHeartbeatAt > 0 && (now - petRuntimeState.desktopHeartbeatAt) < 7000,
+          hostReady: (petRuntimeState.hostHeartbeatAt > 0 && (now - petRuntimeState.hostHeartbeatAt) < 15000) || process.platform === 'darwin',
+          prefsVersion: petRuntimeState.prefsVersion,
+        },
+      });
+      return true;
+    }
+
+    // 10.8 Gemini 娘独立桌面悬浮窗 HTML 入口（同源加载 pet-assets / pet-prefs / pet-state）
+    if (pathname === '/api/suite/pet-desktop-html') {
+      const cur = settings.readSettings();
+      const htmlPath = path.resolve(settings.root, 'antigravity-gemini-pet', 'core', 'desktop-pet.html');
+      if (!settings.isModuleInstalled('geminiPet', cur) || !fs.existsSync(htmlPath)) {
+        send(501, { ok: false, error: 'Gemini 娘桌面悬浮窗页面未安装', module: 'geminiPet' });
+        return true;
+      }
+      if (!cur.geminiPet) {
+        send(403, { ok: false, error: 'Gemini 娘桌面宠物已在控制中心关闭', module: 'geminiPet' });
+        return true;
+      }
+      if (req.method !== 'GET' && req.method !== 'HEAD') {
+        send(405, { ok: false, error: 'Method not allowed' });
+        return true;
+      }
+      const html = fs.readFileSync(htmlPath, 'utf8');
+      res.writeHead(200, {
+        ...baseHeaders,
+        'Content-Type': 'text/html; charset=utf-8',
+        'X-Content-Type-Options': 'nosniff',
+      });
+      if (req.method === 'HEAD') res.end();
+      else res.end(html);
       return true;
     }
 
@@ -846,7 +1017,10 @@ export async function handleSuiteApi(req, res, pathname) {
         }
       }
     }
-    send(200, { ok: true, settings: settings.writeSettings(patch) });
+    const updated = settings.writeSettings(patch);
+    if (patch.geminiPet === false) stopMacDesktopPet();
+    else if (patch.geminiPet === true) syncMacDesktopPet(readPetPrefs(), updated);
+    send(200, { ok: true, settings: updated });
   } catch (error) {
     const code = Number.isInteger(error?.statusCode) ? error.statusCode : 400;
     send(code, { ok: false, error: error.message });

@@ -59,7 +59,7 @@ async function injectLiveViaCdp(options = {}) {
     const cssHash = crypto.createHash('sha256').update(css).digest('hex');
     const bundleId = JSON.parse(bundle.match(/window\.__agyRendererBundleId===("[^"]+")/)[1]);
     let injected = 0, present = 0, recovered = 0;
-    for (const target of endpoint.targets.filter(t => t.type === 'page' && /^https?:\/\/127\.0\.0\.1(?::|\/)/.test(t.url || ''))) {
+    for (const target of endpoint.targets.filter(t => t.type === 'page' && /^https?:\/\/127\.0\.0\.1(?::|\/)/.test(t.url || '') && !String(t.url || '').includes('/api/suite/pet-desktop-html'))) {
         const socket = new WebSocket(target.webSocketDebuggerUrl);
         const pending = new Map();
         let sequence = 0;

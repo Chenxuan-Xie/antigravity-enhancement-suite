@@ -15,7 +15,7 @@ async function probe(port) {
         if (!version.webSocketDebuggerUrl || !/Electron|Chrome/i.test(version.Browser || '')) return null;
         const targets = await fetch(base + '/json', { signal: AbortSignal.timeout(1000) }).then(r => r.json());
         if (!Array.isArray(targets)) return null;
-        const pages = targets.filter(t => t.type === 'page' && /^https?:\/\/127\.0\.0\.1(?::|\/)/.test(t.url || ''));
+        const pages = targets.filter(t => t.type === 'page' && /^https?:\/\/127\.0\.0\.1(?::|\/)/.test(t.url || '') && !String(t.url || '').includes('/api/suite/pet-desktop-html'));
         if (!pages.length) return null;
         return { port: Number(port), browserWebSocketUrl: version.webSocketDebuggerUrl, targets };
     } catch { return null; }
@@ -101,6 +101,9 @@ async function discoverCdp(options = {}) {
 function isCommittedAppFrame(frame, targetUrl) {
     try {
         const target = new URL(targetUrl), current = new URL(frame.url);
+        if (target.pathname.includes('/api/suite/pet-desktop-html') || current.pathname.includes('/api/suite/pet-desktop-html')) {
+            return false;
+        }
         return ['http:', 'https:'].includes(target.protocol) && target.hostname === '127.0.0.1' &&
             current.origin === target.origin && frame.securityOrigin === target.origin &&
             !!frame.loaderId && frame.mimeType === 'text/html';

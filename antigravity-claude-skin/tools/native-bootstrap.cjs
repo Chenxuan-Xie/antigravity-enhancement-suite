@@ -343,6 +343,7 @@ function injectSkinAndI18nIntoWindow(win) {
 // 4. Intercept every BrowserWindow creation for zero-flash titleBarOverlay + Skin & CN DOM injection
 electron.app.on("browser-window-created", (_event, win) => {
   try {
+    if (win.__agyDesktopPetWindow || win.getTitle?.() === "__AGY_DESKTOP_PET__") return;
     if (process.platform === "win32" && typeof win.setTitleBarOverlay === "function") {
       const origSetOverlay = win.setTitleBarOverlay.bind(win);
       win.setTitleBarOverlay = function (options) {
@@ -368,13 +369,32 @@ electron.app.on("browser-window-created", (_event, win) => {
   }
 });
 
+// 4.5 Optional Gemini-chan Transparent Desktop Floating Window Host (default OFF via pet-prefs.desktopFloat)
+let desktopPetManager = null;
+try {
+  const desktopPetModPath = path.resolve(SKIN_ROOT, "..", "antigravity-gemini-pet", "core", "desktop-window.cjs");
+  if (fs.existsSync(desktopPetModPath)) {
+    const { createDesktopPetManager } = require(desktopPetModPath);
+    desktopPetManager = createDesktopPetManager({
+      electron,
+      suiteRoot: path.resolve(SKIN_ROOT, ".."),
+      readSettings: flags,
+    });
+    desktopPetManager.start();
+  }
+} catch (err) {
+  console.error("[GeminiPet] Desktop window manager warning:", err);
+}
+
 // 5. Self-heal hook on app quit (if an in-app update modified resources, re-ensure hook before exit)
 let lastFlags = JSON.stringify(flags());
 const suiteTimer = setInterval(() => {
   try {
     const next=JSON.stringify(flags());if(next===lastFlags)return;lastFlags=next;
+    desktopPetManager?.sync?.(true);
     const menu=electron.Menu.getApplicationMenu();if(menu)electron.Menu.setApplicationMenu(menu);
     for(const win of electron.BrowserWindow.getAllWindows()) {
+      if (win.__agyDesktopPetWindow || win.getTitle?.() === "__AGY_DESKTOP_PET__") continue;
       if(win.__agyOriginalOverlay)win.setTitleBarOverlay(win.__agyOriginalOverlay);
       if(flags().skin)win.setBackgroundColor?.(startup.skinPalette(flags(),electron.nativeTheme?.shouldUseDarkColors).background);
       if(!flags().skin&&win.__agyOriginalBackground)win.setBackgroundColor?.(win.__agyOriginalBackground);
@@ -383,6 +403,7 @@ const suiteTimer = setInterval(() => {
   }catch(error){console.warn('[Suite]',error.message);}
 },2000);suiteTimer.unref?.();
 electron.app.on("will-quit", () => {
+  try { desktopPetManager?.dispose?.(); } catch (_) {}
   try {
     if (!fs.existsSync(path.join(HOOK_DIR, "index.js")) && fs.existsSync(INSTALL_CORE_PATH)) {
       const { installNativeAppHook } = require(INSTALL_CORE_PATH);

@@ -1,0 +1,588 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>__AGY_DESKTOP_PET__</title>
+  <style>
+    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: transparent !important;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    #shell {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-end;
+      padding-bottom: 12px;
+      pointer-events: none;
+    }
+    #bubble {
+      max-width: 224px;
+      margin-bottom: 6px;
+      padding: 6px 10px;
+      border-radius: 12px;
+      font-size: 11.5px;
+      line-height: 1.42;
+      color: #2f234b;
+      background: rgba(252, 248, 255, var(--bubble-alpha, 0.88));
+      border: 1px solid rgba(182, 152, 232, 0.45);
+      box-shadow: 0 6px 18px rgba(34, 18, 76, 0.18);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      text-align: center;
+      word-break: break-word;
+      opacity: 0;
+      transform: translateY(6px) scale(0.95);
+      transition: opacity 0.2s ease, transform 0.2s ease;
+      pointer-events: none;
+    }
+    #bubble.show {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+      pointer-events: auto;
+    }
+    body.bubbles-off #bubble { display: none !important; }
+    body.dnd-mode #stage { opacity: 0.56; filter: saturate(0.75); }
+    #stage {
+      position: relative;
+      width: var(--size-px, 96px);
+      height: var(--size-px, 96px);
+      cursor: grab;
+      pointer-events: auto;
+      transition: opacity 0.2s ease, transform 0.16s ease;
+    }
+    #stage.dragging {
+      cursor: grabbing;
+      transform: scale(1.04);
+    }
+    .slot {
+      position: absolute;
+      inset: 0;
+      overflow: visible;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.14s ease;
+    }
+    .slot.front { opacity: 1; }
+    .media {
+      position: absolute;
+      left: 0;
+      top: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      pointer-events: none;
+      display: none;
+    }
+    .media.active { display: block; }
+    video.media.wide16x9 {
+      width: 177.78%;
+      height: 100%;
+      left: -38.89%;
+      max-width: none;
+    }
+    #fallback {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 38px;
+      pointer-events: none;
+    }
+    #fallback.hidden { display: none; }
+    #mac-menu {
+      position: fixed;
+      left: 50%;
+      bottom: 8px;
+      transform: translateX(-50%);
+      display: none;
+      gap: 4px;
+      padding: 5px 7px;
+      border-radius: 999px;
+      background: rgba(34, 24, 58, 0.9);
+      border: 1px solid rgba(214, 188, 255, 0.35);
+      box-shadow: 0 8px 22px rgba(0, 0, 0, 0.35);
+      pointer-events: auto;
+      z-index: 20;
+      white-space: nowrap;
+    }
+    #mac-menu.open { display: flex; }
+    #mac-menu button {
+      border: 0;
+      background: rgba(255, 255, 255, 0.1);
+      color: #f6f0ff;
+      font-size: 11px;
+      padding: 3px 8px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+    #mac-menu button:hover { background: rgba(217, 119, 87, 0.72); }
+  </style>
+</head>
+<body>
+  <div id="shell">
+    <div id="bubble" role="status" aria-live="polite"></div>
+    <div id="stage" title="左键拖动可自由放置于桌面任意位置 · 右键打开菜单">
+      <div class="slot front" data-slot="0">
+        <img class="media" alt="Gemini-chan" draggable="false" />
+        <video class="media" muted loop playsinline preload="auto"></video>
+      </div>
+      <div class="slot" data-slot="1">
+        <img class="media" alt="Gemini-chan" draggable="false" />
+        <video class="media" muted loop playsinline preload="auto"></video>
+      </div>
+      <div id="fallback">🐾</div>
+    </div>
+    <div id="mac-menu">
+      <button type="button" data-act="pat">♥ 互动</button>
+      <button type="button" data-act="roll">🎲 动作</button>
+      <button type="button" data-act="return">🏠 回应用</button>
+    </div>
+  </div>
+  <script>
+    (() => {
+      const params = new URLSearchParams(location.search);
+      const isDarwin = params.get('platform') === 'darwin' || window.agyDesktopPet?.platform === 'darwin';
+      const bridge = window.agyDesktopPet || null;
+      const stageEl = document.getElementById('stage');
+      const bubbleEl = document.getElementById('bubble');
+      const fallbackEl = document.getElementById('fallback');
+      const macMenuEl = document.getElementById('mac-menu');
+      const slots = [...document.querySelectorAll('.slot')].map((wrap) => {
+        const video = wrap.querySelector('video');
+        video.addEventListener('loadedmetadata', () => {
+          if (video.videoWidth > video.videoHeight * 1.3) video.classList.add('wide16x9');
+          else video.classList.remove('wide16x9');
+        });
+        return { wrap, img: wrap.querySelector('img'), video };
+      });
+
+      const CLICK_ACTIONS = ['click_happy', 'click_shy', 'click_tsundere', 'click_tickle', 'click_wave'];
+      const ACTION_LABELS = {
+        idle: '✦ 待机中',
+        drag: '🖐️ 哇呀~ 要带我去桌面哪里呀',
+        click_happy: '♥ 嘿嘿，开心跃动喵~',
+        click_shy: '😳 哎呀，不要突然戳人家啦',
+        click_tsundere: '💢 哼！才不是想陪你在桌面上班呢',
+        click_tickle: '😆 哈哈哈哈好痒喵~',
+        click_wave: '👋 主人加油！我在桌面上陪着你~',
+        eat_token: '⭐ 咔嚓咔嚓，Token 真好吃~',
+        fireworks: '🎆 砰砰~ 桌面星光烟花送给你！',
+        work_think: '🧠 Antigravity 正在深度思考中…',
+        work_tool: '🔧 Antigravity 正在执行工具…',
+        work_wait: '⏳ 等待审批或回复中…',
+        work_success: '🏆 任务完成啦！主人真棒~',
+        work_error: '🌧️ 遇到一点小状况，快看看吧',
+      };
+
+      let prefs = {
+        sizePx: 96,
+        showBubbles: true,
+        bubbleOpacity: 0.86,
+        useWebm: true,
+        soundEnabled: true,
+        soundVolume: 0.32,
+        dndMode: false,
+        autoReact: true,
+        randomEnabled: true,
+        randomAllAvailable: true,
+        randomIntervalSec: 48,
+        randomPool: {},
+        desktopFloat: true,
+        desktopAlwaysOnTop: true,
+      };
+      let manifest = { sprites: {}, webm: {}, sounds: {} };
+      let blobUrls = new Map();
+      let frontSlot = 0;
+      let shownKey = '';
+      let workState = 'idle';
+      let overrideAction = null;
+      let overrideUntil = 0;
+      let lastCommandSeq = 0;
+      let lastPrefsVersion = -1;
+      let bubbleTimer = null;
+      let nextRandomAt = Date.now() + 26000;
+      let isDragging = false;
+      let dragMoved = false;
+      let dragStartX = 0;
+      let dragStartY = 0;
+      let lastIgnoreState = null;
+
+      function postJson(url, body) {
+        return fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+          keepalive: true,
+        }).catch(() => {});
+      }
+
+      function setIgnoreMouse(ignore) {
+        if (!bridge?.setIgnoreMouse) return;
+        const val = Boolean(ignore) && !isDragging;
+        if (lastIgnoreState === val) return;
+        lastIgnoreState = val;
+        bridge.setIgnoreMouse(val);
+      }
+
+      function hitTestInteractive(clientX, clientY) {
+        const rects = [stageEl.getBoundingClientRect()];
+        if (bubbleEl.classList.contains('show')) rects.push(bubbleEl.getBoundingClientRect());
+        if (macMenuEl.classList.contains('open')) rects.push(macMenuEl.getBoundingClientRect());
+        for (const r of rects) {
+          if (clientX >= r.left - 4 && clientX <= r.right + 4 && clientY >= r.top - 4 && clientY <= r.bottom + 4) {
+            return true;
+          }
+        }
+        return false;
+      }
+
+      function showBubble(text, ms = 3200) {
+        if (!text || prefs.showBubbles === false || prefs.dndMode) return;
+        clearTimeout(bubbleTimer);
+        bubbleEl.textContent = text;
+        bubbleEl.classList.add('show');
+        bubbleTimer = setTimeout(() => {
+          bubbleEl.classList.remove('show');
+        }, ms);
+      }
+
+      function playSound(name) {
+        if (!prefs.soundEnabled || prefs.dndMode) return;
+        const url = manifest.sounds?.[name];
+        if (!url) return;
+        try {
+          const audio = new Audio(url);
+          audio.volume = Math.max(0.05, Math.min(1, Number(prefs.soundVolume) || 0.32));
+          audio.play().catch(() => {});
+        } catch {}
+      }
+
+      async function getBlobUrl(relUrl) {
+        if (!relUrl) return '';
+        if (blobUrls.has(relUrl)) return blobUrls.get(relUrl);
+        try {
+          const res = await fetch(relUrl);
+          if (!res.ok) return '';
+          const b = await res.blob();
+          const u = URL.createObjectURL(b);
+          blobUrls.set(relUrl, u);
+          return u;
+        } catch {
+          return '';
+        }
+      }
+
+      function resolveDesiredAction() {
+        if (isDragging) return 'drag';
+        if (overrideAction && Date.now() < overrideUntil) return overrideAction;
+        overrideAction = null;
+        if (prefs.autoReact && workState && workState !== 'idle') return workState;
+        return 'idle';
+      }
+
+      async function syncVisual(force = false) {
+        const actionId = resolveDesiredAction();
+        const webmRel = prefs.useWebm ? (manifest.webm?.[actionId] || manifest.webm?.idle || '') : '';
+        const spriteRel = manifest.sprites?.[actionId] || manifest.sprites?.idle || '';
+        const targetKey = webmRel ? `w:${webmRel}` : (spriteRel ? `s:${spriteRel}` : 'fallback');
+        if (!force && targetKey === shownKey) return;
+        shownKey = targetKey;
+
+        if (targetKey === 'fallback') {
+          fallbackEl.classList.remove('hidden');
+          return;
+        }
+
+        const nextIdx = 1 - frontSlot;
+        const nextSlot = slots[nextIdx];
+        const curSlot = slots[frontSlot];
+        const blobUrl = await getBlobUrl(webmRel || spriteRel);
+        if (!blobUrl) return;
+
+        if (webmRel) {
+          nextSlot.img.classList.remove('active');
+          nextSlot.video.src = blobUrl;
+          nextSlot.video.classList.add('active');
+          try {
+            await nextSlot.video.play();
+          } catch {
+            // 若部分 WebKit 平台不支持 WebM 透明视频，自动优雅回退到 PNG 立绘
+            if (spriteRel) {
+              const pngUrl = await getBlobUrl(spriteRel);
+              if (pngUrl) {
+                nextSlot.video.classList.remove('active');
+                nextSlot.img.src = pngUrl;
+                nextSlot.img.classList.add('active');
+              }
+            }
+          }
+        } else {
+          nextSlot.video.pause();
+          nextSlot.video.classList.remove('active');
+          nextSlot.img.src = blobUrl;
+          nextSlot.img.classList.add('active');
+        }
+
+        fallbackEl.classList.add('hidden');
+        nextSlot.wrap.classList.add('front');
+        curSlot.wrap.classList.remove('front');
+        try { curSlot.video.pause(); } catch {}
+        frontSlot = nextIdx;
+      }
+
+      function triggerAction(actionId, bubbleText = null, durationMs = 7600) {
+        overrideAction = actionId;
+        overrideUntil = Date.now() + durationMs;
+        syncVisual(true);
+        const msg = bubbleText || ACTION_LABELS[actionId];
+        if (msg) showBubble(msg, 3400);
+        if (actionId === 'eat_token') playSound('nom');
+        else if (actionId === 'work_error' || actionId === 'work_wait') playSound('alert');
+        else if (actionId === 'click_tsundere') playSound('hiss');
+        else if (actionId.startsWith('click_') || actionId === 'fireworks' || actionId === 'work_success') playSound('nya');
+      }
+
+      function triggerRandom(userTriggered = false) {
+        const allWebm = Object.keys(manifest.webm || {}).filter((k) => !['idle', 'drag'].includes(k));
+        const pool = prefs.randomAllAvailable !== false
+          ? allWebm
+          : allWebm.filter((k) => prefs.randomPool?.[k] === true);
+        const list = pool.length ? pool : CLICK_ACTIONS;
+        const pick = list[Math.floor(Math.random() * list.length)] || 'click_happy';
+        triggerAction(pick, userTriggered ? (ACTION_LABELS[pick] || `✦ ${pick}`) : null, 7800);
+      }
+
+      function applyPrefs(next) {
+        if (!next || typeof next !== 'object') return;
+        const sizeChanged = next.sizePx !== prefs.sizePx || next.showBubbles !== prefs.showBubbles;
+        prefs = { ...prefs, ...next };
+        const sz = Math.max(64, Math.min(180, Math.round(Number(prefs.sizePx) || 96)));
+        document.documentElement.style.setProperty('--size-px', `${sz}px`);
+        document.documentElement.style.setProperty('--bubble-alpha', String(prefs.bubbleOpacity ?? 0.86));
+        document.body.classList.toggle('bubbles-off', prefs.showBubbles === false);
+        document.body.classList.toggle('dnd-mode', Boolean(prefs.dndMode));
+        if (prefs.dndMode || prefs.showBubbles === false) bubbleEl.classList.remove('show');
+        if (sizeChanged && bridge?.resizeWindow) {
+          bridge.resizeWindow({ sizePx: sz, showBubbles: prefs.showBubbles !== false, desktopAlwaysOnTop: prefs.desktopAlwaysOnTop !== false });
+        }
+        syncVisual(false);
+      }
+
+      async function savePrefsPatch(patch) {
+        applyPrefs(patch);
+        await postJson('/api/suite/pet-prefs', { prefs: patch });
+      }
+
+      async function scanAssets() {
+        try {
+          const res = await fetch('/api/suite/pet-assets', { cache: 'no-store' });
+          const data = await res.json();
+          if (data?.ok && data.assets) {
+            manifest = data.assets;
+            syncVisual(true);
+          }
+        } catch {}
+      }
+
+      async function pollState() {
+        try {
+          const res = await fetch('/api/suite/pet-state', { cache: 'no-store' });
+          const data = await res.json();
+          if (!data?.ok || !data.state) return;
+          const st = data.state;
+          if (st.prefs && st.prefsVersion !== lastPrefsVersion) {
+            lastPrefsVersion = st.prefsVersion;
+            applyPrefs(st.prefs);
+            if (st.prefs.desktopFloat === false && !bridge) {
+              try { window.close(); } catch {}
+            }
+          }
+          if (st.workState && st.workState !== workState) {
+            const prev = workState;
+            workState = st.workState;
+            if (prefs.autoReact && workState !== 'idle' && prev !== workState) {
+              showBubble(ACTION_LABELS[workState] || '', 3000);
+            }
+            syncVisual(false);
+          }
+          if (st.command && Number(st.command.seq) > lastCommandSeq) {
+            lastCommandSeq = Number(st.command.seq);
+            const cmd = st.command;
+            if (cmd.type === 'playAction' && cmd.payload?.id) {
+              triggerAction(cmd.payload.id, cmd.payload.bubbleText || null, cmd.payload.durationMs || 7600);
+            } else if (cmd.type === 'pat') {
+              const pick = CLICK_ACTIONS[Math.floor(Math.random() * CLICK_ACTIONS.length)];
+              triggerAction(pick);
+            } else if (cmd.type === 'roll') {
+              triggerRandom(true);
+            } else if (cmd.type === 'rescan') {
+              scanAssets();
+            }
+          }
+        } catch {}
+      }
+
+      function sendHeartbeat(active = true) {
+        postJson('/api/suite/pet-state', { role: 'desktop', desktopActive: active });
+      }
+
+      // 鼠标穿透检测（仅 Windows Electron 支持 forward）
+      document.addEventListener('pointermove', (e) => {
+        if (isDragging) {
+          if (!dragMoved && Math.hypot(e.screenX - dragStartX, e.screenY - dragStartY) > 5) {
+            dragMoved = true;
+            stageEl.classList.add('dragging');
+            syncVisual(true);
+          }
+          if (dragMoved) bridge?.moveDrag?.();
+          return;
+        }
+        setIgnoreMouse(!hitTestInteractive(e.clientX, e.clientY));
+      });
+      document.addEventListener('pointerleave', () => {
+        if (!isDragging) setIgnoreMouse(true);
+      });
+
+      // 左键拖动整窗 / 轻点互动 / 双击放烟花
+      stageEl.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0) return;
+        macMenuEl.classList.remove('open');
+        if (!bridge) {
+          // macOS 原生窗口背景可拖动；轻点记录起点用于判定点击互动
+          dragStartX = e.screenX;
+          dragStartY = e.screenY;
+          dragMoved = false;
+          return;
+        }
+        e.preventDefault();
+        isDragging = true;
+        dragMoved = false;
+        dragStartX = e.screenX;
+        dragStartY = e.screenY;
+        setIgnoreMouse(false);
+        bridge.startDrag();
+      });
+      window.addEventListener('pointerup', (e) => {
+        if (e.button !== 0) return;
+        if (!bridge) {
+          if (Math.hypot(e.screenX - dragStartX, e.screenY - dragStartY) <= 5) {
+            const pick = CLICK_ACTIONS[Math.floor(Math.random() * CLICK_ACTIONS.length)];
+            triggerAction(pick);
+          }
+          return;
+        }
+        if (!isDragging) return;
+        isDragging = false;
+        stageEl.classList.remove('dragging');
+        bridge.endDrag();
+        if (!dragMoved) {
+          const pick = CLICK_ACTIONS[Math.floor(Math.random() * CLICK_ACTIONS.length)];
+          triggerAction(pick);
+        } else {
+          syncVisual(true);
+        }
+      });
+      stageEl.addEventListener('dblclick', (e) => {
+        e.preventDefault();
+        triggerAction('fireworks');
+      });
+
+      // 右键菜单
+      stageEl.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (bridge?.showContextMenu) {
+          bridge.showContextMenu({
+            lang: 'zh',
+            sizePx: prefs.sizePx,
+            showBubbles: prefs.showBubbles !== false,
+            dndMode: Boolean(prefs.dndMode),
+            desktopAlwaysOnTop: prefs.desktopAlwaysOnTop !== false,
+          });
+        } else {
+          macMenuEl.classList.toggle('open');
+        }
+      });
+      macMenuEl.querySelectorAll('button').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const act = btn.dataset.act;
+          macMenuEl.classList.remove('open');
+          if (act === 'pat') {
+            const pick = CLICK_ACTIONS[Math.floor(Math.random() * CLICK_ACTIONS.length)];
+            triggerAction(pick);
+          } else if (act === 'roll') {
+            triggerRandom(true);
+          } else if (act === 'return') {
+            savePrefsPatch({ desktopFloat: false });
+          }
+        });
+      });
+
+      if (bridge?.onMenuAction) {
+        bridge.onMenuAction((act) => {
+          if (!act || !act.type) return;
+          if (act.type === 'pat') {
+            const pick = CLICK_ACTIONS[Math.floor(Math.random() * CLICK_ACTIONS.length)];
+            triggerAction(pick);
+          } else if (act.type === 'feed') {
+            triggerAction('eat_token');
+          } else if (act.type === 'roll') {
+            triggerRandom(true);
+          } else if (act.type === 'fireworks') {
+            triggerAction('fireworks');
+          } else if (act.type === 'setSize') {
+            savePrefsPatch({ sizePx: act.sizePx, scalePreset: act.preset || 'custom' });
+          } else if (act.type === 'toggleBubbles') {
+            savePrefsPatch({ showBubbles: Boolean(act.value) });
+          } else if (act.type === 'toggleDnd') {
+            savePrefsPatch({ dndMode: Boolean(act.value) });
+          }
+        });
+      }
+
+      // 初始启动与周期同步
+      (async () => {
+        try {
+          const pRes = await fetch('/api/suite/pet-prefs', { cache: 'no-store' });
+          const pData = await pRes.json();
+          if (pData?.ok && pData.prefs) applyPrefs(pData.prefs);
+        } catch {}
+        await scanAssets();
+        sendHeartbeat(true);
+        showBubble('✨ 已切换到桌面自由悬浮！拖我去桌面任意角落吧，右键可随时回应用~', 4200);
+        if (isDarwin) setIgnoreMouse(false);
+        else setIgnoreMouse(true);
+      })();
+
+      setInterval(() => sendHeartbeat(true), 2500);
+      setInterval(pollState, 600);
+      setInterval(() => {
+        const now = Date.now();
+        if (overrideAction && now >= overrideUntil) {
+          overrideAction = null;
+          syncVisual(false);
+        }
+        if (prefs.randomEnabled && !prefs.dndMode && !isDragging && workState === 'idle' && !overrideAction && now >= nextRandomAt) {
+          const base = Math.max(18, Number(prefs.randomIntervalSec) || 48) * 1000;
+          nextRandomAt = now + base * (0.75 + Math.random() * 0.55);
+          if (Math.random() < 0.78) triggerRandom(false);
+        }
+      }, 900);
+
+      window.addEventListener('pagehide', () => sendHeartbeat(false));
+      window.addEventListener('beforeunload', () => sendHeartbeat(false));
+    })();
+  </script>
+</body>
+</html>
