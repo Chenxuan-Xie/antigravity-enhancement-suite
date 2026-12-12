@@ -13,3 +13,5 @@ description: 管理 Antigravity 中的第三方 Token 中转站 / 自定义 API 
 3. **单独测试连接**：调用 `test_custom_model`。
 4. **同会话切换模型**：调用 `switch_active_model`（`mode: "custom"` 或 `mode: "official"`）。
 5. **打开右侧可视化面板**：可在对话中输出 `<ui-plugin-pill id="api-model-switcher.panel" label="中转模型无缝切换面板" />` 引导用户一键展开右侧管理面板。
+
+> **额度说明**：零官方额度消耗的直连对话需要用户在聊天框左下角模型菜单中选择中转模型（前端直连中转站，不经过 Google 官方模型）；在官方对话中通过 MCP 工具 `chat_with_custom_model` 代调属于 Agent 协同模式，本轮调度仍会消耗官方模型额度。

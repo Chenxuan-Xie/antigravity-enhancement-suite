@@ -51,9 +51,12 @@ if (process.env.ANTIGRAVITY_SIDECAR_WEB_PORT) {
             let payload;
             res.writeHead = code => { status = code; res.headersSent = true; };
             res.end = body => { payload = body; res.writableEnded = true; };
-            const params = new URLSearchParams({ conversationId: data.conversationId || app.config.conversationId || 'auto' });
+            const effectiveData = (method !== 'GET' && data && typeof data === 'object' && !data.conversationId && app.config.conversationId)
+                ? { ...data, conversationId: app.config.conversationId }
+                : data;
+            const params = new URLSearchParams({ conversationId: effectiveData?.conversationId || app.config.conversationId || 'auto' });
             const handled = handleModelApiRequest(req, res, route, params);
-            req.end(method === 'GET' ? '' : JSON.stringify(data));
+            req.end(method === 'GET' ? '' : JSON.stringify(effectiveData));
             await handled;
             return new Response(payload || '{}', { status, contentType: 'application/json; charset=utf-8' });
         }, method);

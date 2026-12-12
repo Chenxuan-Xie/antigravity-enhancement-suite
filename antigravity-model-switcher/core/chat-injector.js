@@ -663,29 +663,91 @@
             handler.__agyAdapted = true;
             nativeAdapterCleanups.push(() => { handler.getRevertPreviews = preview; handler.revertToIndex = revert; delete handler.__agyAdapted; });
         }
-        if (render?.sendMessage && !render.__agySendAdapted) {
-            const send = render.sendMessage;
-            render.sendMessage = async message => {
-                if (state.activeMode !== 'custom') {
-                    if (state.bridge?.conversationId === message.cascadeId && state.bridge.unsyncedCustomCount > 0) {
-                        const consumed = await apiFetch('/bridge/consume', { method: 'POST', body: { conversationId: message.cascadeId, markAsSynced: false } });
-                        if (consumed.bridgeBlock) message = { ...message, items: [...(message.items || []), { chunk: { case: 'text', value: consumed.bridgeBlock } }] };
-                    }
-                    return send(message);
-                }
-                const prompt = (message.items || []).filter(item => item.chunk?.case === 'text').map(item => item.chunk.value).join('\n');
-                const editor = document.querySelector('[data-lexical-editor="true"]');
-                await executeDirectCustomChat(prompt, editor);
-            };
-            render.__agySendAdapted = true;
-            nativeAdapterCleanups.push(() => { render.sendMessage = send; delete render.__agySendAdapted; });
-        }
+        adaptNativeSendService(context);
         const exchanges = collectNativeExchanges(cid);
         publishNativeProjection(entry);
         if (exchanges.length) {
             document.querySelectorAll('.agy-ms-custom-turn-group, #agy-ms-startpage-chat-log').forEach(element => element.remove());
         }
         return true;
+    }
+
+    function extractNativeRequestText(request) {
+        const items = Array.isArray(request?.items) ? request.items : [];
+        return items
+            .map(item => {
+                if (item?.chunk?.case === 'text') return String(item.chunk.value || '');
+                if (typeof item?.text === 'string') return item.text;
+                return '';
+            })
+            .filter(Boolean)
+            .join('\n')
+            .trim();
+    }
+
+    function isOfficialOnlyNativeRequest(request) {
+        if (!request || typeof request !== 'object') return false;
+        if (request.cascadeConfig?.mode === 'help') return true;
+        const items = Array.isArray(request.items) ? request.items : [];
+        for (const item of items) {
+            const chunk = item?.chunk;
+            if (!chunk) continue;
+            if (chunk.case === 'text' && typeof chunk.value === 'string') {
+                if (/\]\([^)]*;slashCommand\)/.test(chunk.value)) return true;
+                if (chunk.value.startsWith("Wait for the user's first request.")) return true;
+            }
+            if (chunk.case === 'contextScopeItem' && chunk.value && typeof chunk.value === 'object') {
+                const rawData = chunk.value.scope?.case === 'slashCommand' || chunk.value.slashCommand;
+                if (rawData) return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * 纵深防御：同时在 render.sendMessage 与 service.sendUserCascadeMessage 层兜底拦截，
+     * 确保无论通过哪种原生提交入口（快捷键、发送按钮右键菜单、首页启动、语音提交等），
+     * 只要处于自定义中转模式，绝不会漏发给 Google 官方接口扣除官方账号额度。
+     */
+    function adaptNativeSendService(existingContext = null) {
+        const context = existingContext || nativeContext();
+        const render = context.render;
+        if (render?.sendMessage && !render.__agySendAdapted) {
+            const send = render.sendMessage;
+            render.sendMessage = async message => {
+                if (replayingOfficial || state.activeMode !== 'custom' || !getActiveModelObj() || isOfficialOnlyNativeRequest(message)) {
+                    if (state.activeMode !== 'custom' && state.bridge?.conversationId === message?.cascadeId && state.bridge.unsyncedCustomCount > 0) {
+                        const consumed = await apiFetch('/bridge/consume', { method: 'POST', body: { conversationId: message.cascadeId, markAsSynced: false } });
+                        if (consumed.bridgeBlock) message = { ...message, items: [...(message.items || []), { chunk: { case: 'text', value: consumed.bridgeBlock } }] };
+                    }
+                    return send(message);
+                }
+                const prompt = extractNativeRequestText(message);
+                const editor = document.querySelector('div[data-lexical-editor="true"][contenteditable="true"]') || document.querySelector('[data-lexical-editor="true"]');
+                if (!state.isSendingCustomChat && !nativeCreation && prompt) {
+                    await executeDirectCustomChat(prompt, editor);
+                }
+            };
+            render.__agySendAdapted = true;
+            nativeAdapterCleanups.push(() => { render.sendMessage = send; delete render.__agySendAdapted; });
+        }
+        const service = context.service;
+        if (service?.sendUserCascadeMessage && !service.__agySendCascadeAdapted) {
+            const originalSend = service.sendUserCascadeMessage;
+            service.sendUserCascadeMessage = async function (request, ...rest) {
+                if (disposed || replayingOfficial || state.activeMode !== 'custom' || !getActiveModelObj() || isOfficialOnlyNativeRequest(request)) {
+                    return originalSend.call(this, request, ...rest);
+                }
+                const prompt = extractNativeRequestText(request);
+                const editor = document.querySelector('div[data-lexical-editor="true"][contenteditable="true"]') || document.querySelector('[data-lexical-editor="true"]');
+                if (!state.isSendingCustomChat && !nativeCreation && prompt) {
+                    executeDirectCustomChat(prompt, editor);
+                }
+                return {};
+            };
+            service.__agySendCascadeAdapted = true;
+            nativeAdapterCleanups.push(() => { service.sendUserCascadeMessage = originalSend; delete service.__agySendCascadeAdapted; });
+        }
     }
     const nativeListenerCleanups = [];
     function pruneDisconnectedNativeListeners() {
@@ -899,7 +961,7 @@
         const selectionVersion = selectionSequence;
         try {
             const cid = getActiveConversationId();
-            const data = await apiFetch(`?conversationId=${encodeURIComponent(cid)}`);
+            const data = await apiFetch(`?conversationId=${encodeURIComponent(cid)}&client=renderer`);
             if (disposed || selectionPending || selectionVersion !== selectionSequence || sequence !== refreshSequence || cid !== getActiveConversationId()) return;
             if (data && data.ok) {
                 state.activeMode = data.activeMode || 'official';
@@ -1748,7 +1810,9 @@
                 if (menu && row.getAttribute('data-agy-model-id') !== menu.getAttribute('data-agy-model-id')) closeReasoningMenu(panel);
             };
             const onOfficialItemClick = async event => {
-                const row = event.target instanceof Element ? event.target.closest('div[role="menuitem"]:not([data-agy-custom-item="true"])') : null;
+                const row = event.target instanceof Element
+                    ? event.target.closest('[role="menuitem"]:not([data-agy-custom-item="true"]), [role="menuitemradio"]:not([data-agy-effort]), [data-testid="model-selector-effort-group-row"], [data-testid="model-selector-orchestrator"]')
+                    : null;
                 if (!row || !panel.contains(row)) return;
                 closeReasoningMenu(panel);
                 if (state.activeMode !== 'official') {
@@ -2179,7 +2243,20 @@
             if(discoverySignature!==JSON.stringify([draft.providerId,draft.baseUrl,draft.apiKey,draft.protocol])){bannerEl.textContent='连接信息已改变，请重新拉取模型列表';return;}
             if(!selectedModels.size){bannerEl.textContent='请先勾选模型';return;}
             importBtn.disabled=true;
-            try{await apiFetch('/import',{method:'POST',body:{...draft,id:undefined,modelIds:[...selectedModels]}});await refreshState();openModelManagerModal(null);}
+            try{
+                const res = await apiFetch('/import',{method:'POST',body:{...draft,id:undefined,modelIds:[...selectedModels],conversationId:getActiveConversationId()}});
+                await refreshState();
+                openModelManagerModal(null);
+                const newModal = document.querySelector('#agy-model-manager-backdrop .agy-ms-modal');
+                const b = newModal?.querySelector('#agy-ms-test-result-banner');
+                if (b && res?.ok) {
+                    b.className = 'agy-ms-test-banner ok';
+                    const activeObj = getActiveModelObj();
+                    b.innerHTML = res.activated && activeObj
+                        ? `✅ 已导入 <b>${res.models?.length || 0}</b> 个模型并自动切换至 <b>${escapeHtml(activeObj.name)}</b>！现在发送消息将直连中转站（不消耗 Google 官方额度）。`
+                        : `✅ 已导入 <b>${res.models?.length || 0}</b> 个模型！可在下方列表点击「选用」或在聊天框左下角模型菜单切换。`;
+                }
+            }
             catch(error){bannerEl.className='agy-ms-test-banner err';bannerEl.textContent=error.message;}
             finally{importBtn.disabled=false;}
         });
@@ -2234,7 +2311,7 @@
             try {
                 const res = await apiFetch('/save', {
                     method: 'POST',
-                    body: { ...draft, autoActivate: true }
+                    body: { ...draft, autoActivate: true, conversationId: getActiveConversationId() }
                 });
                 if (!res || !res.ok) {
                     bannerEl.className = 'agy-ms-test-banner err';
@@ -2550,20 +2627,54 @@
     }
 
     function isVisibleElement(element) {
-        return Boolean(element && element.isConnected && element.getClientRects().length);
+        if (!element || !element.isConnected) return false;
+        try {
+            const style = getComputedStyle(element);
+            if (style.display === 'none' || style.visibility === 'hidden' || style.visibility === 'collapse' || parseFloat(style.opacity) === 0) {
+                return false;
+            }
+        } catch {}
+        if (!element.getClientRects().length) return false;
+        const rect = element.getBoundingClientRect();
+        return rect.width > 0 && rect.height > 0;
     }
 
     /**
      * 原生输入框的 / 动作菜单和 @ 上下文菜单都由 Lexical typeahead 渲染。
-     * 菜单刚打开、仍在搜索时可能只有 role=listbox、还没有 role=option；此时按回车
-     * 必须交给原生菜单处理，不能被中转提交逻辑截走。
+     * 注意：Antigravity 2.38+ 会长期在 document.body 下挂载空的 0×0 `<div role="listbox" aria-label="自动补全菜单" style="display:block;position:absolute"></div>`
+     * 门户节点（其 getClientRects().length 仍为 1 但 width/height 为 0 且无子元素）；
+     * 因此必须严格校验非零可见尺寸与实际子内容，绝不可因空门户节点或无关下拉框而永久屏蔽中转拦截！
      */
+    const UNRELATED_LISTBOX_TESTIDS = new Set([
+        'browser-autocomplete-dropdown',
+        'webview-device-chooser-list',
+        'dictation-languages-popover',
+    ]);
     function isNativeComposerMenuOpen(editorEl) {
         if (editorEl?.getAttribute?.('aria-expanded') === 'true') return true;
-        if (isVisibleElement(document.querySelector('[data-mention-menu]'))) return true;
-        if (isVisibleElement(document.querySelector('[role="listbox"]'))) return true;
-        for (const menu of document.querySelectorAll('[role="menu"], [role="dialog"]')) {
+        for (const mention of document.querySelectorAll('[data-mention-menu], [data-chat-mention-menu], [data-testid="chat-mention-menu"]')) {
+            if (isVisibleElement(mention)) return true;
+        }
+        const controlledIds = `${editorEl?.getAttribute?.('aria-controls') || ''} ${editorEl?.getAttribute?.('aria-owns') || ''}`.trim().split(/\s+/).filter(Boolean);
+        for (const id of controlledIds) {
+            const controlled = document.getElementById(id);
+            if (controlled && isVisibleElement(controlled) && controlled.childElementCount > 0) return true;
+        }
+        const composerBox = editorEl ? findComposerBox(editorEl) : null;
+        for (const lb of document.querySelectorAll('[role="listbox"]')) {
+            if (!isVisibleElement(lb)) continue;
+            if (lb.childElementCount === 0 && !(lb.textContent || '').trim()) continue;
+            const testid = lb.getAttribute('data-testid') || '';
+            if (UNRELATED_LISTBOX_TESTIDS.has(testid)) continue;
+            const label = (lb.getAttribute('aria-label') || '').toLowerCase();
+            if (label.includes('address bar') || label.includes('dictation') || label.includes('workspace folder')) continue;
+            if ((composerBox && composerBox.contains(lb)) || lb.querySelector('[role="option"]') || /typeahead|mention|自动补全/.test(label)) {
+                return true;
+            }
+        }
+        for (const menu of document.querySelectorAll('[role="menu"]')) {
             if (!isVisibleElement(menu)) continue;
+            if (menu.closest('.agy-ms-modal-backdrop, #agy-suite-backdrop, #agy-composer-overflow-menu')) continue;
             if (menu.querySelector('[role="menuitem"], [role="option"], [role="menuitemradio"]')) return true;
         }
         return false;
@@ -3667,10 +3778,11 @@
     }
 
     /**
-     * 统一处理聊天框消息提交（支持 Lexical Enter 最高优先级拦截与点击发送按钮两种方式）
+     * 统一处理聊天框消息提交（支持 Lexical Enter / Ctrl+Enter / Cmd+Enter / Alt+Enter 最高优先级拦截与点击发送按钮两种方式）
      * 切回官方时仅在提交前附带待同步记录；官方 transcript 确认后再标记同步。
      */
-    function handleOutgoingComposerSubmit(e, editorEl) {
+    function handleOutgoingComposerSubmit(e, editorEl, options = {}) {
+        const fromKeyboard = options.fromKeyboard !== false;
         if (replayingOfficial) return false;
         const blockEvent = () => {
             e?.preventDefault?.();
@@ -3687,8 +3799,8 @@
 
         if (!rawPrompt && attachedImages.length === 0) return false;
 
-        // 原生 / 动作菜单或 @ 上下文菜单打开时，回车属于菜单选择，不能提交消息。
-        if (isNativeComposerMenuOpen(editorEl)) return false;
+        // 仅键盘回车时需要避让原生 / 动作菜单或 @ 上下文菜单；显式点击「发送按钮」不应被菜单误拦。
+        if (fromKeyboard && isNativeComposerMenuOpen(editorEl)) return false;
 
         // / 命令（浏览器、终端、工作流等）只能由官方 Agent 执行；交给原生提交，
         // 避免把 “[/browser](browser;slashCommand)” 这样的令牌当成普通文本发给中转模型。
@@ -3724,7 +3836,7 @@
                         await new Promise(resolve => setTimeout(resolve, 0));
                         if (!(editorEl.textContent || '').includes('ANTIGRAVITY_BRIDGE_SYNC_END')) throw new Error('编辑器上下文尚未就绪，请重新发送');
                     }
-                    const sendButton = composerBox?.querySelector('button[data-testid="send-button"], button[aria-label="Send message"], button[aria-label="发送消息"]');
+                    const sendButton = composerBox?.querySelector('button[data-testid="send-button"], button[data-tooltip-id="input-send-button-send-tooltip"], button.agy-send-button, button[aria-label="Send message"], button[aria-label="发送消息"]');
                     if (!sendButton || sendButton.disabled) throw new Error('发送按钮尚未就绪，请重新发送');
                     replayingOfficial = true;
                     try { sendButton.click(); } finally { replayingOfficial = false; }
@@ -3740,7 +3852,7 @@
 
     function findComposerBox(startEl) {
         let cur = startEl;
-        for (let i = 0; i < 8 && cur && cur !== document.body; i++) {
+        for (let i = 0; i < 14 && cur && cur !== document.body; i++) {
             if (
                 cur.querySelector &&
                 cur.querySelector('button[data-testid="model-selector-trigger"]') &&
@@ -3753,9 +3865,18 @@
         return null;
     }
 
+    function isComposerSubmitKeyEvent(event) {
+        if (!event) return false;
+        if (event.isComposing || event.keyCode === 229) return false;
+        if (event.key && event.key !== 'Enter') return false;
+        // 纯 Shift+Enter 为换行；普通 Enter、Ctrl+Enter、Cmd+Enter、Alt+Enter、Shift+Ctrl/Cmd+Enter 在 Antigravity 中均会触发提交
+        if (event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey) return false;
+        return true;
+    }
+
     /**
      * 在 Lexical 编辑器实例上注册最高优先级 (COMMAND_PRIORITY_CRITICAL = 4) 的 KEY_ENTER_COMMAND 拦截器，
-     * 确保按回车提交时 100% 优先于 Antigravity 原生提交逻辑执行，绝不误触发官方 Gemini 模型。
+     * 确保按回车（以及 Ctrl+Enter / Cmd+Enter / Alt+Enter）提交时 100% 优先于 Antigravity 原生提交逻辑执行，绝不误触发官方 Gemini 模型。
      */
     const hookedLexicalUnregisters = new Set();
     function bindLexicalEnterInterceptor() {
@@ -3776,14 +3897,14 @@
             const unregister = lex.registerCommand(
                 enterCmd,
                 (event) => {
-                    if (event && (event.shiftKey || event.ctrlKey || event.altKey || event.metaKey || event.isComposing)) {
+                    if (!isComposerSubmitKeyEvent(event)) {
                         return false;
                     }
                     if (isNativeComposerMenuOpen(editorEl)) {
                         return false;
                     }
                     if (!findComposerBox(editorEl)) return false;
-                    return handleOutgoingComposerSubmit(event, editorEl);
+                    return handleOutgoingComposerSubmit(event, editorEl, { fromKeyboard: true });
                 },
                 4 // COMMAND_PRIORITY_CRITICAL
             );
@@ -3796,7 +3917,7 @@
     }
 
     function onGlobalKeyDown(e) {
-        if (e.key !== 'Enter' || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey || e.isComposing) {
+        if (e.key !== 'Enter' || !isComposerSubmitKeyEvent(e)) {
             return;
         }
         const target = e.target;
@@ -3812,15 +3933,15 @@
         if (isNativeComposerMenuOpen(editorEl)) {
             return;
         }
-        if (window.__agyPromptVault?.checkSecretBeforeSend?.(e, composerBox, () => handleOutgoingComposerSubmit(e, editorEl))) {
+        if (window.__agyPromptVault?.checkSecretBeforeSend?.(e, composerBox, () => handleOutgoingComposerSubmit(e, editorEl, { fromKeyboard: true }))) {
             return;
         }
 
-        handleOutgoingComposerSubmit(e, editorEl);
+        handleOutgoingComposerSubmit(e, editorEl, { fromKeyboard: true });
     }
 
     /**
-     * 拦截输入框右下角【发送按钮】(`button[data-testid="send-button"]`) 的 pointerdown / mousedown / click 事件
+     * 拦截输入框右下角【发送按钮】(`button[data-testid="send-button"]`) 的 click 事件
      */
     function onGlobalSendButtonEvent(e) {
         if (e.type !== 'click') return;
@@ -3829,23 +3950,46 @@
         const btn = target.closest('button');
         if (!btn) return;
 
-        if (btn.getAttribute('data-testid') === 'model-selector-trigger' || btn.closest('.no-focus-agent-input')) {
+        if (btn.getAttribute('data-testid') === 'model-selector-trigger') {
             return;
         }
+
+        const ariaLabel = btn.getAttribute('aria-label') || '';
+        const isSendBtn =
+            btn.getAttribute('data-testid') === 'send-button' ||
+            btn.getAttribute('data-tooltip-id') === 'input-send-button-send-tooltip' ||
+            btn.classList.contains('agy-send-button') ||
+            ariaLabel === '发送消息' ||
+            ariaLabel === 'Send message' ||
+            ariaLabel === '发送' ||
+            ariaLabel === 'Send';
+        if (!isSendBtn) return;
 
         const composerBox = findComposerBox(btn);
         if (!composerBox) return;
 
-        const isSendBtn = btn.getAttribute('data-testid') === 'send-button' || btn.getAttribute('aria-label') === '发送消息' || btn.getAttribute('aria-label') === 'Send message';
-        if (!isSendBtn) return;
-
         const editorEl = composerBox.querySelector('div[data-lexical-editor="true"][contenteditable="true"]');
         if (!editorEl) return;
-        if (window.__agyPromptVault?.checkSecretBeforeSend?.(e, composerBox, () => handleOutgoingComposerSubmit(e, editorEl))) {
+        if (window.__agyPromptVault?.checkSecretBeforeSend?.(e, composerBox, () => handleOutgoingComposerSubmit(e, editorEl, { fromKeyboard: false }))) {
             return;
         }
 
-        handleOutgoingComposerSubmit(e, editorEl);
+        handleOutgoingComposerSubmit(e, editorEl, { fromKeyboard: false });
+    }
+
+    /**
+     * 兼容 Antigravity 2.38+ 官方模型思考强度子菜单（Portaled submenu，DOM 不在 model-selector-panel 内部）：
+     * 点击官方子菜单选项时自动切回官方模式，防止界面显示与状态不同步。
+     */
+    function onOfficialPortalItemClick(e) {
+        const target = e.target;
+        if (!target || !(target instanceof Element)) return;
+        if (target.closest('[data-agy-custom-item="true"], .agy-ms-effort-submenu')) return;
+        const officialOption = target.closest('[data-testid="model-selector-effort-option"], [data-testid="orchestrator-picker-default"]');
+        if (!officialOption) return;
+        if (state.activeMode !== 'official') {
+            selectModel('official');
+        }
     }
 
     function syncUsageDisplay() {
@@ -3893,6 +4037,7 @@
         syncComposerFooterUI();
         injectIntoNativeModelSelectorPanel();
         bindLexicalEnterInterceptor();
+        adaptNativeSendService();
         cleanBridgeMarkersInDOM();
         syncPersistedCustomTurnsInChatLog();
         if (!legacyMigration && state.localSessions.length && nativeContext().service) {
@@ -3915,6 +4060,7 @@
     window.addEventListener('click', onNativeCancel, true);
     window.addEventListener('keydown', onGlobalKeyDown, true);
     window.addEventListener('click', onGlobalSendButtonEvent, true);
+    window.addEventListener('click', onOfficialPortalItemClick, true);
     window.addEventListener('paste', onGlobalPaste, true);
     window.addEventListener('drop', onGlobalDrop, true);
     window.addEventListener('change', onGlobalFileInputChange, true);
@@ -3935,6 +4081,7 @@
                 }
                 syncComposerFooterUI();
                 bindLexicalEnterInterceptor();
+                adaptNativeSendService();
                 cleanBridgeMarkersInDOM();
                 // 仅在非活跃流式传输时同步持久化轮次，避免与 React 渲染冲突导致官方轮次消失
                 if (!state.isSendingCustomChat) {
@@ -3975,7 +4122,7 @@
 
     // 暴露全局调试与快捷调用接口
     const switcherApi = {
-        revision: '2026-10-11.14',
+        revision: '2026-12-12.15',
         openModal: openModelManagerModal,
         refreshState,
         syncAllUI,
@@ -4024,6 +4171,7 @@
         window.removeEventListener('click', onNativeCancel, true);
         window.removeEventListener('keydown', onGlobalKeyDown, true);
         window.removeEventListener('click', onGlobalSendButtonEvent, true);
+        window.removeEventListener('click', onOfficialPortalItemClick, true);
         window.removeEventListener('paste', onGlobalPaste, true);
         window.removeEventListener('drop', onGlobalDrop, true);
         window.removeEventListener('change', onGlobalFileInputChange, true);

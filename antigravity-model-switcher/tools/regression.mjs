@@ -204,6 +204,47 @@ try {
         assert.equal(stateB.activeModelId, second.id);
     });
 
+    await check('saving, reasoning selection, and initial batch import update the active conversation instead of snapping back to official', async () => {
+        fresh();
+        const cid = 'issue16-scoped-convo';
+        // 1. First batch import into an empty store auto-activates the first model for both global and current conversation
+        const imported = await callApi('/import', { ...config('gpt-5'), modelIds: ['gpt-5', 'gpt-4o'], conversationId: cid });
+        assert.equal(imported.status, 200);
+        assert.equal(imported.data.activated, true);
+        assert.equal(imported.data.state.activeMode, 'custom');
+        const gpt5Id = imported.data.models[0].id;
+        let scoped = await (await fetch(`${apiUrl}?conversationId=${cid}&client=renderer`)).json();
+        assert.equal(scoped.activeMode, 'custom');
+        assert.equal(scoped.activeModelId, gpt5Id);
+        assert.equal(scoped.rendererConnected, true);
+
+        // 2. Switch conversation to official, then pick reasoning effort with activate=true -> must NOT snap back to official
+        await callApi('/select', { mode: 'official', conversationId: cid });
+        assert.equal((await (await fetch(`${apiUrl}?conversationId=${cid}`)).json()).activeMode, 'official');
+        const reasoned = await callApi('/reasoning', { modelId: gpt5Id, effort: 'high', activate: true, conversationId: cid });
+        assert.equal(reasoned.status, 200);
+        assert.equal(reasoned.data.state.activeMode, 'custom');
+        scoped = await (await fetch(`${apiUrl}?conversationId=${cid}`)).json();
+        assert.equal(scoped.activeMode, 'custom');
+        assert.equal(scoped.activeModelId, gpt5Id);
+
+        // 3. Switch back to official, then save a new model with autoActivate -> must activate for current conversation
+        await callApi('/select', { mode: 'official', conversationId: cid });
+        const saved = await callApi('/save', { ...config('claude-sonnet-4-6', 'anthropic'), autoActivate: true, conversationId: cid });
+        assert.equal(saved.status, 200);
+        assert.equal(saved.data.state.activeMode, 'custom');
+        scoped = await (await fetch(`${apiUrl}?conversationId=${cid}`)).json();
+        assert.equal(scoped.activeMode, 'custom');
+        assert.equal(scoped.activeModelId, saved.data.model.id);
+
+        // 4. Subsequent batch import with explicit autoActivate:false preserves current selection
+        const importedAgain = await callApi('/import', { ...config('gpt-4o'), modelIds: ['gpt-4o-mini'], autoActivate: false, conversationId: cid });
+        assert.equal(importedAgain.status, 200);
+        assert.equal(importedAgain.data.activated, false);
+        scoped = await (await fetch(`${apiUrl}?conversationId=${cid}`)).json();
+        assert.equal(scoped.activeModelId, saved.data.model.id);
+    });
+
     await check('native @ file mentions are expanded into relay context', async () => {
         const mentionFile = path.join(temporary, 'mention-fixture.txt');
         fs.writeFileSync(mentionFile, 'alpha\nbeta\ngamma');

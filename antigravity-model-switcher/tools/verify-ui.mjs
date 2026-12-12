@@ -8,7 +8,7 @@ try {
     const results = await cdp.evaluate(`(async () => {
         const frame = document.createElement('iframe');
         frame.id = 'agy-ms-regression-fixture';
-        frame.style.display = 'none';
+        frame.style.cssText = 'position:fixed;left:-9999px;top:-9999px;width:960px;height:720px;opacity:0;pointer-events:none;border:0;';
         document.body.appendChild(frame);
         const w = frame.contentWindow;
         const d = w.document;
@@ -30,7 +30,7 @@ try {
             { id: 'mdl-a', name: 'Relay A', modelId: 'gpt-6-astra', protocol: 'openai', hasApiKey: true, reasoningEffort:'default',reasoningOptions:[{value:'default',label:'默认'},{value:'low',label:'低'},{value:'medium',label:'中'},{value:'high',label:'高'}] },
             { id: 'mdl-b', name: 'Relay B', modelId: 'claude-test', protocol: 'anthropic', hasApiKey: true }
         ];
-        d.body.innerHTML = '<nav><a href="/" data-testid="new-conversation-button">New</a><a href="/customizations">Settings</a></nav><main class="flex flex-col"><div class="agy-claude-hero-greeting">Welcome</div><section class="contents"><div data-testid="agent-input-box"><div class="flex flex-col bg-card-border"><div class="flex flex-col bg-card"><div data-lexical-editor="true" contenteditable="true"></div><button data-testid="model-selector-trigger">Official</button><button data-testid="send-button">Send</button></div><div>Decoration</div></div></div><div class="agy-claude-starter-pills">Starters</div></section></main><div data-testid="model-selector-panel"><div data-testid="model-selector-header"></div><div class="flex flex-col gap-px"><div role="menuitem" id="official-item">Official</div></div></div>';
+        d.body.innerHTML = '<nav><a href="/" data-testid="new-conversation-button">New</a><a href="/customizations">Settings</a></nav><main class="flex flex-col"><div class="agy-claude-hero-greeting">Welcome</div><section class="contents"><div data-testid="agent-input-box"><div class="flex flex-col bg-card-border"><div class="flex flex-col bg-card"><div data-lexical-editor="true" contenteditable="true"></div><button data-testid="model-selector-trigger">Official</button><button data-testid="send-button">Send</button></div><div>Decoration</div></div></div><div class="agy-claude-starter-pills">Starters</div></section></main><div data-testid="model-selector-panel"><div data-testid="model-selector-header"></div><div class="flex flex-col gap-px"><div role="menuitem" id="official-item">Official</div></div></div><div aria-label="自动补全菜单" role="listbox" style="display: block; position: absolute;"></div>';
         d.querySelector('a[href="/"]').addEventListener('click', event => event.preventDefault());
         const editor = d.querySelector('[data-lexical-editor]');
         // Lexical state stub provides the same update/clear/text interface used by the injector.
@@ -234,7 +234,7 @@ try {
             assert(log.textContent.includes('你好世界'), 'final reply is authoritative even after streaming deltas');
             assert(officialSubmissions === 0 && chatCalls === 1, 'API submit never triggers the native official submit');
             assert(log.querySelector('.agy-ms-custom-turn-group').getAttribute('data-agy-conversation-id') === imageCid, 'rendered API turns retain their owning conversation ID');
-            const dispatchEnter = () => editor.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true }));
+            const dispatchEnter = (mods = {}) => editor.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true, ...mods }));
             const chatsBeforeSlash = chatCalls;
             lexicalNodes = [{ type: 'paragraph', children: [{ type: 'contextScopeItemMention', trigger: '@', value: 'contextScopeItemMention',
                 data: { mentionText: 'goal', data: JSON.stringify({ slashCommand: { info: { name: 'goal', modelFacingText: 'long task' } } }) } }] }];
@@ -252,8 +252,53 @@ try {
             editor.textContent = 'plain relay';
             dispatchEnter();
             await pause(80);
-            assert(chatCalls === chatsBeforeSlash + 1, 'plain enter still submits to the relay model');
+            assert(chatCalls === chatsBeforeSlash + 1 && officialSubmissions === 0, 'plain enter submits to relay even when empty 0x0 Lexical listbox portal is mounted');
             assert(editor.textContent === '' || editor.textContent.includes('plain relay'), 'relay submission handles the composer safely');
+            // Issue #16: Shift+Enter stays newline; Ctrl/Cmd/Alt+Enter MUST intercept to relay (zero official leak)
+            const chatsBeforeMods = chatCalls;
+            editor.textContent = 'shift newline';
+            dispatchEnter({ shiftKey: true });
+            await pause(40);
+            assert(chatCalls === chatsBeforeMods && officialSubmissions === 0, 'Shift+Enter keeps newline behavior and does not submit');
+            for (const [label, mods] of [['Ctrl+Enter', { ctrlKey: true }], ['Cmd+Enter', { metaKey: true }], ['Alt+Enter', { altKey: true }]]) {
+                const beforeMod = chatCalls;
+                editor.textContent = 'shortcut ' + label;
+                dispatchEnter(mods);
+                await pause(80);
+                assert(chatCalls === beforeMod + 1 && officialSubmissions === 0, label + ' intercepts to relay without leaking to official model');
+            }
+            // Real visible populated typeahead listbox pauses Enter but NEVER blocks explicit send-button click
+            const populatedLb = d.createElement('div');
+            populatedLb.setAttribute('role', 'listbox');
+            populatedLb.setAttribute('aria-label', 'Mention suggestions');
+            populatedLb.style.cssText = 'display:block;position:fixed;left:10px;top:10px;width:240px;height:120px;';
+            populatedLb.innerHTML = '<div role="option" style="height:24px;">@file</div>';
+            d.body.appendChild(populatedLb);
+            const chatsBeforePop = chatCalls;
+            editor.textContent = 'pick option';
+            dispatchEnter();
+            await pause(40);
+            assert(chatCalls === chatsBeforePop, 'visible non-empty typeahead listbox lets keyboard Enter select an option');
+            d.querySelector('[data-testid="send-button"]').click();
+            await pause(80);
+            assert(chatCalls === chatsBeforePop + 1 && officialSubmissions === 0, 'clicking send button submits to relay even when a listbox is present');
+            populatedLb.remove();
+            // Defense-in-depth: service.sendUserCascadeMessage guard blocks stray native official RPCs in custom mode
+            let officialRpcCalls = 0;
+            const fakeService = {
+                startCascade: async () => ({}),
+                createAgentStateProviderForConvo: () => null,
+                sendUserCascadeMessage: async () => { officialRpcCalls++; return {}; }
+            };
+            editor.__reactFiberTest = { memoizedProps: { value: fakeService }, return: null };
+            api.syncAllUI();
+            const chatsBeforeRpc = chatCalls;
+            await fakeService.sendUserCascadeMessage({ cascadeId: 'test', items: [{ chunk: { case: 'text', value: 'guard rpc fallback' } }] });
+            await pause(80);
+            assert(officialRpcCalls === 0 && chatCalls === chatsBeforeRpc + 1, 'sendUserCascadeMessage guard prevents official quota burn and routes to relay');
+            await fakeService.sendUserCascadeMessage({ cascadeId: 'test', items: [{ chunk: { case: 'text', value: '[/browser](browser;slashCommand)' } }] });
+            assert(officialRpcCalls === 1, 'sendUserCascadeMessage guard still allows explicit native /slash commands');
+            delete editor.__reactFiberTest;
             streamMode = 'incomplete';
             editor.textContent = 'retry question';
             d.querySelector('[data-testid="send-button"]').click();

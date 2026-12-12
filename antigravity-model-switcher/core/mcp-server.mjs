@@ -185,7 +185,12 @@ async function handleToolCall(name, args = {}) {
             autoActivate: args.setActive !== false
         });
         if (args.setActive !== false) {
-            setActiveSelection('custom', saved.id);
+            let cid = null;
+            try {
+                const resolved = resolveConversationId(args.conversationId || 'auto');
+                if (resolved && resolved !== 'auto') cid = resolved;
+            } catch {}
+            setActiveSelection('custom', saved.id, cid);
         }
         const testRes = await testModelConnection(saved);
         recordTestResult(saved.id, testRes);
@@ -222,8 +227,13 @@ async function handleToolCall(name, args = {}) {
 
     if (name === 'switch_active_model') {
         if (!['official', 'custom'].includes(args.mode)) return { ok: false, error: '无效的模型切换模式' };
+        let cid = null;
+        try {
+            const resolved = resolveConversationId(args.conversationId || 'auto');
+            if (resolved && resolved !== 'auto') cid = resolved;
+        } catch {}
         if (args.mode === 'official') {
-            const state = setActiveSelection('official', null);
+            const state = setActiveSelection('official', null, cid);
             const unsynced = consumeUnsyncedCustomTurns(args.conversationId || 'auto', { markAsSynced: false });
             return {
                 ok: true,
@@ -236,7 +246,7 @@ async function handleToolCall(name, args = {}) {
         if (!target) {
             return { ok: false, error: `未找到指定的自定义模型: ${args.modelId || '(未指定)'}` };
         }
-        const state = setActiveSelection('custom', target.id);
+        const state = setActiveSelection('custom', target.id, cid);
         return {
             ok: true,
             message: `已无缝切换到自定义中转模型: ${target.name} (${target.modelId})`,

@@ -232,7 +232,9 @@ function readJsonBody(req) {
 
 const activeConversationRequests = new Set();
 const conversationControllers = new Map();
+let lastRendererHeartbeatAt = 0;
 export function getActiveModelRequestCount(){return activeConversationRequests.size;}
+export function isRendererConnected(){return lastRendererHeartbeatAt > 0 && (Date.now() - lastRendererHeartbeatAt) < 30000;}
 
 export async function handleModelApiRequest(req, res, pathname, searchParams = new URL(req.url || '/', 'http://127.0.0.1').searchParams) {
     if (!pathname.startsWith('/api/models')) {
@@ -289,7 +291,9 @@ export async function handleModelApiRequest(req, res, pathname, searchParams = n
         }
         if (pathname === '/api/models/reasoning' && req.method === 'POST') {
             const body = await readJsonBody(req);
-            sendJson(res, 200, { ok: true, state: setModelReasoningEffort(body.modelId, body.effort, body.activate === true) });
+            const conversationId = body.conversationId && body.conversationId !== 'auto'
+                ? resolveConversationId(body.conversationId) : null;
+            sendJson(res, 200, { ok: true, state: setModelReasoningEffort(body.modelId, body.effort, body.activate === true, conversationId) });
             return true;
         }
         if (pathname === '/api/models/bridge/truncate' && req.method === 'POST') {
@@ -304,11 +308,15 @@ export async function handleModelApiRequest(req, res, pathname, searchParams = n
         }
         // 1. 获取模型列表、当前激活状态及当前会话桥接摘要
         if (pathname === '/api/models' && req.method === 'GET') {
+            if (searchParams.get('client') === 'renderer' || req.headers?.['x-agy-client'] === 'renderer') {
+                lastRendererHeartbeatAt = Date.now();
+            }
             const cid = resolveConversationId(searchParams.get('conversationId') || 'auto');
             const historyInfo = buildUnifiedConversationHistory(cid, { maxTurns: 6 });
             sendJson(res, 200, {
                 ok: true,
                 showUsage:suiteSettings.readSettings().showUsage,
+                rendererConnected: isRendererConnected(),
                 ...getSanitizedState(cid),
                 localSessions: listLocalCustomSessions(),
                 bridge: {
@@ -324,7 +332,10 @@ export async function handleModelApiRequest(req, res, pathname, searchParams = n
         }
 
         if(pathname==='/api/models/import'&&req.method==='POST') {
-            sendJson(res,200,{ok:true,...importProviderModels(await readJsonBody(req))});return true;
+            const body = await readJsonBody(req);
+            const conversationId = body.conversationId && body.conversationId !== 'auto'
+                ? resolveConversationId(body.conversationId) : null;
+            sendJson(res,200,{ok:true,...importProviderModels({ ...body, conversationId })});return true;
         }
         if(pathname==='/api/models/provider'&&req.method==='POST') {
             sendJson(res,200,{ok:true,state:updateProvider(await readJsonBody(req))});return true;
@@ -332,9 +343,11 @@ export async function handleModelApiRequest(req, res, pathname, searchParams = n
         // 2. 新增或更新自定义模型
         if ((pathname === '/api/models' || pathname === '/api/models/save') && req.method === 'POST') {
             const body = await readJsonBody(req);
+            const conversationId = body.conversationId && body.conversationId !== 'auto'
+                ? resolveConversationId(body.conversationId) : null;
             const saved = upsertModel(body);
             if (body.autoActivate !== false) {
-                setActiveSelection('custom', saved.id);
+                setSelectionState({ activeMode: 'custom', activeModelId: saved.id, conversationId });
             }
             sendJson(res, 200, {
                 ok: true,
@@ -344,7 +357,7 @@ export async function handleModelApiRequest(req, res, pathname, searchParams = n
                     apiKeyMasked: maskApiKey(saved.apiKey),
                     hasApiKey: Boolean(saved.apiKey)
                 },
-                state: getSanitizedState()
+                state: getSanitizedState(conversationId)
             });
             return true;
         }

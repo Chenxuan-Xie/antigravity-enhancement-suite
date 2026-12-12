@@ -170,9 +170,9 @@ export function getActiveCustomModel(conversationId = null) {
   return store.models.find((m) => m.id === modelId) || null;
 }
 
-export function setActiveSelection(activeMode, activeModelId = undefined) {
-  setSelectionState({ activeMode, activeModelId });
-  return getSanitizedState();
+export function setActiveSelection(activeMode, activeModelId = undefined, conversationId = null) {
+  setSelectionState({ activeMode, activeModelId, conversationId });
+  return getSanitizedState(conversationId);
 }
 
 export function setChatRelayMode(chatRelayMode) {
@@ -305,13 +305,31 @@ export function importProviderModels(input) {
   const modelIds=[...new Set(input.modelIds.map(id=>typeof id==='string'?id.trim():id))];
   if(!modelIds.length||modelIds.length>500||modelIds.some(id=>typeof id!=='string'||!id.trim()||id.length>256))throw Error('请选择 1 至 500 个有效模型');
   const store=loadModelStore(),models=[];
+  const hadModelsBefore = store.models.length > 0;
   let providerId=input.providerId||store.providers.find(p=>p.baseUrl===String(input.baseUrl||'').trim()&&p.apiKey===String(input.apiKey||'').trim()&&p.protocol===(input.protocol||'auto'))?.id;
   for(const modelId of modelIds){
     const existing=providerId&&store.models.find(m=>m.providerId===providerId&&m.modelId===modelId);
     const model=upsertModel({...input,id:existing?.id,providerId,modelId,name:existing?.name||modelId,autoActivate:false},store);
     providerId=model.providerId;models.push(model);
   }
-  saveModelStore(store);return {models:models.map(m=>sanitizeModelForView(m)),state:getSanitizedState()};
+  const conversationId = typeof input.conversationId === 'string' && input.conversationId && input.conversationId !== 'auto'
+    ? input.conversationId
+    : null;
+  const shouldActivate = input.autoActivate === true || (input.autoActivate !== false && !hadModelsBefore && store.activeMode !== 'custom');
+  if (shouldActivate && models.length > 0) {
+    store.activeMode = 'custom';
+    store.activeModelId = models[0].id;
+    if (conversationId) {
+      store.selectionByConversation ??= {};
+      store.selectionByConversation[conversationId] = { mode: 'custom', modelId: models[0].id };
+    }
+  }
+  saveModelStore(store);
+  return {
+    models: models.map(m => sanitizeModelForView(m)),
+    activated: Boolean(shouldActivate && models.length > 0),
+    state: getSanitizedState(conversationId),
+  };
 }
 export function updateProvider(input) {
   const store=loadModelStore(),provider=store.providers.find(p=>p.id===input.id);
@@ -323,15 +341,22 @@ export function updateProvider(input) {
   saveModelStore(store);return getSanitizedState();
 }
 
-export function setModelReasoningEffort(id, effort, activate = false) {
+export function setModelReasoningEffort(id, effort, activate = false, conversationId = null) {
   const store = loadModelStore();
   const model = store.models.find(m => m.id === id);
   if (!model) throw new Error('指定的模型不存在，请刷新模型列表');
   model.reasoningEffort = resolveReasoningEffort(model, effort);
   model.updatedAt = new Date().toISOString();
-  if (activate) { store.activeModelId = model.id; store.activeMode = 'custom'; }
+  if (activate) {
+    store.activeModelId = model.id;
+    store.activeMode = 'custom';
+    if (conversationId && conversationId !== 'auto') {
+      store.selectionByConversation ??= {};
+      store.selectionByConversation[conversationId] = { mode: 'custom', modelId: model.id };
+    }
+  }
   saveModelStore(store);
-  return getSanitizedState();
+  return getSanitizedState(conversationId && conversationId !== 'auto' ? conversationId : null);
 }
 
 export function recordModelTestResult(id, result, expectedConfig) {

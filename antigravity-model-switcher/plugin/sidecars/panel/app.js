@@ -10,12 +10,17 @@ const PRESETS = [
 let appState = {
   activeMode: "official",
   activeModelId: null,
+  rendererConnected: true,
   models: [],
   providers: [],
   providerPresets: [],
   bridge: null,
   editingId: null,
 };
+
+function getCurrentConversationId() {
+  return window.sidecar?.conversationId || new URLSearchParams(location.search).get("conversationId") || "";
+}
 
 async function apiRequest(subpath = "", options = {}) {
   const fetchOpts = {
@@ -97,6 +102,16 @@ function updateUI() {
     bridgeInfoBar.innerHTML = `🔗 当前会话已连接 · 官方轮次: <b>${b.officialTurnCount || 0}</b> · 中转轮次: <b>${b.customExchangeCount || 0}</b>${b.unsyncedCustomCount > 0 ? ` · <span style="color:#34d399;">待同步给官方(${b.unsyncedCustomCount})</span>` : ""}`;
   }
 
+  const injectorWarn = document.getElementById("rendererWarnBanner");
+  if (injectorWarn) {
+    if (appState.rendererConnected === false) {
+      injectorWarn.style.display = "block";
+      injectorWarn.innerHTML = "⚠️ <b>未检测到聊天框直连拦截器运行</b>：直接在聊天框发消息可能仍会走 Google 官方模型并消耗官方额度。请通过增强套件启动器启动 Antigravity（macOS 请使用「Antigravity Enhanced.app」），或重新运行安装 / 热重载脚本。";
+    } else {
+      injectorWarn.style.display = "none";
+    }
+  }
+
   modelsList.innerHTML = "";
   if (appState.models.length === 0) {
     modelsList.innerHTML = `<div style="text-align:center;padding:12px;color:var(--fg-muted);font-size:12px;">暂未添加模型，请在上方填写中转站地址与 API Key 后保存</div>`;
@@ -136,7 +151,8 @@ function updateUI() {
     `;
 
     item.querySelector('[data-act="select"]').addEventListener("click", async () => {
-      await apiRequest("/select", { method: "POST", body: { mode: "custom", modelId: m.id } });
+      const cid = getCurrentConversationId();
+      await apiRequest("/select", { method: "POST", body: { mode: "custom", modelId: m.id, ...(cid ? { conversationId: cid } : {}) } });
       await loadState();
     });
 
@@ -204,11 +220,12 @@ function resetForm() {
 }
 
 async function loadState() {
-  const cid = window.sidecar?.conversationId || new URLSearchParams(location.search).get('conversationId');
+  const cid = getCurrentConversationId();
   const data = await apiRequest(cid ? `?conversationId=${encodeURIComponent(cid)}` : "");
   if (data && data.ok) {
     appState.activeMode = data.activeMode || "official";
     appState.activeModelId = data.activeModelId || null;
+    appState.rendererConnected = data.rendererConnected !== false;
     appState.models = data.models || [];
     appState.providers=data.providers||[];appState.providerPresets=data.providerPresets||[];
     updateProviders();
@@ -265,7 +282,8 @@ document.addEventListener("DOMContentLoaded", () => {
   importBtn.addEventListener('click',async()=>{
     const draft=readDraft();if(signature(draft)!==discoverySignature)throw Error('连接信息已改变，请重新拉取模型列表');
     const modelIds=[...discovered.querySelectorAll('input:checked')].map(input=>input.value);if(!modelIds.length)throw Error('请勾选模型');
-    importBtn.disabled=true;try{await apiRequest('/import',{method:'POST',body:{...draft,id:undefined,modelIds}});discovered.replaceChildren();importBtn.hidden=true;await loadState();}finally{importBtn.disabled=false;}
+    const cid=getCurrentConversationId();
+    importBtn.disabled=true;try{await apiRequest('/import',{method:'POST',body:{...draft,id:undefined,modelIds,...(cid?{conversationId:cid}:{})}});discovered.replaceChildren();importBtn.hidden=true;await loadState();}finally{importBtn.disabled=false;}
   });
   renderPresets();
   loadState();
@@ -274,7 +292,8 @@ document.addEventListener("DOMContentLoaded", () => {
   document.getElementById("cancelEditBtn").addEventListener("click", resetForm);
 
   document.getElementById("switchOfficialBtn").addEventListener("click", async () => {
-    await apiRequest("/select", { method: "POST", body: { mode: "official" } });
+    const cid = getCurrentConversationId();
+    await apiRequest("/select", { method: "POST", body: { mode: "official", ...(cid ? { conversationId: cid } : {}) } });
     await loadState();
   });
 
@@ -312,7 +331,8 @@ document.addEventListener("DOMContentLoaded", () => {
     saveBtn.disabled = true;
     saveBtn.textContent = "⏳ 保存中...";
     try {
-      const res = await apiRequest("/save", { method: "POST", body: { ...draft, autoActivate: true } });
+      const cid = getCurrentConversationId();
+      const res = await apiRequest("/save", { method: "POST", body: { ...draft, autoActivate: true, ...(cid ? { conversationId: cid } : {}) } });
       if (res && res.ok) {
         resetForm();
         const box = document.getElementById("testResultBox");
