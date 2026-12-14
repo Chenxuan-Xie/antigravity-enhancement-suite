@@ -213,7 +213,7 @@ function run(argv) {
       0.016,
       controller,
       'onDragTick:',
-      null,
+      $(),
       true
     );
   }
@@ -241,14 +241,14 @@ function run(argv) {
   }
 
   function writeTextFile(filePath, content) {
-    $(String(content)).writeToFileAtomicallyEncodingError(filePath, true, $.NSUTF8StringEncoding, null);
+    $(String(content)).writeToFileAtomicallyEncodingError(filePath, true, $.NSUTF8StringEncoding, $());
   }
 
   function runSelftestVerification(pageReport) {
     if (!selftestOut) return;
     try {
       $.NSFileManager.defaultManager.createDirectoryAtPathWithIntermediateDirectoriesAttributesError(
-        selftestOut, true, null, null
+        selftestOut, true, $(), $()
       );
       var before = win.frame.origin;
       var beforeOrigin = { x: Math.round(Number(before.x)), y: Math.round(Number(before.y)) };
@@ -291,9 +291,9 @@ function run(argv) {
       };
       writeTextFile(selftestOut + '/report.json', JSON.stringify(report, null, 2));
     } catch (e) {
-      writeTextFile(selftestOut + '/report.json', JSON.stringify({ ok: false, error: String(e) }, null, 2));
+      writeTextFile(selftestOut + '/report.json', JSON.stringify({ ok: false, error: String(e), pageReport: pageReport || null }, null, 2));
     }
-    $.NSApplication.sharedApplication.terminate(null);
+    $.NSApplication.sharedApplication.terminate($());
   }
 
   // 注意：JXA 的 ObjC.registerSubclass 若声明 WebKit 协议名可能报 protocol does not exist (-2700)，
@@ -339,7 +339,7 @@ function run(argv) {
               win.setFrameDisplay($.NSMakeRect(clamped.x, clamped.y, dims.width, dims.height), true);
             }
           } else if (type === 'returnToApp') {
-            $.NSApplication.sharedApplication.terminate(null);
+            $.NSApplication.sharedApplication.terminate($());
           } else if (type === 'selftestReport') {
             selftestPayload = body.data || {};
             runSelftestVerification(selftestPayload);
@@ -430,7 +430,7 @@ function run(argv) {
     0.08,
     controller,
     'onHoverTick:',
-    null,
+    $(),
     true
   );
 
@@ -442,14 +442,14 @@ function run(argv) {
       12.0,
       controller,
       'onSelfTestTick:',
-      null,
+      $(),
       false
     );
     selftestTimeoutTimer = $.NSTimer.scheduledTimerWithTimeIntervalTargetSelectorUserInfoRepeats(
       20.0,
       controller,
       'onSelfTestTimeout:',
-      null,
+      $(),
       false
     );
   }
