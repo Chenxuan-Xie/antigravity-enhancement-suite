@@ -79,7 +79,7 @@ function buildBridgeUserScript() {
   return [
     '(function(){',
     '  function post(payload){',
-    '    try { window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.agyPet && window.webkit.messageHandlers.agyPet.postMessage(payload); } catch(e) {}',
+    '    try { window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.agyPet && window.webkit.messageHandlers.agyPet.postMessage(JSON.stringify(payload)); } catch(e) {}',
     '  }',
     '  window.agyDesktopPet = {',
     '    platform: "darwin",',
@@ -306,7 +306,10 @@ function run(argv) {
         types: ['void', ['id', 'id']],
         implementation: function (_ucc, message) {
           var body = null;
-          try { body = ObjC.deepUnwrap(message.body); } catch (e) { return; }
+          try {
+            var raw = ObjC.unwrap(message.body);
+            body = typeof raw === 'string' ? JSON.parse(raw) : ObjC.deepUnwrap(message.body);
+          } catch (e) { return; }
           if (!body || typeof body !== 'object') return;
           var type = body.type;
           if (type === 'startDrag') {
