@@ -50,6 +50,7 @@ jobs:
 
           const server = http.createServer(async (request, response) => {
             const pathname = new URL(request.url || '/', 'http://127.0.0.1').pathname;
+            console.log('[pet-srv]', request.method, pathname, request.headers.range || '');
             const handled = await handleSuiteApi(request, response, pathname);
             if (!handled) {
               response.writeHead(404);
@@ -74,14 +75,14 @@ jobs:
             child.stdout.on('data', (d) => { outLog += d.toString(); });
             child.stderr.on('data', (d) => { errLog += d.toString(); });
 
-            const exitCode = await new Promise((resolve, reject) => {
+            const exitInfo = await new Promise((resolve, reject) => {
               const timer = setTimeout(() => {
                 try { child.kill('SIGKILL'); } catch {}
                 reject(new Error('osascript desktop pet selftest timed out after 25s'));
               }, 25000);
-              child.once('exit', (code) => { clearTimeout(timer); resolve(code); });
+              child.once('exit', (code, signal) => { clearTimeout(timer); resolve({ code, signal }); });
             });
-            console.log('osascript exitCode:', exitCode);
+            console.log('osascript exit:', JSON.stringify(exitInfo));
             if (outLog.trim()) console.log('osascript stdout:', outLog.trim());
             if (errLog.trim()) console.log('osascript stderr:', errLog.trim());
 

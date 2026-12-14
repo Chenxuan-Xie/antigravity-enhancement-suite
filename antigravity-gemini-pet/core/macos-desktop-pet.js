@@ -110,20 +110,12 @@ function run(argv) {
   var app = $.NSApplication.sharedApplication;
   app.setActivationPolicy($.NSApplicationActivationPolicyAccessory);
 
-  ObjC.registerSubclass({
-    name: 'AgyPetWindow',
-    superclass: 'NSWindow',
-    methods: {
-      canBecomeKeyWindow: {
-        types: ['bool', []],
-        implementation: function () { return true; },
-      },
-      canBecomeMainWindow: {
-        types: ['bool', []],
-        implementation: function () { return false; },
-      },
-    },
-  });
+  function trace(msg) {
+    if (selftestOut) {
+      try { console.log('[mac-pet] ' + msg); } catch (e) {}
+    }
+  }
+  trace('boot port=' + daemonPort + ' size=' + width + 'x' + height);
 
   var mainScreen = $.NSScreen.mainScreen;
   var vf = mainScreen ? mainScreen.visibleFrame : $.NSMakeRect(0, 0, 1440, 900);
@@ -133,7 +125,7 @@ function run(argv) {
   if (argv && argv[5] && argv[5] !== 'auto' && !isNaN(Number(argv[5]))) startY = Number(argv[5]);
   var clampedStart = clampOriginToScreens(startX, startY, width, height);
 
-  var win = $.AgyPetWindow.alloc.initWithContentRectStyleMaskBackingDefer(
+  var win = $.NSWindow.alloc.initWithContentRectStyleMaskBackingDefer(
     $.NSMakeRect(clampedStart.x, clampedStart.y, width, height),
     $.NSWindowStyleMaskBorderless,
     $.NSBackingStoreBuffered,
@@ -150,6 +142,7 @@ function run(argv) {
     $.NSWindowCollectionBehaviorFullScreenAuxiliary |
     $.NSWindowCollectionBehaviorStationary
   );
+  trace('window created');
 
   var dragActive = false;
   var dragMoved = false;
@@ -399,6 +392,7 @@ function run(argv) {
   });
 
   controller = $.AgyPetController.alloc.init;
+  trace('controller created');
 
   var ucc = $.WKUserContentController.alloc.init;
   var bridgeScript = $.WKUserScript.alloc.initWithSourceInjectionTimeForMainFrameOnly(
@@ -408,21 +402,16 @@ function run(argv) {
   );
   ucc.addUserScript(bridgeScript);
   ucc.addScriptMessageHandlerName(controller, 'agyPet');
+  trace('ucc configured');
 
   var cfg = $.WKWebViewConfiguration.alloc.init;
   cfg.setUserContentController(ucc);
-  try { cfg.setMediaTypesRequiringUserActionForPlayback(0); } catch (e) {}
+  try { cfg.mediaTypesRequiringUserActionForPlayback = 0; } catch (e) {}
 
   webView = $.WKWebView.alloc.initWithFrameConfiguration($.NSMakeRect(0, 0, width, height), cfg);
   webView.setValueForKey($.NSNumber.numberWithBool(false), 'drawsBackground');
   webView.setAutoresizingMask($.NSViewWidthSizable | $.NSViewHeightSizable);
-  try {
-    webView.wantsLayer = true;
-    if (webView.layer && !webView.layer.isNil()) {
-      webView.layer.backgroundColor = $.NSColor.clearColor.CGColor;
-      webView.layer.opaque = false;
-    }
-  } catch (e) {}
+  trace('webView created');
 
   var urlStr = 'http://127.0.0.1:' + daemonPort + '/api/suite/pet-desktop-html?platform=darwin' + (selftestOut ? '&selftest=1' : '');
   var url = $.NSURL.URLWithString(urlStr);
@@ -431,6 +420,7 @@ function run(argv) {
 
   win.setContentView(webView);
   win.orderFrontRegardless;
+  trace('window shown, starting runloop');
 
   var hoverTimer = $.NSTimer.scheduledTimerWithTimeIntervalTargetSelectorUserInfoRepeats(
     0.08,

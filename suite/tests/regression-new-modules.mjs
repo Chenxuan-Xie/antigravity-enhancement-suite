@@ -988,7 +988,7 @@ try {
     check(
       macPetSrc.includes('userContentController:didReceiveScriptMessage:') &&
         !macPetSrc.includes("protocols: ['WKScriptMessageHandler']") &&
-        macPetSrc.includes('AgyPetWindow') &&
+        !macPetSrc.includes('.CGColor') &&
         macPetSrc.includes('NSEvent.mouseLocation') &&
         macPetSrc.includes('setFrameOrigin') &&
         macPetSrc.includes('setIgnoresMouseEvents'),
