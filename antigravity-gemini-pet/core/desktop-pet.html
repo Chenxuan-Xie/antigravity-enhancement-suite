@@ -1010,6 +1010,21 @@
           if (maxX >= minX && maxY >= minY) {
             opaqueBbox = { minX, minY, maxX, maxY, width: maxX - minX + 1, height: maxY - minY + 1 };
           }
+          // 生成 32x16 透明通道俯视网格（. = 全透明 alpha 0，# = 实体人物，+ = 抗锯齿边缘）
+          const cols = 32;
+          const rows = 16;
+          const grid = [];
+          for (let ry = rows - 1; ry >= 0; ry -= 1) {
+            let line = '';
+            const sy = Math.min(h - 1, Math.floor((ry + 0.5) * h / rows));
+            for (let rx = 0; rx < cols; rx += 1) {
+              const sx = Math.min(w - 1, Math.floor((rx + 0.5) * w / cols));
+              const a = full[(sy * w + sx) * 4 + 3];
+              line += a === 0 ? '.' : (a >= 180 ? '#' : '+');
+            }
+            grid.push(line);
+          }
+          macGl.alphaGrid = grid;
           try { dataUrl1 = glCanvas.toDataURL('image/png'); } catch {}
         }
         await new Promise((r) => setTimeout(r, 450));
@@ -1042,6 +1057,7 @@
           transparentCount,
           opaqueCount,
           opaqueBbox,
+          alphaGrid: macGl.alphaGrid || null,
           visibleRawVideos,
           snapshotChanged: Boolean(dataUrl1 && dataUrl2 && dataUrl1 !== dataUrl2),
           snapshot1Len: dataUrl1.length,

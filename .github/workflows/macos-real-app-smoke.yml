@@ -26,7 +26,7 @@ jobs:
           uname -m
           OUT_DIR="$RUNNER_TEMP/mac-pet-selftest"
           mkdir -p "$OUT_DIR"
-          node --input-type=module <<'EOF' "$OUT_DIR"
+          OUT_DIR="$OUT_DIR" node --input-type=module <<'EOF'
           import assert from 'node:assert/strict';
           import fs from 'node:fs';
           import http from 'node:http';
@@ -35,7 +35,7 @@ jobs:
           import { spawn } from 'node:child_process';
           import { createRequire } from 'node:module';
 
-          const outDir = process.argv[2];
+          const outDir = process.env.OUT_DIR;
           const tmpCfg = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-mac-pet-live-'));
           process.env.AGY_SUITE_SETTINGS_FILE = path.join(tmpCfg, 'suite-settings.json');
           process.env.AGY_SUITE_TEST = '1';
