@@ -127,6 +127,7 @@ const RAW_MODULES = [
       'antigravity-gemini-pet/core/desktop-preload.cjs',
       'antigravity-gemini-pet/core/desktop-pet.html',
       'antigravity-gemini-pet/core/macos-desktop-pet.js',
+      'antigravity-gemini-pet/core/webm-alpha-extract.cjs',
       'antigravity-gemini-pet/assets',
     ],
     suiteFiles: [],

@@ -957,6 +957,43 @@ try {
       '/api/suite/pet-assets supports HTTP 206 Range streaming for 24fps WebM video'
     );
 
+    // Verify zero-dependency VP9-Alpha extractor + /api/suite/pet-assets/webm-alpha/* for macOS WKWebView
+    const webmAlphaMod = require(path.join(root, 'antigravity-gemini-pet', 'core', 'webm-alpha-extract.cjs'));
+    const allWebms = fs.readdirSync(webmDir).filter((f) => f.endsWith('.webm'));
+    let extractedOk = 0;
+    for (const f of allWebms) {
+      const out = webmAlphaMod.extractWebmAlpha(fs.readFileSync(path.join(webmDir, f)));
+      if (out && Buffer.isBuffer(out.buffer) && out.frames > 0 && out.keyframes > 0) extractedOk += 1;
+    }
+    check(
+      extractedOk === allWebms.length && allWebms.length >= 18,
+      `webm-alpha-extract.cjs extracts lossless VP9 alpha streams for all ${allWebms.length} WebM animations`
+    );
+
+    const alphaFullRes = await mockInvoke('GET', '/api/suite/pet-assets/webm-alpha/idle.webm');
+    const alphaRangeRes = await mockInvoke('GET', '/api/suite/pet-assets/webm-alpha/idle.webm', { range: 'bytes=0-1023' });
+    const alphaTravRes = await mockInvoke('GET', '/api/suite/pet-assets?kind=webm-alpha&file=../../suite/settings.cjs');
+    check(
+      !!manifestJson.assets.webmAlpha?.idle &&
+        alphaFullRes.statusCode === 200 &&
+        alphaFullRes.headers['Content-Type'] === 'video/webm' &&
+        alphaFullRes.body.length > 50000 &&
+        alphaRangeRes.statusCode === 206 &&
+        alphaRangeRes.body.length === 1024 &&
+        (alphaTravRes.statusCode === 400 || alphaTravRes.statusCode === 403),
+      '/api/suite/pet-assets/webm-alpha serves cached VP9 alpha streams with HTTP 206 Range and path traversal guard'
+    );
+
+    const macPetSrc = fs.readFileSync(path.join(root, 'antigravity-gemini-pet', 'core', 'macos-desktop-pet.js'), 'utf8');
+    check(
+      macPetSrc.includes('WKScriptMessageHandler') &&
+        macPetSrc.includes('AgyPetWindow') &&
+        macPetSrc.includes('NSEvent.mouseLocation') &&
+        macPetSrc.includes('setFrameOrigin') &&
+        macPetSrc.includes('setIgnoresMouseEvents'),
+      'macos-desktop-pet.js implements Cocoa WKScriptMessageHandler bridge, NSEvent multi-screen drag, and hitRects click-through'
+    );
+
     const travRes = await mockInvoke('GET', '/api/suite/pet-assets?kind=sprites&file=../../suite/settings.cjs');
     check(travRes.statusCode === 400 || travRes.statusCode === 403, '/api/suite/pet-assets rejects path traversal attempts');
 

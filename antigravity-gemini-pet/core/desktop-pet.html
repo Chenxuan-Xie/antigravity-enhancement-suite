@@ -59,10 +59,18 @@
       cursor: grab;
       pointer-events: auto;
       transition: opacity 0.2s ease, transform 0.16s ease;
+      background: transparent;
     }
     #stage.dragging {
       cursor: grabbing;
       transform: scale(1.04);
+    }
+    #stage.png-breathe img.media.active {
+      animation: agyPetFloat 3.2s ease-in-out infinite;
+    }
+    @keyframes agyPetFloat {
+      0%, 100% { transform: translateY(0) scale(1); }
+      50% { transform: translateY(-2.5px) scale(1.015); }
     }
     .slot {
       position: absolute;
@@ -82,13 +90,39 @@
       object-fit: contain;
       pointer-events: none;
       display: none;
+      background: transparent;
     }
     .media.active { display: block; }
-    video.media.wide16x9 {
+    video.media.wide16x9,
+    canvas#gl-stage.wide16x9 {
       width: 177.78%;
       height: 100%;
       left: -38.89%;
       max-width: none;
+    }
+    /* macOS WebKit 双流透明合成画布：绝不直接展示 WebKit 原生黑底 VP9 video */
+    #gl-stage {
+      position: absolute;
+      left: 0;
+      top: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      display: none;
+      background: transparent !important;
+      z-index: 4;
+    }
+    #gl-stage.active { display: block; }
+    /* 离屏解码用微型视频节点：挂在视口内避免 WebKit 省电挂起，视觉 0.001 透明不可见 */
+    .mac-decode-video {
+      position: fixed;
+      left: 0;
+      top: 0;
+      width: 2px;
+      height: 2px;
+      opacity: 0.001;
+      pointer-events: none;
+      z-index: -1;
     }
     #fallback {
       position: absolute;
@@ -103,30 +137,34 @@
     #mac-menu {
       position: fixed;
       left: 50%;
-      bottom: 8px;
+      bottom: 6px;
       transform: translateX(-50%);
       display: none;
+      flex-wrap: wrap;
+      justify-content: center;
       gap: 4px;
+      max-width: calc(100% - 12px);
       padding: 5px 7px;
-      border-radius: 999px;
-      background: rgba(34, 24, 58, 0.9);
-      border: 1px solid rgba(214, 188, 255, 0.35);
+      border-radius: 14px;
+      background: rgba(34, 24, 58, 0.92);
+      border: 1px solid rgba(214, 188, 255, 0.38);
       box-shadow: 0 8px 22px rgba(0, 0, 0, 0.35);
       pointer-events: auto;
       z-index: 20;
-      white-space: nowrap;
     }
     #mac-menu.open { display: flex; }
     #mac-menu button {
       border: 0;
-      background: rgba(255, 255, 255, 0.1);
+      background: rgba(255, 255, 255, 0.11);
       color: #f6f0ff;
       font-size: 11px;
       padding: 3px 8px;
       border-radius: 999px;
       cursor: pointer;
+      white-space: nowrap;
     }
-    #mac-menu button:hover { background: rgba(217, 119, 87, 0.72); }
+    #mac-menu button:hover { background: rgba(217, 119, 87, 0.78); }
+    #mac-menu button.active-pill { background: rgba(140, 108, 224, 0.65); }
   </style>
 </head>
 <body>
@@ -141,23 +179,38 @@
         <img class="media" alt="Gemini-chan" draggable="false" />
         <video class="media" muted loop playsinline preload="auto"></video>
       </div>
+      <canvas id="gl-stage" class="wide16x9"></canvas>
       <div id="fallback">🐾</div>
     </div>
     <div id="mac-menu">
       <button type="button" data-act="pat">♥ 互动</button>
       <button type="button" data-act="roll">🎲 动作</button>
+      <button type="button" data-act="fireworks">🎆 烟花</button>
+      <button type="button" data-act="ontop">📌 置顶</button>
       <button type="button" data-act="return">🏠 回应用</button>
     </div>
   </div>
+  <video id="mac-vid-color" class="mac-decode-video" muted playsinline preload="auto"></video>
+  <video id="mac-vid-alpha" class="mac-decode-video" muted playsinline preload="auto"></video>
   <script>
     (() => {
       const params = new URLSearchParams(location.search);
       const isDarwin = params.get('platform') === 'darwin' || window.agyDesktopPet?.platform === 'darwin';
+      const isSelftest = params.get('selftest') === '1';
+      // 仅 Chromium 原生支持 VP9-Alpha (yuva420p)；macOS WKWebView (Apple WebKit) 会丢弃 Alpha 渲染黑底，
+      // 因此在 macOS WebKit 下绝不直接显示原生 <video>，统一走 WebGL 双流透明合成（并带全透明 PNG 保底）。
+      const isChromium = /Chrome|Chromium|Electron/i.test(navigator.userAgent || '');
+      const useWebGlAlpha = isDarwin && !isChromium;
       const bridge = window.agyDesktopPet || null;
+
       const stageEl = document.getElementById('stage');
       const bubbleEl = document.getElementById('bubble');
       const fallbackEl = document.getElementById('fallback');
       const macMenuEl = document.getElementById('mac-menu');
+      const glCanvas = document.getElementById('gl-stage');
+      const macColorVid = document.getElementById('mac-vid-color');
+      const macAlphaVid = document.getElementById('mac-vid-alpha');
+
       const slots = [...document.querySelectorAll('.slot')].map((wrap) => {
         const video = wrap.querySelector('video');
         video.addEventListener('loadedmetadata', () => {
@@ -201,8 +254,8 @@
         desktopFloat: true,
         desktopAlwaysOnTop: true,
       };
-      let manifest = { sprites: {}, webm: {}, sounds: {} };
-      let blobUrls = new Map();
+      let manifest = { sprites: {}, webm: {}, webmAlpha: {}, sounds: {} };
+      const blobUrls = new Map();
       let frontSlot = 0;
       let shownKey = '';
       let workState = 'idle';
@@ -217,6 +270,293 @@
       let dragStartX = 0;
       let dragStartY = 0;
       let lastIgnoreState = null;
+      let lastHitRectSig = '';
+
+      // ---- macOS WebKit WebGL 双流 VP9-Alpha 透明合成器 ----
+      const macGl = {
+        gl: null,
+        program: null,
+        texColor: null,
+        texAlpha: null,
+        ready: false,
+        activeAction: '',
+        loadToken: 0,
+        rafId: 0,
+        lastVideoTime: -1,
+        framesDrawn: 0,
+        verifiedTransparent: false,
+        lastCornerAlpha: -1,
+        lastCenterPixel: null,
+        mode: useWebGlAlpha ? 'png-fallback' : 'native-vp9-alpha',
+        error: '',
+      };
+
+      function initMacWebGl() {
+        if (!useWebGlAlpha) return false;
+        if (macGl.gl) return true;
+        try {
+          const gl = glCanvas.getContext('webgl', {
+            alpha: true,
+            premultipliedAlpha: true,
+            antialias: true,
+            preserveDrawingBuffer: isSelftest,
+          });
+          if (!gl) {
+            macGl.error = 'webgl-context-unavailable';
+            return false;
+          }
+          const vsSrc = [
+            'attribute vec2 aPos;',
+            'varying vec2 vUv;',
+            'void main(){',
+            '  vUv = vec2((aPos.x + 1.0) * 0.5, 1.0 - (aPos.y + 1.0) * 0.5);',
+            '  gl_Position = vec4(aPos, 0.0, 1.0);',
+            '}',
+          ].join('\n');
+          const fsSrc = [
+            'precision mediump float;',
+            'varying vec2 vUv;',
+            'uniform sampler2D uColor;',
+            'uniform sampler2D uAlpha;',
+            'void main(){',
+            '  vec3 rgb = texture2D(uColor, vUv).rgb;',
+            '  float a = texture2D(uAlpha, vUv).r;',
+            '  if (a < 0.03) { gl_FragColor = vec4(0.0, 0.0, 0.0, 0.0); return; }',
+            '  a = clamp((a - 0.03) / 0.94, 0.0, 1.0);',
+            '  gl_FragColor = vec4(rgb * a, a);',
+            '}',
+          ].join('\n');
+          const compile = (type, src) => {
+            const sh = gl.createShader(type);
+            gl.shaderSource(sh, src);
+            gl.compileShader(sh);
+            if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+              throw new Error(gl.getShaderInfoLog(sh) || 'shader compile failed');
+            }
+            return sh;
+          };
+          const prog = gl.createProgram();
+          gl.attachShader(prog, compile(gl.VERTEX_SHADER, vsSrc));
+          gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, fsSrc));
+          gl.linkProgram(prog);
+          if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+            throw new Error(gl.getProgramInfoLog(prog) || 'program link failed');
+          }
+          gl.useProgram(prog);
+
+          const buf = gl.createBuffer();
+          gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+          gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+          const loc = gl.getAttribLocation(prog, 'aPos');
+          gl.enableVertexAttribArray(loc);
+          gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+
+          const mkTex = (unit) => {
+            gl.activeTexture(gl.TEXTURE0 + unit);
+            const t = gl.createTexture();
+            gl.bindTexture(gl.TEXTURE_2D, t);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+            return t;
+          };
+          macGl.texColor = mkTex(0);
+          macGl.texAlpha = mkTex(1);
+          gl.uniform1i(gl.getUniformLocation(prog, 'uColor'), 0);
+          gl.uniform1i(gl.getUniformLocation(prog, 'uAlpha'), 1);
+          gl.clearColor(0, 0, 0, 0);
+          macGl.gl = gl;
+          macGl.program = prog;
+          return true;
+        } catch (err) {
+          macGl.error = String(err && err.message ? err.message : err);
+          return false;
+        }
+      }
+
+      function sizeMacGlCanvas() {
+        if (!useWebGlAlpha || !macGl.gl) return;
+        const dpr = Math.min(2, window.devicePixelRatio || 1);
+        const sz = Math.max(64, Math.min(180, Math.round(Number(prefs.sizePx) || 96)));
+        const h = Math.min(360, Math.max(128, Math.round(sz * dpr)));
+        const w = Math.round(h * (16 / 9));
+        if (glCanvas.width !== w || glCanvas.height !== h) {
+          glCanvas.width = w;
+          glCanvas.height = h;
+          macGl.gl.viewport(0, 0, w, h);
+        }
+      }
+
+      function stopMacGlLoop() {
+        if (macGl.rafId) {
+          cancelAnimationFrame(macGl.rafId);
+          macGl.rafId = 0;
+        }
+        macGl.ready = false;
+        glCanvas.classList.remove('active');
+        stageEl.classList.add('png-breathe');
+      }
+
+      function drawMacGlFrame(force = false) {
+        if (!macGl.ready || !macGl.gl) return;
+        if (macColorVid.readyState < 2 || macAlphaVid.readyState < 2) return;
+        if (!macColorVid.videoWidth || !macAlphaVid.videoWidth) return;
+
+        // 保持色彩流与 Alpha 蒙版流同步，防止长循环漂移
+        const drift = Math.abs((macColorVid.currentTime || 0) - (macAlphaVid.currentTime || 0));
+        if (drift > 0.055 && !macAlphaVid.seeking) {
+          try { macAlphaVid.currentTime = macColorVid.currentTime; } catch {}
+        }
+        // 双流统一手动无缝循环，保证第 0 帧精准对齐
+        if (macColorVid.duration > 0.2 && macColorVid.currentTime >= macColorVid.duration - 0.045) {
+          try {
+            macColorVid.currentTime = 0;
+            macAlphaVid.currentTime = 0;
+            macColorVid.play().catch(() => {});
+            macAlphaVid.play().catch(() => {});
+          } catch {}
+          return;
+        }
+
+        const t = macColorVid.currentTime;
+        if (!force && t === macGl.lastVideoTime && macGl.framesDrawn > 0) return;
+        macGl.lastVideoTime = t;
+
+        sizeMacGlCanvas();
+        const gl = macGl.gl;
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        try {
+          gl.activeTexture(gl.TEXTURE0);
+          gl.bindTexture(gl.TEXTURE_2D, macGl.texColor);
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, macColorVid);
+
+          gl.activeTexture(gl.TEXTURE1);
+          gl.bindTexture(gl.TEXTURE_2D, macGl.texAlpha);
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, macAlphaVid);
+
+          gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        } catch (err) {
+          macGl.error = String(err && err.message ? err.message : err);
+          stopMacGlLoop();
+          return;
+        }
+
+        // 首帧自检：读取画布四个角落像素，严格确认 Alpha === 0 后才切换显示 WebGL 画布（杜绝任何黑底闪现）
+        if (!macGl.verifiedTransparent) {
+          const px = new Uint8Array(4);
+          const cw = glCanvas.width;
+          const ch = glCanvas.height;
+          gl.readPixels(2, 2, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+          const cornerA = px[3];
+          macGl.lastCornerAlpha = cornerA;
+          const centerPx = new Uint8Array(4);
+          gl.readPixels(Math.floor(cw / 2), Math.floor(ch / 2), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, centerPx);
+          macGl.lastCenterPixel = [...centerPx];
+          if (cornerA <= 4) {
+            macGl.verifiedTransparent = true;
+            macGl.mode = 'webgl-dual-vp9';
+            glCanvas.classList.add('active');
+            stageEl.classList.remove('png-breathe');
+            // 隐藏底层 PNG 避免双重重影
+            slots.forEach((s) => s.img.classList.remove('active'));
+            fallbackEl.classList.add('hidden');
+          } else {
+            // 异常情况下直接停用 WebGL 回退全透明 PNG，确保绝对无黑底
+            macGl.error = `corner-alpha-not-zero:${cornerA}`;
+            stopMacGlLoop();
+            return;
+          }
+        }
+        macGl.framesDrawn += 1;
+      }
+
+      function pumpMacGl() {
+        if (!macGl.ready) return;
+        drawMacGlFrame(false);
+        macGl.rafId = requestAnimationFrame(pumpMacGl);
+      }
+
+      function waitVideoReady(vid, timeoutMs = 5000, forceWait = false) {
+        return new Promise((resolve, reject) => {
+          if (!forceWait && vid.readyState >= 2 && vid.videoWidth > 0) return resolve();
+          let settled = false;
+          const done = (ok, err) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            vid.removeEventListener('loadeddata', onReady);
+            vid.removeEventListener('canplay', onReady);
+            vid.removeEventListener('error', onErr);
+            if (ok) resolve();
+            else reject(err || new Error('video-load-failed'));
+          };
+          const onReady = () => { if (vid.videoWidth > 0) done(true); };
+          const onErr = () => done(false, new Error('video-error-' + (vid.error?.code || '0')));
+          const timer = setTimeout(() => done(false, new Error('video-timeout')), timeoutMs);
+          vid.addEventListener('loadeddata', onReady);
+          vid.addEventListener('canplay', onReady);
+          vid.addEventListener('error', onErr);
+        });
+      }
+
+      async function showPngPoster(spriteRel) {
+        if (!spriteRel) return;
+        const pngUrl = await getBlobUrl(spriteRel);
+        if (!pngUrl) return;
+        const curSlot = slots[frontSlot];
+        curSlot.video.pause();
+        curSlot.video.classList.remove('active');
+        curSlot.img.src = pngUrl;
+        curSlot.img.classList.add('active');
+        curSlot.wrap.classList.add('front');
+        slots[1 - frontSlot].wrap.classList.remove('front');
+        fallbackEl.classList.add('hidden');
+      }
+
+      async function startMacWebGlAction(webmRel, alphaRel, spriteRel) {
+        const token = ++macGl.loadToken;
+        // 切换瞬间先展示 100% 透明 PNG 兜底，绝不出现黑框
+        if (!macGl.verifiedTransparent) {
+          stageEl.classList.add('png-breathe');
+          await showPngPoster(spriteRel);
+        }
+        if (!webmRel || !alphaRel || !prefs.useWebm || !initMacWebGl()) {
+          stopMacGlLoop();
+          macGl.mode = 'png-fallback';
+          await showPngPoster(spriteRel);
+          return;
+        }
+        try {
+          macColorVid.pause();
+          macAlphaVid.pause();
+          macColorVid.loop = false;
+          macAlphaVid.loop = false;
+          macColorVid.src = webmRel;
+          macAlphaVid.src = alphaRel;
+          macColorVid.load();
+          macAlphaVid.load();
+          await Promise.all([waitVideoReady(macColorVid, 5000, true), waitVideoReady(macAlphaVid, 5000, true)]);
+          if (token !== macGl.loadToken) return;
+          macColorVid.currentTime = 0;
+          macAlphaVid.currentTime = 0;
+          await Promise.all([macColorVid.play(), macAlphaVid.play()]);
+          if (token !== macGl.loadToken) return;
+          macGl.ready = true;
+          macGl.verifiedTransparent = false;
+          macGl.lastVideoTime = -1;
+          drawMacGlFrame(true);
+          if (!macGl.rafId && macGl.ready) {
+            macGl.rafId = requestAnimationFrame(pumpMacGl);
+          }
+        } catch (err) {
+          if (token !== macGl.loadToken) return;
+          macGl.error = String(err && err.message ? err.message : err);
+          stopMacGlLoop();
+          macGl.mode = 'png-fallback';
+          await showPngPoster(spriteRel);
+        }
+      }
 
       function postJson(url, body) {
         return fetch(url, {
@@ -235,10 +575,37 @@
         bridge.setIgnoreMouse(val);
       }
 
+      function collectInteractiveRects() {
+        const rects = [];
+        const pushRect = (el) => {
+          if (!el) return;
+          const r = el.getBoundingClientRect();
+          if (r.width > 0 && r.height > 0) {
+            rects.push({
+              left: Math.round(r.left),
+              top: Math.round(r.top),
+              right: Math.round(r.right),
+              bottom: Math.round(r.bottom),
+            });
+          }
+        };
+        pushRect(stageEl);
+        if (bubbleEl.classList.contains('show')) pushRect(bubbleEl);
+        if (macMenuEl.classList.contains('open')) pushRect(macMenuEl);
+        return rects;
+      }
+
+      function syncMacHitRects(force = false) {
+        if (!bridge?.setHitRects) return;
+        const rects = collectInteractiveRects();
+        const sig = JSON.stringify(rects);
+        if (!force && sig === lastHitRectSig) return;
+        lastHitRectSig = sig;
+        bridge.setHitRects(rects);
+      }
+
       function hitTestInteractive(clientX, clientY) {
-        const rects = [stageEl.getBoundingClientRect()];
-        if (bubbleEl.classList.contains('show')) rects.push(bubbleEl.getBoundingClientRect());
-        if (macMenuEl.classList.contains('open')) rects.push(macMenuEl.getBoundingClientRect());
+        const rects = collectInteractiveRects();
         for (const r of rects) {
           if (clientX >= r.left - 4 && clientX <= r.right + 4 && clientY >= r.top - 4 && clientY <= r.bottom + 4) {
             return true;
@@ -252,8 +619,10 @@
         clearTimeout(bubbleTimer);
         bubbleEl.textContent = text;
         bubbleEl.classList.add('show');
+        syncMacHitRects(true);
         bubbleTimer = setTimeout(() => {
           bubbleEl.classList.remove('show');
+          syncMacHitRects(true);
         }, ms);
       }
 
@@ -294,7 +663,22 @@
       async function syncVisual(force = false) {
         const actionId = resolveDesiredAction();
         const webmRel = prefs.useWebm ? (manifest.webm?.[actionId] || manifest.webm?.idle || '') : '';
+        const alphaRel = prefs.useWebm ? (manifest.webmAlpha?.[actionId] || manifest.webmAlpha?.idle || '') : '';
         const spriteRel = manifest.sprites?.[actionId] || manifest.sprites?.idle || '';
+
+        if (useWebGlAlpha) {
+          const targetKey = (webmRel && alphaRel) ? `macgl:${webmRel}` : (spriteRel ? `s:${spriteRel}` : 'fallback');
+          if (!force && targetKey === shownKey) return;
+          shownKey = targetKey;
+          if (targetKey === 'fallback') {
+            stopMacGlLoop();
+            fallbackEl.classList.remove('hidden');
+            return;
+          }
+          await startMacWebGlAction(webmRel, alphaRel, spriteRel);
+          return;
+        }
+
         const targetKey = webmRel ? `w:${webmRel}` : (spriteRel ? `s:${spriteRel}` : 'fallback');
         if (!force && targetKey === shownKey) return;
         shownKey = targetKey;
@@ -317,7 +701,6 @@
           try {
             await nextSlot.video.play();
           } catch {
-            // 若部分 WebKit 平台不支持 WebM 透明视频，自动优雅回退到 PNG 立绘
             if (spriteRel) {
               const pngUrl = await getBlobUrl(spriteRel);
               if (pngUrl) {
@@ -363,9 +746,19 @@
         triggerAction(pick, userTriggered ? (ACTION_LABELS[pick] || `✦ ${pick}`) : null, 7800);
       }
 
+      function syncMacMenuUi() {
+        const onTopBtn = macMenuEl.querySelector('[data-act="ontop"]');
+        if (onTopBtn) {
+          const on = prefs.desktopAlwaysOnTop !== false;
+          onTopBtn.classList.toggle('active-pill', on);
+          onTopBtn.textContent = on ? '📌 已置顶' : '📌 置顶';
+        }
+      }
+
       function applyPrefs(next) {
         if (!next || typeof next !== 'object') return;
         const sizeChanged = next.sizePx !== prefs.sizePx || next.showBubbles !== prefs.showBubbles;
+        const onTopChanged = typeof next.desktopAlwaysOnTop === 'boolean' && next.desktopAlwaysOnTop !== prefs.desktopAlwaysOnTop;
         prefs = { ...prefs, ...next };
         const sz = Math.max(64, Math.min(180, Math.round(Number(prefs.sizePx) || 96)));
         document.documentElement.style.setProperty('--size-px', `${sz}px`);
@@ -373,10 +766,18 @@
         document.body.classList.toggle('bubbles-off', prefs.showBubbles === false);
         document.body.classList.toggle('dnd-mode', Boolean(prefs.dndMode));
         if (prefs.dndMode || prefs.showBubbles === false) bubbleEl.classList.remove('show');
-        if (sizeChanged && bridge?.resizeWindow) {
-          bridge.resizeWindow({ sizePx: sz, showBubbles: prefs.showBubbles !== false, desktopAlwaysOnTop: prefs.desktopAlwaysOnTop !== false });
+        if (sizeChanged) {
+          sizeMacGlCanvas();
+          if (bridge?.resizeWindow) {
+            bridge.resizeWindow({ sizePx: sz, showBubbles: prefs.showBubbles !== false, desktopAlwaysOnTop: prefs.desktopAlwaysOnTop !== false });
+          }
         }
+        if (onTopChanged && bridge?.setAlwaysOnTop) {
+          bridge.setAlwaysOnTop(prefs.desktopAlwaysOnTop !== false);
+        }
+        syncMacMenuUi();
         syncVisual(false);
+        requestAnimationFrame(() => syncMacHitRects(true));
       }
 
       async function savePrefsPatch(patch) {
@@ -390,7 +791,7 @@
           const data = await res.json();
           if (data?.ok && data.assets) {
             manifest = data.assets;
-            syncVisual(true);
+            await syncVisual(true);
           }
         } catch {}
       }
@@ -404,8 +805,9 @@
           if (st.prefs && st.prefsVersion !== lastPrefsVersion) {
             lastPrefsVersion = st.prefsVersion;
             applyPrefs(st.prefs);
-            if (st.prefs.desktopFloat === false && !bridge) {
-              try { window.close(); } catch {}
+            if (st.prefs.desktopFloat === false) {
+              if (bridge?.returnToApp) bridge.returnToApp();
+              else try { window.close(); } catch {}
             }
           }
           if (st.workState && st.workState !== workState) {
@@ -437,10 +839,25 @@
         postJson('/api/suite/pet-state', { role: 'desktop', desktopActive: active });
       }
 
-      // 鼠标穿透检测（仅 Windows Electron 支持 forward）
+      // macOS Cocoa 侧松开鼠标时回调：持久化新坐标并还原拖动状态
+      window.__agyMacDragEnd = (ox, oy, wasMoved) => {
+        const hadMoved = Boolean(wasMoved || dragMoved);
+        isDragging = false;
+        dragMoved = false;
+        stageEl.classList.remove('dragging');
+        if (hadMoved) {
+          if (Number.isFinite(ox) && Number.isFinite(oy)) {
+            postJson('/api/suite/pet-prefs', { prefs: { desktopX: Math.round(ox), desktopY: Math.round(oy) } });
+          }
+          syncVisual(true);
+        }
+        syncMacHitRects(true);
+      };
+
+      // 鼠标穿透检测（Windows Electron 走 pointermove forward；macOS 由 Cocoa hitRects + hoverTimer 驱动）
       document.addEventListener('pointermove', (e) => {
         if (isDragging) {
-          if (!dragMoved && Math.hypot(e.screenX - dragStartX, e.screenY - dragStartY) > 5) {
+          if (!dragMoved && Math.hypot(e.screenX - dragStartX, e.screenY - dragStartY) > 4) {
             dragMoved = true;
             stageEl.classList.add('dragging');
             syncVisual(true);
@@ -448,50 +865,42 @@
           if (dragMoved) bridge?.moveDrag?.();
           return;
         }
-        setIgnoreMouse(!hitTestInteractive(e.clientX, e.clientY));
+        if (!isDarwin) {
+          setIgnoreMouse(!hitTestInteractive(e.clientX, e.clientY));
+        }
       });
       document.addEventListener('pointerleave', () => {
-        if (!isDragging) setIgnoreMouse(true);
+        if (!isDragging && !isDarwin) setIgnoreMouse(true);
       });
 
-      // 左键拖动整窗 / 轻点互动 / 双击放烟花
+      // 左键拖动整窗 / 轻点互动 / 双击放烟花（Windows & macOS 统一通过 window.agyDesktopPet 驱动）
       stageEl.addEventListener('pointerdown', (e) => {
         if (e.button !== 0) return;
-        macMenuEl.classList.remove('open');
-        if (!bridge) {
-          // macOS 原生窗口背景可拖动；轻点记录起点用于判定点击互动
-          dragStartX = e.screenX;
-          dragStartY = e.screenY;
-          dragMoved = false;
-          return;
-        }
         e.preventDefault();
+        macMenuEl.classList.remove('open');
+        syncMacHitRects(true);
         isDragging = true;
         dragMoved = false;
         dragStartX = e.screenX;
         dragStartY = e.screenY;
+        try { stageEl.setPointerCapture?.(e.pointerId); } catch {}
         setIgnoreMouse(false);
-        bridge.startDrag();
+        bridge?.startDrag?.();
       });
       window.addEventListener('pointerup', (e) => {
         if (e.button !== 0) return;
-        if (!bridge) {
-          if (Math.hypot(e.screenX - dragStartX, e.screenY - dragStartY) <= 5) {
-            const pick = CLICK_ACTIONS[Math.floor(Math.random() * CLICK_ACTIONS.length)];
-            triggerAction(pick);
-          }
-          return;
-        }
         if (!isDragging) return;
+        const wasMoved = dragMoved || Math.hypot(e.screenX - dragStartX, e.screenY - dragStartY) > 4;
         isDragging = false;
         stageEl.classList.remove('dragging');
-        bridge.endDrag();
-        if (!dragMoved) {
+        bridge?.endDrag?.();
+        if (!wasMoved) {
           const pick = CLICK_ACTIONS[Math.floor(Math.random() * CLICK_ACTIONS.length)];
           triggerAction(pick);
         } else {
           syncVisual(true);
         }
+        syncMacHitRects(true);
       });
       stageEl.addEventListener('dblclick', (e) => {
         e.preventDefault();
@@ -511,20 +920,31 @@
             desktopAlwaysOnTop: prefs.desktopAlwaysOnTop !== false,
           });
         } else {
+          syncMacMenuUi();
           macMenuEl.classList.toggle('open');
+          syncMacHitRects(true);
         }
       });
       macMenuEl.querySelectorAll('button').forEach((btn) => {
         btn.addEventListener('click', () => {
           const act = btn.dataset.act;
           macMenuEl.classList.remove('open');
+          syncMacHitRects(true);
           if (act === 'pat') {
             const pick = CLICK_ACTIONS[Math.floor(Math.random() * CLICK_ACTIONS.length)];
             triggerAction(pick);
           } else if (act === 'roll') {
             triggerRandom(true);
+          } else if (act === 'fireworks') {
+            triggerAction('fireworks');
+          } else if (act === 'ontop') {
+            const next = prefs.desktopAlwaysOnTop === false;
+            savePrefsPatch({ desktopAlwaysOnTop: next });
+            bridge?.setAlwaysOnTop?.(next);
           } else if (act === 'return') {
-            savePrefsPatch({ desktopFloat: false });
+            savePrefsPatch({ desktopFloat: false }).finally(() => {
+              bridge?.returnToApp?.();
+            });
           }
         });
       });
@@ -551,6 +971,86 @@
         });
       }
 
+      // 供 macOS 云端真机自动化烟雾自检读取实时 WebGL 像素透明度与帧率推进
+      window.__agyRunDesktopSelftest = async () => {
+        const framesBefore = macGl.framesDrawn;
+        let dataUrl1 = '';
+        let cornerRgba = null;
+        let centerRgba = null;
+        let opaqueCount = 0;
+        let transparentCount = 0;
+        let opaqueBbox = null;
+        if (macGl.gl && glCanvas.classList.contains('active')) {
+          drawMacGlFrame(true);
+          const gl = macGl.gl;
+          const w = glCanvas.width;
+          const h = glCanvas.height;
+          const full = new Uint8Array(w * h * 4);
+          gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, full);
+          const at = (x, y) => {
+            const idx = (y * w + x) * 4;
+            return [full[idx], full[idx + 1], full[idx + 2], full[idx + 3]];
+          };
+          cornerRgba = [at(2, 2), at(w - 3, 2), at(2, h - 3), at(w - 3, h - 3)];
+          centerRgba = at(Math.floor(w / 2), Math.floor(h / 2));
+          let minX = w, minY = h, maxX = -1, maxY = -1;
+          for (let y = 0; y < h; y += 1) {
+            for (let x = 0; x < w; x += 1) {
+              const a = full[(y * w + x) * 4 + 3];
+              if (a === 0) transparentCount += 1;
+              else if (a >= 200) {
+                opaqueCount += 1;
+                if (x < minX) minX = x;
+                if (y < minY) minY = y;
+                if (x > maxX) maxX = x;
+                if (y > maxY) maxY = y;
+              }
+            }
+          }
+          if (maxX >= minX && maxY >= minY) {
+            opaqueBbox = { minX, minY, maxX, maxY, width: maxX - minX + 1, height: maxY - minY + 1 };
+          }
+          try { dataUrl1 = glCanvas.toDataURL('image/png'); } catch {}
+        }
+        await new Promise((r) => setTimeout(r, 450));
+        const framesAfter = macGl.framesDrawn;
+        let dataUrl2 = '';
+        if (macGl.gl && glCanvas.classList.contains('active')) {
+          try { dataUrl2 = glCanvas.toDataURL('image/png'); } catch {}
+        }
+        const visibleRawVideos = [...document.querySelectorAll('video.media.active')].length;
+        syncMacHitRects(true);
+        const report = {
+          userAgent: navigator.userAgent,
+          isDarwin,
+          useWebGlAlpha,
+          mode: macGl.mode,
+          error: macGl.error,
+          verifiedTransparent: macGl.verifiedTransparent,
+          canvasActive: glCanvas.classList.contains('active'),
+          canvasWidth: glCanvas.width,
+          canvasHeight: glCanvas.height,
+          colorReadyState: macColorVid.readyState,
+          alphaReadyState: macAlphaVid.readyState,
+          colorVideoSize: [macColorVid.videoWidth, macColorVid.videoHeight],
+          alphaVideoSize: [macAlphaVid.videoWidth, macAlphaVid.videoHeight],
+          framesBefore,
+          framesAfter,
+          frameDelta: framesAfter - framesBefore,
+          cornerRgba,
+          centerRgba,
+          transparentCount,
+          opaqueCount,
+          opaqueBbox,
+          visibleRawVideos,
+          snapshotChanged: Boolean(dataUrl1 && dataUrl2 && dataUrl1 !== dataUrl2),
+          snapshot1Len: dataUrl1.length,
+          snapshot2Len: dataUrl2.length,
+        };
+        bridge?.reportSelftest?.(report);
+        return report;
+      };
+
       // 初始启动与周期同步
       (async () => {
         try {
@@ -561,9 +1061,18 @@
         await scanAssets();
         sendHeartbeat(true);
         showBubble('✨ 已切换到桌面自由悬浮！拖我去桌面任意角落吧，右键可随时回应用~', 4200);
-        if (isDarwin) setIgnoreMouse(false);
-        else setIgnoreMouse(true);
+        if (isDarwin) {
+          setIgnoreMouse(false);
+          syncMacHitRects(true);
+        } else {
+          setIgnoreMouse(true);
+        }
       })();
+
+      window.addEventListener('resize', () => {
+        sizeMacGlCanvas();
+        syncMacHitRects(true);
+      });
 
       setInterval(() => sendHeartbeat(true), 2500);
       setInterval(pollState, 600);

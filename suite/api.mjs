@@ -169,14 +169,35 @@ const petRuntimeState = {
 };
 
 let macDesktopPetChild = null;
-let macDesktopPetSignature = '';
+const webmAlphaCache = new Map();
+const WEBM_ALPHA_CACHE_MAX = 14;
+
+function getExtractedWebmAlpha(realFile, stat) {
+  const cacheKey = `${realFile}:${stat.size}:${Math.round(stat.mtimeMs)}`;
+  if (webmAlphaCache.has(cacheKey)) {
+    const hit = webmAlphaCache.get(cacheKey);
+    webmAlphaCache.delete(cacheKey);
+    webmAlphaCache.set(cacheKey, hit);
+    return hit;
+  }
+  const extractor = loadOptionalCjs('../antigravity-gemini-pet/core/webm-alpha-extract.cjs');
+  if (!extractor || typeof extractor.extractWebmAlpha !== 'function') return null;
+  const raw = fs.readFileSync(realFile);
+  const res = extractor.extractWebmAlpha(raw);
+  if (!res || !Buffer.isBuffer(res.buffer)) return null;
+  webmAlphaCache.set(cacheKey, res.buffer);
+  while (webmAlphaCache.size > WEBM_ALPHA_CACHE_MAX) {
+    const oldest = webmAlphaCache.keys().next().value;
+    webmAlphaCache.delete(oldest);
+  }
+  return res.buffer;
+}
 
 function stopMacDesktopPet() {
   if (macDesktopPetChild) {
     try { macDesktopPetChild.kill('SIGTERM'); } catch {}
     macDesktopPetChild = null;
   }
-  macDesktopPetSignature = '';
   petRuntimeState.desktopHeartbeatAt = 0;
 }
 
@@ -189,14 +210,14 @@ function syncMacDesktopPet(prefs, curSettings) {
   }
   const scriptPath = path.resolve(settings.root, 'antigravity-gemini-pet', 'core', 'macos-desktop-pet.js');
   if (!fs.existsSync(scriptPath)) return;
+  // 悬浮窗已存活时由页面经 WKScriptMessageHandler 热更新尺寸/置顶状态，绝不重启闪烁
+  if (macDesktopPetChild && !macDesktopPetChild.killed && macDesktopPetChild.exitCode === null) return;
   const sizePx = Math.max(64, Math.min(180, Math.round(Number(prefs.sizePx) || 96)));
   const showBubbles = prefs.showBubbles !== false;
-  const width = showBubbles ? Math.max(250, sizePx + 148) : Math.max(112, sizePx + 36);
-  const height = showBubbles ? sizePx + 110 : Math.max(112, sizePx + 36);
+  const wideWidth = Math.ceil(sizePx * 1.8) + 28;
+  const width = showBubbles ? Math.max(250, sizePx + 148, wideWidth) : Math.max(120, wideWidth);
+  const height = showBubbles ? sizePx + 114 : Math.max(120, sizePx + 42);
   const onTop = prefs.desktopAlwaysOnTop !== false ? '1' : '0';
-  const sig = `${width}x${height}:${onTop}`;
-  if (macDesktopPetChild && !macDesktopPetChild.killed && macDesktopPetSignature === sig) return;
-  stopMacDesktopPet();
   const port = String(Number(process.env.AGY_SWITCHER_PORT || 19823));
   const xArg = Number.isFinite(Number(prefs.desktopX)) ? String(Math.round(Number(prefs.desktopX))) : 'auto';
   const yArg = Number.isFinite(Number(prefs.desktopY)) ? String(Math.round(Number(prefs.desktopY))) : 'auto';
@@ -206,11 +227,9 @@ function syncMacDesktopPet(prefs, curSettings) {
       stdio: 'ignore',
     });
     macDesktopPetChild = child;
-    macDesktopPetSignature = sig;
     child.once('exit', () => {
       if (macDesktopPetChild === child) {
         macDesktopPetChild = null;
-        macDesktopPetSignature = '';
         petRuntimeState.desktopHeartbeatAt = 0;
       }
     });
@@ -865,7 +884,7 @@ export async function handleSuiteApi(req, res, pathname) {
       }
 
       if (!kind && !file) {
-        const manifest = { sprites: {}, webm: {}, sounds: {} };
+        const manifest = { sprites: {}, webm: {}, webmAlpha: {}, sounds: {} };
         for (const [k, spec] of Object.entries(PET_ASSET_MIME)) {
           const dir = path.join(realAssetsRoot, k);
           if (!fs.existsSync(dir)) continue;
@@ -876,6 +895,9 @@ export async function handleSuiteApi(req, res, pathname) {
               if (!PET_ASSET_FILE_RE.test(name) || !name.toLowerCase().endsWith(spec.ext)) continue;
               const key = name.slice(0, -spec.ext.length);
               manifest[k][key] = `/api/suite/pet-assets/${k}/${encodeURIComponent(name)}`;
+              if (k === 'webm') {
+                manifest.webmAlpha[key] = `/api/suite/pet-assets/webm-alpha/${encodeURIComponent(name)}`;
+              }
             }
           } catch {}
         }
@@ -883,12 +905,14 @@ export async function handleSuiteApi(req, res, pathname) {
         return true;
       }
 
-      const spec = PET_ASSET_MIME[kind];
+      const isWebmAlpha = kind === 'webm-alpha';
+      const diskKind = isWebmAlpha ? 'webm' : kind;
+      const spec = PET_ASSET_MIME[diskKind];
       if (!spec || !PET_ASSET_FILE_RE.test(file) || !file.toLowerCase().endsWith(spec.ext)) {
         send(400, { ok: false, error: 'Invalid pet asset type or filename' });
         return true;
       }
-      const targetDir = path.resolve(realAssetsRoot, kind);
+      const targetDir = path.resolve(realAssetsRoot, diskKind);
       const targetPath = path.resolve(targetDir, file);
       if (!targetPath.startsWith(targetDir + path.sep) || !fs.existsSync(targetPath)) {
         send(404, { ok: false, error: 'Pet asset not found' });
@@ -921,6 +945,40 @@ export async function handleSuiteApi(req, res, pathname) {
         'X-Content-Type-Options': 'nosniff',
         'Cross-Origin-Resource-Policy': 'cross-origin',
       };
+
+      if (isWebmAlpha) {
+        const alphaBuf = getExtractedWebmAlpha(realFile, stat);
+        if (!alphaBuf) {
+          send(404, { ok: false, error: 'WebM alpha track not available' });
+          return true;
+        }
+        const rangeHeader = req.headers?.range;
+        if (rangeHeader && /^bytes=\d*-\d*$/.test(rangeHeader) && alphaBuf.length > 0) {
+          const [, rangeVal] = rangeHeader.split('=');
+          const [startStr, endStr] = rangeVal.split('-');
+          let start = startStr === '' ? Math.max(0, alphaBuf.length - parseInt(endStr, 10)) : parseInt(startStr, 10);
+          let end = startStr === '' ? alphaBuf.length - 1 : (endStr === '' ? alphaBuf.length - 1 : parseInt(endStr, 10));
+          if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || start >= alphaBuf.length || end < start) {
+            res.writeHead(416, { ...assetHeaders, 'Content-Range': `bytes */${alphaBuf.length}`, 'Content-Length': '0' });
+            res.end();
+            return true;
+          }
+          end = Math.min(end, alphaBuf.length - 1);
+          const slice = alphaBuf.subarray(start, end + 1);
+          res.writeHead(206, {
+            ...assetHeaders,
+            'Content-Range': `bytes ${start}-${end}/${alphaBuf.length}`,
+            'Content-Length': String(slice.length),
+          });
+          if (req.method === 'HEAD') res.end();
+          else res.end(slice);
+          return true;
+        }
+        res.writeHead(200, { ...assetHeaders, 'Content-Length': String(alphaBuf.length) });
+        if (req.method === 'HEAD') res.end();
+        else res.end(alphaBuf);
+        return true;
+      }
 
       const rangeHeader = req.headers?.range;
       if (rangeHeader && /^bytes=\d*-\d*$/.test(rangeHeader) && stat.size > 0) {

@@ -11,6 +11,114 @@ permissions:
   contents: read
 
 jobs:
+  macos-desktop-pet-live:
+    runs-on: macos-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Live test macOS transparent desktop floating pet (NSWindow + WKWebView + WebGL VP9-Alpha + Cocoa Drag)
+        run: |
+          set -euo pipefail
+          sw_vers
+          uname -m
+          OUT_DIR="$RUNNER_TEMP/mac-pet-selftest"
+          mkdir -p "$OUT_DIR"
+          node --input-type=module <<'EOF' "$OUT_DIR"
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          import http from 'node:http';
+          import os from 'node:os';
+          import path from 'node:path';
+          import { spawn } from 'node:child_process';
+          import { createRequire } from 'node:module';
+
+          const outDir = process.argv[2];
+          const tmpCfg = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-mac-pet-live-'));
+          process.env.AGY_SUITE_SETTINGS_FILE = path.join(tmpCfg, 'suite-settings.json');
+          process.env.AGY_SUITE_TEST = '1';
+
+          const req = createRequire(import.meta.url);
+          const settingsMod = req('./suite/settings.cjs');
+          settingsMod.writeSettings({ geminiPet: true });
+          const { handleSuiteApi } = await import('./suite/api.mjs');
+
+          const server = http.createServer(async (request, response) => {
+            const pathname = new URL(request.url || '/', 'http://127.0.0.1').pathname;
+            const handled = await handleSuiteApi(request, response, pathname);
+            if (!handled) {
+              response.writeHead(404);
+              response.end('Not found');
+            }
+          });
+          await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+          const port = server.address().port;
+          console.log('Local pet test server listening on 127.0.0.1:' + port);
+
+          try {
+            const child = spawn(
+              '/usr/bin/osascript',
+              ['-l', 'JavaScript', path.resolve('antigravity-gemini-pet/core/macos-desktop-pet.js'), String(port), '280', '224', '1', 'auto', 'auto'],
+              {
+                env: { ...process.env, AGY_MAC_PET_SELFTEST_OUT: outDir },
+                stdio: ['ignore', 'pipe', 'pipe'],
+              }
+            );
+            let outLog = '';
+            let errLog = '';
+            child.stdout.on('data', (d) => { outLog += d.toString(); });
+            child.stderr.on('data', (d) => { errLog += d.toString(); });
+
+            const exitCode = await new Promise((resolve, reject) => {
+              const timer = setTimeout(() => {
+                try { child.kill('SIGKILL'); } catch {}
+                reject(new Error('osascript desktop pet selftest timed out after 25s'));
+              }, 25000);
+              child.once('exit', (code) => { clearTimeout(timer); resolve(code); });
+            });
+            console.log('osascript exitCode:', exitCode);
+            if (outLog.trim()) console.log('osascript stdout:', outLog.trim());
+            if (errLog.trim()) console.log('osascript stderr:', errLog.trim());
+
+            const reportPath = path.join(outDir, 'report.json');
+            assert.ok(fs.existsSync(reportPath), 'macos-desktop-pet.js must emit selftest report.json');
+            const report = JSON.parse(fs.readFileSync(reportPath, 'utf8'));
+            console.log('=== REAL macOS DESKTOP PET SELFTEST REPORT ===');
+            console.log(JSON.stringify(report, null, 2));
+            if (process.env.GITHUB_STEP_SUMMARY) {
+              fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, '### Real macOS Desktop Pet Verification\n```json\n' + JSON.stringify(report, null, 2) + '\n```\n');
+            }
+
+            assert.equal(report.ok, true, 'Cocoa selftest report must succeed');
+            assert.equal(report.windowOpaque, false, 'NSWindow must be non-opaque (transparent)');
+            assert.equal(report.hasShadow, false, 'NSWindow must disable window shadow');
+            assert.equal(report.dragMoved, true, 'Cocoa drag handler must move window');
+            assert.equal(report.dragDelta.dx, -160, 'Cocoa drag dx must match exact mouse delta (-160)');
+            assert.equal(report.dragDelta.dy, 110, 'Cocoa drag dy must match exact mouse delta (+110)');
+            assert.equal(report.cornerHit, false, 'Transparent margin corner must NOT be hit-tested');
+            assert.equal(report.cornerIgnored, true, 'NSWindow.ignoresMouseEvents must be true over transparent margin');
+            assert.equal(report.centerHit, true, 'Pet center must be hit-tested');
+            assert.equal(report.centerIgnored, false, 'NSWindow.ignoresMouseEvents must be false over pet body');
+
+            const pr = report.pageReport;
+            assert.ok(pr && !pr.error, 'WebView page report must have no error: ' + JSON.stringify(pr));
+            assert.equal(pr.visibleRawVideos, 0, 'ZERO raw WebKit <video> may be visible (prevents black background)');
+            assert.equal(pr.mode, 'webgl-dual-vp9', 'macOS WKWebView must run WebGL dual-VP9 transparent compositor');
+            assert.equal(pr.verifiedTransparent, true, 'WebGL canvas must pass corner transparency verification');
+            assert.ok(Array.isArray(pr.cornerRgba) && pr.cornerRgba.every((c) => c[3] === 0), 'All 4 corners of 16:9 canvas must be strictly alpha=0 (zero black box)');
+            assert.ok(pr.transparentCount > 10000, 'Background must have >10000 fully transparent pixels');
+            assert.ok(pr.opaqueCount > 500, 'Character must render opaque pixels inside transparent canvas');
+            assert.ok(pr.opaqueBbox && pr.opaqueBbox.width < pr.canvasWidth * 0.85, 'Opaque bounding box must be strictly smaller than 16:9 frame (no black box)');
+            assert.ok(pr.frameDelta > 0, 'Animation frames must actively advance on real macOS WKWebView (not frozen)');
+            console.log('PASS ALL REAL macOS TRANSPARENCY, ANIMATION, DRAG & CLICK-THROUGH CHECKS!');
+          } finally {
+            server.close();
+            fs.rmSync(tmpCfg, { recursive: true, force: true });
+          }
+          EOF
+
   real-app-smoke:
     runs-on: macos-latest
     timeout-minutes: 15

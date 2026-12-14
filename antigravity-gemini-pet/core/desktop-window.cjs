@@ -17,18 +17,19 @@ const DEFAULT_DAEMON_PORT = Number(process.env.AGY_SWITCHER_PORT || 19823);
 function computeWindowDims(prefs = {}) {
   const sizePx = Math.max(64, Math.min(180, Math.round(Number(prefs.sizePx) || 96)));
   const showBubbles = prefs.showBubbles !== false;
+  const wideWidth = Math.ceil(sizePx * 1.8) + 28;
   if (showBubbles) {
     return {
       sizePx,
-      width: Math.max(250, sizePx + 148),
-      height: sizePx + 110,
+      width: Math.max(250, sizePx + 148, wideWidth),
+      height: sizePx + 114,
       bottomMargin: 14,
     };
   }
   return {
     sizePx,
-    width: Math.max(112, sizePx + 36),
-    height: Math.max(112, sizePx + 36),
+    width: Math.max(120, wideWidth),
+    height: Math.max(120, sizePx + 42),
     bottomMargin: 12,
   };
 }
