@@ -1083,6 +1083,12 @@
         } else {
           setIgnoreMouse(true);
         }
+        if (isSelftest) {
+          // 等待至少若干帧 WebGL 动画稳定推进后主动上报自检结果
+          setTimeout(() => {
+            window.__agyRunDesktopSelftest?.();
+          }, 900);
+        }
       })();
 
       window.addEventListener('resize', () => {

@@ -989,6 +989,7 @@ try {
       macPetSrc.includes('userContentController:didReceiveScriptMessage:') &&
         !macPetSrc.includes("protocols: ['WKScriptMessageHandler']") &&
         !macPetSrc.includes('.CGColor') &&
+        !/evaluateJavaScriptCompletionHandler\([^)]*,\s*null\s*\)/.test(macPetSrc) &&
         macPetSrc.includes('NSEvent.mouseLocation') &&
         macPetSrc.includes('setFrameOrigin') &&
         macPetSrc.includes('setIgnoresMouseEvents'),

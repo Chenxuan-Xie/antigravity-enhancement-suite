@@ -192,7 +192,8 @@ function run(argv) {
     var oy = Math.round(Number(o.y));
     if (notifyJs && webView) {
       var js = 'window.__agyMacDragEnd && window.__agyMacDragEnd(' + ox + ',' + oy + ',' + (dragMoved ? 'true' : 'false') + ');';
-      try { webView.evaluateJavaScriptCompletionHandler(js, null); } catch (e) {}
+      // 关键：JXA 中传 JS null 给 ObjC block 参数会在回调时抛 NSInternalInconsistencyException，必须传 $()（ObjC nil）
+      try { webView.evaluateJavaScriptCompletionHandler(js, $()); } catch (e) {}
     }
   }
 
@@ -252,13 +253,13 @@ function run(argv) {
       var before = win.frame.origin;
       var beforeOrigin = { x: Math.round(Number(before.x)), y: Math.round(Number(before.y)) };
 
-      // 1. 验证 Cocoa 真实拖拽路径（与用户左键拖出完全一致的 startDrag -> applyDragPosition -> finishDrag）
+      // 1. 验证 Cocoa 真实拖拽路径（与用户左键拖出完全一致的 startDrag -> applyDragPosition -> finishDrag(true)）
       dragActive = true;
       dragMoved = false;
       dragStartMouse = { x: 800, y: 500 };
       dragStartOrigin = { x: beforeOrigin.x, y: beforeOrigin.y };
       applyDragPosition(640, 610);
-      finishDrag(false);
+      finishDrag(true);
       var after = win.frame.origin;
       var afterOrigin = { x: Math.round(Number(after.x)), y: Math.round(Number(after.y)) };
 
@@ -367,11 +368,11 @@ function run(argv) {
       'onSelfTestTick:': {
         types: ['void', ['id']],
         implementation: function () {
-          if (selftestStarted) return;
+          if (selftestStarted || selftestPayload) return;
           selftestStarted = true;
           if (webView) {
             try {
-              webView.evaluateJavaScriptCompletionHandler('window.__agyRunDesktopSelftest && window.__agyRunDesktopSelftest();', null);
+              webView.evaluateJavaScriptCompletionHandler('window.__agyRunDesktopSelftest && window.__agyRunDesktopSelftest();', $());
             } catch (e) {
               runSelftestVerification({ error: String(e) });
             }
@@ -433,15 +434,16 @@ function run(argv) {
   var selftestTimer = null;
   var selftestTimeoutTimer = null;
   if (selftestOut) {
+    // 正常情况下由页面在资源加载与首帧渲染完成后主动上报；此处作为 12s/20s 兜底触发
     selftestTimer = $.NSTimer.scheduledTimerWithTimeIntervalTargetSelectorUserInfoRepeats(
-      3.8,
+      12.0,
       controller,
       'onSelfTestTick:',
       null,
       false
     );
     selftestTimeoutTimer = $.NSTimer.scheduledTimerWithTimeIntervalTargetSelectorUserInfoRepeats(
-      16.0,
+      20.0,
       controller,
       'onSelfTestTimeout:',
       null,
