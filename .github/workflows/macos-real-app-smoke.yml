@@ -6,6 +6,9 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/macos-real-app-smoke.yml'
+      - 'antigravity-gemini-pet/core/macos-desktop-pet.js'
+      - 'antigravity-gemini-pet/core/desktop-pet.html'
+      - 'antigravity-gemini-pet/core/webm-alpha-extract.cjs'
 
 permissions:
   contents: read

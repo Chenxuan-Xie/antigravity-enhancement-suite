@@ -986,12 +986,13 @@ try {
 
     const macPetSrc = fs.readFileSync(path.join(root, 'antigravity-gemini-pet', 'core', 'macos-desktop-pet.js'), 'utf8');
     check(
-      macPetSrc.includes('WKScriptMessageHandler') &&
+      macPetSrc.includes('userContentController:didReceiveScriptMessage:') &&
+        !macPetSrc.includes("protocols: ['WKScriptMessageHandler']") &&
         macPetSrc.includes('AgyPetWindow') &&
         macPetSrc.includes('NSEvent.mouseLocation') &&
         macPetSrc.includes('setFrameOrigin') &&
         macPetSrc.includes('setIgnoresMouseEvents'),
-      'macos-desktop-pet.js implements Cocoa WKScriptMessageHandler bridge, NSEvent multi-screen drag, and hitRects click-through'
+      'macos-desktop-pet.js implements JXA-safe script message handler, NSEvent multi-screen drag, and hitRects click-through'
     );
 
     const travRes = await mockInvoke('GET', '/api/suite/pet-assets?kind=sprites&file=../../suite/settings.cjs');

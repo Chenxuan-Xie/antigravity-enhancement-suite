@@ -247,8 +247,7 @@ function run(argv) {
   }
 
   function writeTextFile(filePath, content) {
-    var nsStr = $.NSString.stringWithUTF8String(String(content));
-    nsStr.writeToFileAtomicallyEncodingError(filePath, true, $.NSUTF8StringEncoding, null);
+    $(String(content)).writeToFileAtomicallyEncodingError(filePath, true, $.NSUTF8StringEncoding, null);
   }
 
   function runSelftestVerification(pageReport) {
@@ -303,10 +302,11 @@ function run(argv) {
     $.NSApplication.sharedApplication.terminate(null);
   }
 
+  // 注意：JXA 的 ObjC.registerSubclass 若声明 WebKit 协议名可能报 protocol does not exist (-2700)，
+  // 而 WKUserContentController.addScriptMessageHandler:name: 仅校验方法签名，无需声明 protocols。
   ObjC.registerSubclass({
     name: 'AgyPetController',
     superclass: 'NSObject',
-    protocols: ['WKScriptMessageHandler'],
     methods: {
       'userContentController:didReceiveScriptMessage:': {
         types: ['void', ['id', 'id']],
@@ -410,8 +410,8 @@ function run(argv) {
   ucc.addScriptMessageHandlerName(controller, 'agyPet');
 
   var cfg = $.WKWebViewConfiguration.alloc.init;
-  cfg.userContentController = ucc;
-  try { cfg.mediaTypesRequiringUserActionForPlayback = 0; } catch (e) {}
+  cfg.setUserContentController(ucc);
+  try { cfg.setMediaTypesRequiringUserActionForPlayback(0); } catch (e) {}
 
   webView = $.WKWebView.alloc.initWithFrameConfiguration($.NSMakeRect(0, 0, width, height), cfg);
   webView.setValueForKey($.NSNumber.numberWithBool(false), 'drawsBackground');
