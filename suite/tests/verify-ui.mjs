@@ -16,7 +16,7 @@ try{
   let notifierCfg={version:1,enabled:true,onlyWhenUnfocused:true,minDurationSec:15,debounceSec:10,sound:{enabled:true,preset:'chime',volume:0.45},toast:{enabled:true},quietHours:{enabled:false,start:'23:00',end:'08:00'},events:{completed:true,approval:true,error:true,quotaRecovered:true},webhook:{enabled:false,provider:'feishu',urlConfigured:false,urlMasked:'',hasSecret:false}};
   let petPrefsStore={},petPrefsPostCount=0,holdPetPrefsGet=false,releasePetPrefsGet=null;
   let petStateMock={workState:'idle',command:null,desktopActive:false,hostReady:true,prefsVersion:1},petStateGets=0,petStatePosts=[];
-  let posts=0,quotaCalls=0,switches=0,imported,discoverCalls=0,quotaFailure=false,holdSettings=false,releaseSettings=null,failSettings=false,holdInitial=true,releaseInitial,usageExchanges=[],savedModels=[],activeMode='official',activeModelId=null;
+  let posts=0,quotaCalls=0,switches=0,imported,discoverCalls=0,quotaFailure=false,holdSettings=false,releaseSettings=null,failSettings=false,networkFailSettings=false,holdInitial=true,releaseInitial,usageExchanges=[],savedModels=[],activeMode='official',activeModelId=null;
   const account=(email,percent,isCurrent)=>({email,label:email,isCurrent,quotaSummary:{updatedAt:new Date().toISOString(),groups:[{displayName:'Gemini',buckets:[{displayName:'Gemini',remainingPercent:percent}]}]}});
   let accounts=[account('main@example.test',8,true),account('backup@example.test',100,false)];
   const providers=[{id:'fixture-provider',name:'Fixture',baseUrl:'https://fixture.test/v1',protocol:'openai',hasApiKey:true}];
@@ -28,7 +28,7 @@ try{
   editor.__lexicalEditor={update:fn=>fn(),getEditorState:()=>({_nodeMap:new Map([['root',root]])}),_commands:new Map()};
   w.fetch=async(url,options={})=>{
     const value=String(url),body=JSON.parse(options.body||'{}');let payload={ok:true};
-    if(value.includes('/api/suite/settings')){if(options.method==='POST'){posts++;if(holdSettings)await new Promise(resolve=>{releaseSettings=resolve;});if(failSettings)return new w.Response(JSON.stringify({ok:false,error:'Fixture save failure'}),{status:400,headers:{'Content-Type':'application/json'}});settings={...settings,...body};}else if(holdInitial)await new Promise(resolve=>{releaseInitial=resolve;});payload.settings=settings;}
+    if(value.includes('/api/suite/settings')){if(networkFailSettings)throw new w.TypeError('Failed to fetch');if(options.method==='POST'){posts++;if(holdSettings)await new Promise(resolve=>{releaseSettings=resolve;});if(failSettings)return new w.Response(JSON.stringify({ok:false,error:'Fixture save failure'}),{status:400,headers:{'Content-Type':'application/json'}});settings={...settings,...body};}else if(holdInitial)await new Promise(resolve=>{releaseInitial=resolve;});payload.settings=settings;}
     else if(value.includes('/api/suite/reverse-proxy')){if(options.method==='POST'){if(body.action==='rotateKey')proxyKey='sk-agy-local-rotated9999';if(Array.isArray(body.poolEmails))proxyPoolEmails=body.poolEmails;if(body.port)proxyPort=Number(body.port);if(body.strategy)proxyStrategy=body.strategy;if(typeof body.enabled==='boolean')settings={...settings,reverseProxy:body.enabled};}payload={ok:true,settings,proxy:{enabled:Boolean(settings.reverseProxy),running:Boolean(settings.reverseProxy),port:proxyPort,activePort:proxyPort,apiKey:proxyKey,strategy:proxyStrategy,poolEmails:proxyPoolEmails,accounts:accounts.map(a=>({email:a.email,label:a.label,isCurrent:a.isCurrent,planTier:'AI Ultra',quotaPercent:a.quotaSummary?.groups?.[0]?.buckets?.[0]?.remainingPercent??null,inPool:proxyPoolEmails.includes(a.email.toLowerCase()),requests:0})),stats:{totalRequests:0,failoverCount:0}}};}
     else if(value.includes('/api/suite/prompts')){if(options.method==='POST'){if(body.action==='upsert'){const item={id:body.prompt.id||'tpl-new',...body.prompt};vaultPrompts=[item,...vaultPrompts.filter(p=>p.id!==item.id)];}else if(body.action==='import'){for(const raw of (body.prompts||[])){const item={id:raw.id||'tpl-imp',...raw};vaultPrompts=[item,...vaultPrompts.filter(p=>p.id!==item.id)];}}else if(body.action==='delete')vaultPrompts=vaultPrompts.filter(p=>p.id!==body.id);}payload.prompts=vaultPrompts;}
     else if(value.includes('/api/suite/pinboard')){if(options.method==='POST'){if(body.action==='upsert'){const p={id:body.pin.id||'pin-1',enabled:true,...body.pin};pinItems=[p,...pinItems.filter(x=>x.id!==p.id)];}else if(body.action==='toggle'){pinItems=pinItems.map(x=>x.id===body.id?{...x,enabled:Boolean(body.enabled)}:x);}else if(body.action==='delete'){pinItems=pinItems.filter(x=>x.id!==body.id);}else if(body.action==='clear'){pinItems=[];}}payload.pins=pinItems;}
@@ -665,6 +665,29 @@ try{
     await pause(120);
     const matchingDedup=tokenStatEvents.filter(e=>e.turnId===dedupId);
     assert(recordedTokenTurnIds.includes(dedupId)&&matchingDedup.length===1&&Number(matchingDedup[0].tokPerSec)>0,'relay agy-token-stream with exchangeId merges speed into the existing turnId without 2x double counting in tokenStats');
+
+    // (j) Issue #17: Offline theme-mode switching stays dark through MutationObserver ticks and auto-syncs once 19823 reconnects
+    await w.__agySuite.save({skin:true,themeMode:'light'});await pause(40);
+    w.__agySuite.openCenter();await pause(30);
+    assert(!d.documentElement.classList.contains('dark')&&d.querySelector('#agy-suite-center select[data-setting="themeMode"]')?.value==='light','skin starts cleanly in light mode before offline disconnect test');
+    networkFailSettings=true;
+    await w.__agySuite.save({themeMode:'dark'});await pause(40);
+    const offlineSelectVal=d.querySelector('#agy-suite-center select[data-setting="themeMode"]')?.value;
+    const offlineStatusText=d.querySelector('#agy-suite-center [role=status]')?.textContent||'';
+    const mutPulse=d.createElement('span');d.body.appendChild(mutPulse);
+    await pause(220);
+    mutPulse.remove();
+    assert(d.documentElement.classList.contains('dark')&&offlineSelectVal==='dark'&&offlineStatusText.length>0,'switching to dark mode while 19823 is offline applies dark theme locally without dropdown rollback or 120ms MutationObserver reversion');
+    w.__AGY_THEME_SWITCHER.setMode('light');await pause(30);
+    w.__AGY_THEME_SWITCHER.setMode('dark');
+    const mutPulse2=d.createElement('span');d.body.appendChild(mutPulse2);
+    await pause(220);
+    mutPulse2.remove();
+    assert(d.documentElement.classList.contains('dark')&&w.__AGY_THEME_SWITCHER.getMode()==='dark','native settings theme-switcher dark click persists across MutationObserver ticks while 19823 is offline');
+    networkFailSettings=false;
+    await w.__agySuite.refresh();await pause(50);
+    assert(settings.themeMode==='dark'&&d.documentElement.classList.contains('dark')&&d.querySelector('#agy-suite-center [role=status]')?.getAttribute('data-error')!=='true','reconnecting 19823 automatically flushes queued offline appearance changes and clears network error state');
+    w.__agySuite.closeCenter();
 
     return results;
   }finally{w.__agySuiteCleanup?.();w.__agyAccountSwitcherCleanup?.();w.__AGY_MODEL_SWITCHER_CLEANUP?.();w.__agyThemeSwitcherCleanup?.();w.__agyTokenSpeedCleanup?.();w.__agyTokenStatsCleanup?.();w.__agyGeminiPetCleanup?.();w.__agyHistorySearchCleanup?.();w.__agyContextHealthCleanup?.();w.__agyNotifierCleanup?.();w.__agyNetworkDoctorCleanup?.();w.__agyCnRestore?.();frame.remove();}

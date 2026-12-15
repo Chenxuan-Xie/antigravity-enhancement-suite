@@ -26,6 +26,7 @@ const LOG_FILE = path.join(__dirname, "..", "data", "daemon.log");
 const MAX_LOG_BYTES = 2 * 1024 * 1024;
 const PORT = Number(process.env.AGY_SWITCHER_PORT || 19823);
 const DAEMON_STARTED_AT = Date.now();
+let lifecycleGuard = null;
 
 function isPathInsideDir(baseDir, candidatePath) {
   const normBase = path.resolve(baseDir);
@@ -112,6 +113,8 @@ export function ensureLocalSwitcherServer() {
       }
 
       if (url.pathname.startsWith("/api/")) {
+        // 排除 /api/health，仅在前端业务接口活跃通信时刷新活跃时间，避免误判离线
+        lifecycleGuard?.markApiActivity();
         const handled = await handleAccountApiRequest(req, res, url.pathname);
         if (handled) return;
       }
@@ -190,26 +193,33 @@ try {
 // Recovery is optional. Without it, an installed suite backend retires when
 // its app is closed, rather than becoming an unwanted permanent background job.
 if ((process.platform === 'win32' || process.platform === 'darwin') && !globalThis.__AGY_INPROC_SWITCHER__) {
-  let checking = false;
-  const lifecycle = setInterval(() => {
-    if (checking || getActiveModelRequestCountSafe() > 0) return;
-    try {
+  lifecycleGuard = platformUtils.createAppLifecycleGuard({
+    activeGraceMs: 25000,
+    stoppedThreshold: 3,
+    getActiveRequests: getActiveModelRequestCountSafe,
+    isKeepAliveEnabled: () => {
       const curSettings = suiteSettings.readSettings();
-      if (curSettings.guardian || curSettings.reverseProxy) return;
+      return Boolean(curSettings.guardian || curSettings.reverseProxy);
+    },
+    resolveTargetExe: () => {
       const manifestFile = path.join(suiteSettings.root, 'data', 'install-manifest.json');
-      if (!fs.existsSync(manifestFile)) return;
+      if (!fs.existsSync(manifestFile)) return '';
       const manifest = JSON.parse(fs.readFileSync(manifestFile, 'utf8'));
-      const exe = agyPaths.resolveAppExecutable(manifest.resourcesDir);
-      checking = true;
-      platformUtils.isAppExecutableRunning(exe, (error, running) => {
-        checking = false;
-        if (!error && !running && getActiveModelRequestCountSafe() === 0) {
-          log('App closed; recovery disabled, retiring backend');
-          process.exit(0);
-        }
-      });
+      let exe = manifest.resourcesDir ? agyPaths.resolveAppExecutable(manifest.resourcesDir) : '';
+      if (!exe || !fs.existsSync(exe)) {
+        const refreshedRes = agyPaths.resolveResourcesDir({ refresh: true });
+        exe = refreshedRes ? agyPaths.resolveAppExecutable(refreshedRes) : '';
+      }
+      return exe;
+    },
+    probeRunning: platformUtils.isAppExecutableRunning,
+    onRetire: () => process.exit(0),
+    log,
+  });
+  const lifecycle = setInterval(() => {
+    try {
+      lifecycleGuard.tick();
     } catch (error) {
-      checking = false;
       log('Lifecycle check: ' + error.message);
     }
   }, 20000);

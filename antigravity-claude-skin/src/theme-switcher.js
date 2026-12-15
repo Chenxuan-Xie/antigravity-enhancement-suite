@@ -7,6 +7,7 @@
   const WIDGET_ID = "agy-settings-skin-switcher";
   const STYLE_ID = "agy-settings-skin-switcher-style";
   let disposed = false;
+  let localOverrideMode = null;
 
   if (typeof window.__agyThemeSwitcherCleanup === "function") {
     try {
@@ -19,16 +20,18 @@
     attrs:new Map(['data-claude-theme','data-claude-theme-mode','data-ag-theme-seeded'].map(name=>[name,el.getAttribute(name)]))}));
 
   function getSavedMode() {
-    if (window.__agySuiteSettings && ["light", "dark", "system"].includes(window.__agySuiteSettings.themeMode)) return window.__agySuiteSettings.themeMode;
+    if (localOverrideMode === "light" || localOverrideMode === "dark" || localOverrideMode === "system") {
+      return localOverrideMode;
+    }
+    if (window.__agySuiteSettings && ["light", "dark", "system"].includes(window.__agySuiteSettings.themeMode)) {
+      return window.__agySuiteSettings.themeMode;
+    }
     try {
       const saved = localStorage.getItem(STORAGE_KEY);
       if (saved === "light" || saved === "dark" || saved === "system") {
         return saved;
       }
     } catch (_) {}
-    if (window.__agySuiteSettings && ["light", "dark", "system"].includes(window.__agySuiteSettings.themeMode)) {
-      return window.__agySuiteSettings.themeMode;
-    }
     return "light";
   }
 
@@ -100,6 +103,7 @@
 
   function setThemeMode(mode, options = {}) {
     if (mode !== "light" && mode !== "dark" && mode !== "system") return;
+    localOverrideMode = options.fromSuite ? null : mode;
     try {
       localStorage.setItem(STORAGE_KEY, mode);
     } catch (_) {}
@@ -329,6 +333,9 @@
   });
 
   const onSuiteSettings = () => {
+    if (localOverrideMode && window.__agySuiteSettings?.themeMode === localOverrideMode) {
+      localOverrideMode = null;
+    }
     applyThemeClasses(getSavedMode());
     syncWidgetState();
   };

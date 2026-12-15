@@ -181,27 +181,77 @@ function stopNodeProcessesMatching(targetScript) {
 }
 
 /**
+ * 构造 Windows PowerShell 5.1 进程存活探测脚本：
+ * 优先使用免 WMI 的 Get-Process 快速判定，仅在进程路径因权限隔离不可读时回退 Get-CimInstance (-ErrorAction Stop)，
+ * 并严格输出 'running' / 'stopped' / 'unknown' 三态标记，避免 WMI 非终止错误产生空输出误判。
+ */
+function buildWinAppRunningProbeScript(exePath) {
+  const normExe = String(exePath || '').replace(/\//g, '\\');
+  const fileName = path.win32.basename(normExe) || 'Antigravity.exe';
+  const procName = fileName.replace(/\.exe$/i, '') || 'Antigravity';
+  const escTarget = normExe.replace(/'/g, "''");
+  const escProcName = procName.replace(/'/g, "''");
+  const escFileName = fileName.replace(/'/g, "''");
+  return [
+    "$ErrorActionPreference = 'Stop'",
+    `$target = '${escTarget}'`,
+    `$procs = @(Get-Process -Name '${escProcName}' -ErrorAction SilentlyContinue)`,
+    'if ($procs.Count -eq 0) {',
+    "  'stopped'",
+    '} else {',
+    '  $matched = $false',
+    '  $unreadable = $false',
+    '  foreach ($p in $procs) {',
+    '    $pPath = $null',
+    '    try { $pPath = $p.Path } catch { $unreadable = $true }',
+    '    if ($pPath) {',
+    '      if ([string]::Equals($pPath, $target, [System.StringComparison]::OrdinalIgnoreCase)) { $matched = $true; break }',
+    '    } else {',
+    '      $unreadable = $true',
+    '    }',
+    '  }',
+    "  if ($matched) { 'running' }",
+    '  elseif ($unreadable) {',
+    `    $cim = @(Get-CimInstance Win32_Process -Filter "Name='${escFileName}'" -ErrorAction Stop)`,
+    "    if ($cim | Where-Object { $_.ExecutablePath -and [string]::Equals($_.ExecutablePath, $target, [System.StringComparison]::OrdinalIgnoreCase) }) { 'running' }",
+    "    elseif ($cim | Where-Object { -not $_.ExecutablePath }) { 'unknown' }",
+    "    else { 'stopped' }",
+    "  } else { 'stopped' }",
+    '}',
+  ].join('\n');
+}
+
+/**
+ * 解析 Windows 存活探测输出：仅当 stdout 显式为 'stopped' 且 stderr 为空时才确认应用已关闭，
+ * 其余空输出、'unknown' 或非空 stderr 一律视为不确定错误，防止误杀后台守护进程。
+ */
+function parseWinAppRunningProbeResult(error, stdout, stderr) {
+  if (error) return { error, running: false };
+  const out = String(stdout || '').trim().toLowerCase();
+  const err = String(stderr || '').trim();
+  if (out === 'running') return { error: null, running: true };
+  if (out === 'stopped' && !err) return { error: null, running: false };
+  const reason = err || (out ? `unexpected probe output: ${out}` : 'empty probe output');
+  return { error: new Error(`Indeterminate Windows app probe: ${reason}`), running: false };
+}
+
+/**
  * 异步探测目标 Antigravity 主程序是否仍在运行。
  */
 function isAppExecutableRunning(exePath, callback) {
   if (!exePath) {
-    callback(null, false);
+    callback(new Error('Missing target executable path'), false);
     return;
   }
   if (process.platform === 'win32') {
-    const escaped = String(exePath).replace(/'/g, "''");
+    const probeScript = buildWinAppRunningProbeScript(exePath);
     execFile(
       'powershell.exe',
-      [
-        '-NoProfile',
-        '-NonInteractive',
-        '-Command',
-        `if(Get-CimInstance Win32_Process -Filter "Name='Antigravity.exe'" | Where-Object { $_.ExecutablePath -eq '${escaped}' }) { 'running' }`,
-      ],
+      ['-NoProfile', '-NonInteractive', '-Command', probeScript],
       { windowsHide: true, timeout: 5000, encoding: 'utf8' },
-      (error, stdout) => {
-        if (error) return callback(error, false);
-        callback(null, String(stdout || '').trim() === 'running');
+      (error, stdout, stderr) => {
+        const parsed = parseWinAppRunningProbeResult(error, stdout, stderr);
+        callback(parsed.error, parsed.running);
       }
     );
     return;
@@ -212,9 +262,14 @@ function isAppExecutableRunning(exePath, callback) {
   const appMarker = targetNorm.includes('.app/Contents/MacOS/')
     ? targetNorm.slice(0, targetNorm.indexOf('.app/Contents/MacOS/') + '.app/Contents/MacOS/'.length)
     : targetNorm;
-  execFile('ps', ['-axo', 'comm='], { timeout: 5000, encoding: 'utf8' }, (error, stdout) => {
+  execFile('ps', ['-axo', 'comm='], { timeout: 5000, encoding: 'utf8' }, (error, stdout, stderr) => {
     if (error) return callback(error, false);
-    const lines = String(stdout || '').split(/\r?\n/);
+    const out = String(stdout || '');
+    const err = String(stderr || '').trim();
+    if (!out.trim() || err) {
+      return callback(new Error(`Indeterminate POSIX app probe: ${err || 'empty ps output'}`), false);
+    }
+    const lines = out.split(/\r?\n/);
     const running = lines.some((line) => {
       const trimmed = line.trim();
       if (!trimmed) return false;
@@ -222,6 +277,83 @@ function isAppExecutableRunning(exePath, callback) {
     });
     callback(null, running);
   });
+}
+
+/**
+ * 创建带活跃请求宽限期与连续未命中防抖的守护进程退出判定器：
+ * - 前端仍有近期 /api/* 活跃请求（默认 25s 内）时直接跳过进程探测并重置计数；
+ * - 单次/偶发探测异常（WMI 抖动、空输出、权限隔离）忽略不累计；
+ * - 仅在连续多次（默认 3 次）明确观测到 stopped 且无活跃请求时才触发退休。
+ */
+function createAppLifecycleGuard(options = {}) {
+  const activeGraceMs = Math.max(5000, Number(options.activeGraceMs) || 25000);
+  const stoppedThreshold = Math.max(1, Math.round(Number(options.stoppedThreshold) || 3));
+  const nowFn = typeof options.now === 'function' ? options.now : () => Date.now();
+  const isKeepAliveEnabled = typeof options.isKeepAliveEnabled === 'function' ? options.isKeepAliveEnabled : () => false;
+  const getActiveRequests = typeof options.getActiveRequests === 'function' ? options.getActiveRequests : () => 0;
+  const resolveTargetExe = typeof options.resolveTargetExe === 'function' ? options.resolveTargetExe : () => '';
+  const probeRunning = typeof options.probeRunning === 'function' ? options.probeRunning : isAppExecutableRunning;
+  const onRetire = typeof options.onRetire === 'function' ? options.onRetire : () => {};
+  const log = typeof options.log === 'function' ? options.log : () => {};
+
+  let checking = false;
+  let lastActiveApiAt = nowFn();
+  let consecutiveStopped = 0;
+
+  function markApiActivity() {
+    lastActiveApiAt = nowFn();
+    consecutiveStopped = 0;
+  }
+
+  function tick() {
+    if (checking) return false;
+    if (getActiveRequests() > 0 || isKeepAliveEnabled()) {
+      consecutiveStopped = 0;
+      return false;
+    }
+    if (nowFn() - lastActiveApiAt < activeGraceMs) {
+      consecutiveStopped = 0;
+      return false;
+    }
+    let exe = '';
+    try {
+      exe = resolveTargetExe() || '';
+    } catch (err) {
+      log(`Lifecycle target resolve skipped: ${err?.message || err}`);
+      return false;
+    }
+    if (!exe) return false;
+
+    checking = true;
+    try {
+      probeRunning(exe, (error, running) => {
+        checking = false;
+        if (error) {
+          log(`Lifecycle probe indeterminate (ignored): ${error.message || error}`);
+          return;
+        }
+        if (running || getActiveRequests() > 0 || isKeepAliveEnabled() || nowFn() - lastActiveApiAt < activeGraceMs) {
+          consecutiveStopped = 0;
+          return;
+        }
+        consecutiveStopped += 1;
+        if (consecutiveStopped >= stoppedThreshold) {
+          log(`App closed (${consecutiveStopped} consecutive stopped checks); recovery disabled, retiring backend`);
+          onRetire();
+        }
+      });
+    } catch (err) {
+      checking = false;
+      log(`Lifecycle probe threw (ignored): ${err?.message || err}`);
+    }
+    return true;
+  }
+
+  return {
+    markApiActivity,
+    tick,
+    getState: () => ({ checking, lastActiveApiAt, consecutiveStopped, activeGraceMs, stoppedThreshold }),
+  };
 }
 
 /**
@@ -350,7 +482,10 @@ module.exports = {
   isPosixNodeComm,
   verifyNodeProcessCommandLine,
   stopNodeProcessesMatching,
+  buildWinAppRunningProbeScript,
+  parseWinAppRunningProbeResult,
   isAppExecutableRunning,
+  createAppLifecycleGuard,
   registerGuardianService,
   openExternalUrl,
   revealInFileManager,

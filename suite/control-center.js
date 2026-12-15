@@ -10,10 +10,13 @@
   let saveTask = null;
   let statusMessage = '';
   let statusError = false;
+  let statusNetworkError = false;
+  let localAppearancePending = {};
   let poll = null;
   let scheduled = false;
   let returnFocus = null;
   const active = {};
+  const LOCAL_APPEARANCE_KEYS = new Set(['themeMode', 'replyFont', 'replySize', 'readingWidth']);
 
   const labels = {
     // 核心与陪伴
@@ -212,14 +215,25 @@
   (document.head || document.documentElement).appendChild(style);
 
   async function request(patch) {
-    const res = await fetch(API + '/api/suite/settings', {
-      method: patch ? 'POST' : 'GET',
-      headers: { 'Content-Type': 'application/json' },
-      body: patch ? JSON.stringify(patch) : undefined,
-      signal: AbortSignal.timeout(25000),
-    });
+    let res;
+    try {
+      res = await fetch(API + '/api/suite/settings', {
+        method: patch ? 'POST' : 'GET',
+        headers: { 'Content-Type': 'application/json' },
+        body: patch ? JSON.stringify(patch) : undefined,
+        signal: AbortSignal.timeout(25000),
+      });
+    } catch (err) {
+      const netErr = err instanceof Error ? err : Error(String(err || 'Failed to fetch'));
+      netErr.isNetworkError = true;
+      throw netErr;
+    }
     const data = await res.json();
-    if (!res.ok || !data.ok) throw Error(data.error || 'Suite service unavailable');
+    if (!res.ok || !data.ok) {
+      const apiErr = Error(data.error || 'Suite service unavailable');
+      apiErr.httpStatus = res.status;
+      throw apiErr;
+    }
     return data.settings;
   }
 
@@ -367,36 +381,81 @@
   function save(patch) {
     if (patch.api === false && window.__AGY_MODEL_SWITCHER?.getState?.().isSendingCustomChat) {
       statusError = true;
+      statusNetworkError = false;
       statusMessage = text('请先等待或停止正在运行的 API 请求', 'Finish or stop the active API request first');
       renderCenter(false);
       return Promise.resolve();
     }
+    // 切换白天/黑夜/跟随系统时零延迟立即在本地生效，不因后台请求抖动或离线产生回弹
+    if (
+      patch &&
+      ['light', 'dark', 'system'].includes(patch.themeMode) &&
+      settings?.skin &&
+      isModuleInstalled('skin', settings)
+    ) {
+      window.__AGY_THEME_SWITCHER?.setMode(patch.themeMode, { fromSuite: true });
+    }
     Object.assign(queued, patch);
     Object.assign(pending, patch);
     statusError = false;
+    statusNetworkError = false;
     statusMessage = text('正在保存…', 'Saving…');
     renderCenter(false);
     if (saveTask) return saveTask;
     saving = true;
     saveTask = (async () => {
+      let currentUpdate = null;
       try {
         while (Object.keys(queued).length) {
           const update = queued;
           queued = {};
+          currentUpdate = update;
           const next = await request(update);
           if (disposed) return;
           for (const key of Object.keys(update)) {
-            if (!(key in queued)) delete pending[key];
+            if (!(key in queued)) {
+              delete pending[key];
+              if (localAppearancePending[key] === update[key]) delete localAppearancePending[key];
+            }
           }
-          apply(next);
+          const merged = Object.keys(localAppearancePending).length ? { ...next, ...localAppearancePending } : next;
+          apply(merged);
           renderCenter(false);
         }
+        statusNetworkError = false;
         statusMessage = text('已保存', 'Saved');
       } catch (error) {
+        const failedCombined = { ...(currentUpdate || {}), ...queued };
         queued = {};
         pending = {};
-        statusError = true;
-        statusMessage = error.message;
+        if (error?.isNetworkError) {
+          const appearancePatch = {};
+          let hasNonAppearance = false;
+          for (const [k, v] of Object.entries(failedCombined)) {
+            if (LOCAL_APPEARANCE_KEYS.has(k)) appearancePatch[k] = v;
+            else hasNonAppearance = true;
+          }
+          const hasAppearance = Object.keys(appearancePatch).length > 0;
+          statusError = true;
+          statusNetworkError = true;
+          if (hasAppearance) {
+            Object.assign(localAppearancePending, appearancePatch);
+            apply({ ...(settings || {}), ...appearancePatch });
+            statusMessage = hasNonAppearance
+              ? text('后台服务 (19823) 暂不可达：外观已本地生效，其余开关请重连后重试', 'Local service (19823) unreachable: appearance applied locally; retry other toggles after reconnect')
+              : text('后台服务 (19823) 暂不可达：外观已本地生效，重连后将自动保存', 'Local service (19823) unreachable: appearance applied locally and will sync on reconnect');
+          } else {
+            statusMessage = error.message;
+          }
+        } else {
+          // 服务端明确拒绝（HTTP 4xx/5xx 校验失败）：如曾乐观切换过皮肤则回滚至已提交状态
+          if (failedCombined.themeMode && settings?.themeMode && settings?.skin && isModuleInstalled('skin', settings)) {
+            window.__AGY_THEME_SWITCHER?.setMode(settings.themeMode, { fromSuite: true });
+          }
+          statusError = true;
+          statusNetworkError = false;
+          statusMessage = error.message;
+        }
       } finally {
         saving = false;
         saveTask = null;
@@ -1348,8 +1407,36 @@
   observer.observe(document.body || document.documentElement, { childList: true, subtree: true });
 
   async function refresh() {
+    if (disposed || saving) return;
     try {
-      if (!disposed && !saving) apply(await request());
+      const pendingKeys = Object.keys(localAppearancePending);
+      if (pendingKeys.length > 0) {
+        const toSync = { ...localAppearancePending };
+        const synced = await request(toSync);
+        if (disposed) return;
+        for (const k of pendingKeys) {
+          if (localAppearancePending[k] === toSync[k]) delete localAppearancePending[k];
+        }
+        if (statusNetworkError) {
+          statusError = false;
+          statusNetworkError = false;
+          statusMessage = text('已重连后台并自动同步外观设置', 'Reconnected and synced appearance settings');
+        }
+        const merged = Object.keys(localAppearancePending).length ? { ...synced, ...localAppearancePending } : synced;
+        apply(merged);
+        renderCenter(false);
+        return;
+      }
+      const remote = await request();
+      if (disposed || saving) return;
+      if (statusNetworkError) {
+        statusError = false;
+        statusNetworkError = false;
+        statusMessage = '';
+        renderCenter(false);
+      }
+      const merged = Object.keys(localAppearancePending).length ? { ...remote, ...localAppearancePending } : remote;
+      apply(merged);
     } catch (error) {
       if (!settings) console.warn('[Suite]', error.message);
     }

@@ -1228,6 +1228,121 @@ try {
     );
   }
 
+  // ── 7. Issue #17: Windows WMI-resilient process probe & daemon lifecycle guard ──
+  {
+    const platformUtils = require(path.join(root, 'antigravity-claude-skin', 'tools', 'platform-utils.cjs'));
+
+    // 7a. Strict tri-state parsing prevents empty WMI output / stderr / unknown from retiring daemon
+    const pRun = platformUtils.parseWinAppRunningProbeResult(null, 'running\r\n', '');
+    const pStop = platformUtils.parseWinAppRunningProbeResult(null, 'stopped\r\n', '');
+    const pEmpty = platformUtils.parseWinAppRunningProbeResult(null, '', '');
+    const pStderr = platformUtils.parseWinAppRunningProbeResult(null, 'stopped', 'Get-CimInstance : quota exceeded');
+    const pUnknown = platformUtils.parseWinAppRunningProbeResult(null, 'unknown', '');
+    check(
+      !pRun.error && pRun.running === true &&
+        !pStop.error && pStop.running === false &&
+        !!pEmpty.error && pEmpty.running === false &&
+        !!pStderr.error && pStderr.running === false &&
+        !!pUnknown.error && pUnknown.running === false,
+      'parseWinAppRunningProbeResult treats empty WMI stdout, stderr noise, and unknown as indeterminate errors rather than app closed'
+    );
+
+    // 7b. Windows probe script prefers Get-Process, enforces -ErrorAction Stop on WMI fallback, and parses cleanly in PS 5.1
+    const probeScript = platformUtils.buildWinAppRunningProbeScript("C:\\Users\\O'Brien\\AppData\\Local\\Programs\\antigravity\\Antigravity.exe");
+    check(
+      probeScript.includes("$ErrorActionPreference = 'Stop'") &&
+        probeScript.includes('Get-Process -Name') &&
+        probeScript.includes('-ErrorAction Stop') &&
+        probeScript.includes("'running'") &&
+        probeScript.includes("'stopped'") &&
+        probeScript.includes("'unknown'") &&
+        !probeScript.includes('; elseif'),
+      'buildWinAppRunningProbeScript uses fast Get-Process first, guarded WMI fallback, and explicit running/stopped/unknown markers'
+    );
+
+    if (process.platform === 'win32') {
+      const { execFileSync } = await import('node:child_process');
+      const parseErrs = execFileSync(
+        'powershell.exe',
+        [
+          '-NoProfile',
+          '-NonInteractive',
+          '-Command',
+          "$errs=$null; [void][System.Management.Automation.Language.Parser]::ParseInput($env:AGY_TEST_PS, [ref]$null, [ref]$errs); Write-Output $errs.Count",
+        ],
+        { windowsHide: true, encoding: 'utf8', env: { ...process.env, AGY_TEST_PS: probeScript } }
+      ).trim();
+      check(parseErrs === '0', 'buildWinAppRunningProbeScript parses cleanly under Windows PowerShell 5.1 Parser::ParseInput');
+    }
+
+    // 7c. Lifecycle guard: active API grace, indeterminate error immunity, consecutive stopped debounce, keepAlive override
+    let fakeNow = 100000;
+    let keepAlive = false;
+    let probeCalls = 0;
+    let retired = 0;
+    let nextProbeResult = { error: null, running: false };
+    const guard = platformUtils.createAppLifecycleGuard({
+      activeGraceMs: 25000,
+      stoppedThreshold: 3,
+      now: () => fakeNow,
+      isKeepAliveEnabled: () => keepAlive,
+      getActiveRequests: () => 0,
+      resolveTargetExe: () => 'C:\\App\\Antigravity.exe',
+      probeRunning: (_exe, cb) => {
+        probeCalls += 1;
+        cb(nextProbeResult.error, nextProbeResult.running);
+      },
+      onRetire: () => { retired += 1; },
+    });
+
+    // Active API request within 25s grace skips probing completely
+    guard.markApiActivity();
+    fakeNow += 10000;
+    guard.tick();
+    check(probeCalls === 0 && retired === 0, 'lifecycle guard skips PowerShell probing while frontend API traffic is active within 25s grace');
+
+    // Past 25s silence: indeterminate WMI error must NOT increment stopped counter or retire
+    fakeNow += 20000;
+    nextProbeResult = { error: new Error('Indeterminate Windows app probe: empty probe output'), running: false };
+    guard.tick();
+    guard.tick();
+    guard.tick();
+    check(probeCalls === 3 && guard.getState().consecutiveStopped === 0 && retired === 0, 'lifecycle guard ignores indeterminate WMI errors without accumulating stopped count');
+
+    // 2 consecutive stopped followed by 1 running resets counter and never retires
+    nextProbeResult = { error: null, running: false };
+    guard.tick();
+    guard.tick();
+    const afterTwo = guard.getState().consecutiveStopped;
+    nextProbeResult = { error: null, running: true };
+    guard.tick();
+    check(afterTwo === 2 && guard.getState().consecutiveStopped === 0 && retired === 0, 'lifecycle guard requires 3 consecutive stopped checks and resets immediately when app is seen running');
+
+    // keepAlive (guardian/reverseProxy) suppresses retirement
+    keepAlive = true;
+    nextProbeResult = { error: null, running: false };
+    const beforeKeepAliveProbes = probeCalls;
+    guard.tick();
+    check(probeCalls === beforeKeepAliveProbes && retired === 0, 'lifecycle guard skips retirement when guardian or reverseProxy keepAlive is enabled');
+    keepAlive = false;
+
+    // 3 consecutive explicit stopped checks after silence retire daemon cleanly
+    guard.tick();
+    guard.tick();
+    const beforeThird = retired;
+    guard.tick();
+    check(beforeThird === 0 && retired === 1, 'lifecycle guard retires backend only after 3 consecutive explicit stopped probes past grace window');
+
+    // 7d. Verify daemon.mjs wires markApiActivity on /api/* (excluding /api/health) and fallback resolveResourcesDir({ refresh: true })
+    const daemonSrc = fs.readFileSync(path.join(root, 'antigravity-account-switcher', 'core', 'daemon.mjs'), 'utf8');
+    check(
+      daemonSrc.includes('lifecycleGuard?.markApiActivity()') &&
+        daemonSrc.includes('createAppLifecycleGuard') &&
+        daemonSrc.includes('resolveResourcesDir({ refresh: true })'),
+      'daemon.mjs records non-health API activity for lifecycle grace and refreshes executable path if manifest path disappears'
+    );
+  }
+
   console.log(`\n${passed} new-module CI regression checks passed.`);
 } finally {
   for (const [k, v] of Object.entries(origEnv)) {
