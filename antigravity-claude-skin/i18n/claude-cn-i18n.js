@@ -1,4 +1,4 @@
-(()=>{if(window.__agyRendererBundleId==="e34d7d24ae956a898e2fee7d4248bdf31680b003913586ef606fc010ed7676c3"&&window.__agySuite)return;if(window.__AGY_MODEL_SWITCHER?.getState().isSendingCustomChat)return;
+(()=>{if(window.__agyRendererBundleId==="32df92b0b2bdf4cc115715ee98b4c91920c742e6c9a8f8b671d54f0e6a2051d6"&&window.__agySuite)return;if(window.__AGY_MODEL_SWITCHER?.getState().isSendingCustomChat)return;
 window.__agySuiteModules={i18n:function(){
 '__ANTIGRAVITY_CHINESE_LOCALIZATION_START__';
 (() => {
@@ -5912,7 +5912,8 @@ window.__agySuiteModules.api=function(){
 
     async function createNativeConversation(title, sourceId = '') {
         const context = nativeContext();
-        if (!context.service || !context.summaries || !context.router) return null;
+        // Antigravity 2.42.0+ 移除了 React Context 上的 trajectorySummariesProvider，改由 service.writeSummary 兜底写入摘要
+        if (!context.service || !context.router) return null;
         if (sourceId) {
             const source = await apiFetch(`/bridge/info?conversationId=${encodeURIComponent(sourceId)}`);
             if (source.deletedAt) throw new Error('旧会话已删除');
@@ -5933,8 +5934,17 @@ window.__agySuiteModules.api=function(){
                     return { cid: migrated.conversationId, context };
                 }
             }
-            await context.service.updateConversationAnnotations(cid, { title: title.slice(0, 80), lastUserViewTime: nativeTimestamp() }, true);
-            context.summaries.pushUpdate({ type: 'create', cascadeId: cid, workspaceUris: [], createdAt: new Date(), initialText: title.slice(0, 80), projectId: 'outside-of-project' });
+            const cleanTitle = title.slice(0, 80);
+            const nowTs = nativeTimestamp();
+            await context.service.updateConversationAnnotations(cid, { title: cleanTitle, lastUserViewTime: nowTs }, true);
+            if (context.summaries?.pushUpdate) {
+                context.summaries.pushUpdate({ type: 'create', cascadeId: cid, workspaceUris: [], createdAt: new Date(), initialText: cleanTitle, projectId: 'outside-of-project' });
+            } else if (typeof context.service.writeSummary === 'function') {
+                await context.service.writeSummary({
+                    cascadeId: cid,
+                    summary: { summary: cleanTitle, lastModifiedTime: nowTs, lastUserInputTime: nowTs, createdTime: nowTs }
+                }).catch(() => {});
+            }
             await Promise.all([...(nativeWrites.get(cid) || [])]);
         } catch (error) {
             // Keep a successfully migrated conversation available even if its title update fails.
@@ -7249,6 +7259,8 @@ window.__agySuiteModules.api=function(){
                 display: flex;
                 flex-direction: column;
                 gap: 2px;
+                width: 100%;
+                box-sizing: border-box;
                 margin-top: 2px;
                 padding-left: 6px;
                 border-left: 2px solid rgba(217, 119, 87, 0.35);
@@ -7387,8 +7399,12 @@ window.__agySuiteModules.api=function(){
                 navLabelEl.textContent = navLabelText;
             }
 
-            // 在【接入中转 API】下方渲染纯 API 独立会话列表（解决新建纯 API 会话在切换对话后无法找回的问题）
-            let localBox = parent.querySelector('div[data-agy-local-sessions="1"]');
+            // 清理任何误挂在侧边栏其他 flex-row 会话行里的旧版会话列表容器，避免重复渲染与横向溢出
+            document.querySelectorAll('div[data-agy-local-sessions="1"]').forEach(el => {
+                if (el.parentElement !== parent) el.remove();
+            });
+            // 在【接入中转 API】下方垂直渲染纯 API 独立会话列表（绝不插入 a[href^="/c/"] 的横向会话行）
+            let localBox = parent.querySelector(':scope > div[data-agy-local-sessions="1"]');
             const sessions = Array.isArray(state.localSessions) ? state.localSessions : [];
             if (sessions.length === 0) {
                 if (localBox) localBox.remove();
@@ -7399,8 +7415,11 @@ window.__agySuiteModules.api=function(){
                 localBox.setAttribute('data-agy-local-sessions', '1');
                 localBox.setAttribute(SKIP_I18N_ATTR, 'true');
                 localBox.className = 'agy-ms-local-sessions-box';
-                const historyLink = document.querySelector('a[href^="/c/"]');
-                (historyLink?.parentElement || parent).appendChild(localBox);
+            }
+            const usageBox = parent.querySelector(':scope > #agy-ms-usage');
+            const localAnchor = usageBox || navBtn;
+            if (localBox.parentElement !== parent || localAnchor.nextElementSibling !== localBox) {
+                localAnchor.insertAdjacentElement('afterend', localBox);
             }
             const activeCid = getActiveConversationId();
             const sig = JSON.stringify({ activeCid, sessions: sessions.map(s => ({ id: s.conversationId, t: s.title, c: s.exchangeCount })) });
@@ -9471,7 +9490,7 @@ window.__agySuiteModules.api=function(){
                     Object.assign(uiTurn.nativeExchange, { assistantReply: accumulatedReply, reasoning: accumulatedThinking, running: false, error: message });
                     syncNativeConversation();
                 }
-                uiTurn.metaEl.textContent = `⚠️ ${message}`;
+                uiTurn.metaEl.textContent = `⚠️ ${activeModel.name} · 请求失败`;
                 uiTurn.bodyEl.innerHTML = `<div>${formatSimpleMarkdown(accumulatedReply)}</div><p style="color:#dc2626;">${escapeHtml(message)}</p>`;
                 uiTurn.bodyEl.setAttribute('data-agy-katex-rendered', 'true');
                 if (!completed && editorEl?.isConnected && getActiveConversationId() === cid && !(editorEl.textContent || '').trim()) {
@@ -32563,4 +32582,4 @@ if(!window.__agyReverseProxy&&window.__agySuiteModules?.reverseProxy&&(!Array.is
 
 if(!window.__agyCommandPalette&&window.__agySuiteSettings?.commandPalette!==false&&window.__agySuiteModules?.commandPalette&&(!Array.isArray(window.__agySuiteSettings?.installedModules)||window.__agySuiteSettings.installedModules.includes('commandPalette'))){window.__agySuiteModules.commandPalette();}
 
-window.__agyRendererBundleId="e34d7d24ae956a898e2fee7d4248bdf31680b003913586ef606fc010ed7676c3";})();
+window.__agyRendererBundleId="32df92b0b2bdf4cc115715ee98b4c91920c742e6c9a8f8b671d54f0e6a2051d6";})();
