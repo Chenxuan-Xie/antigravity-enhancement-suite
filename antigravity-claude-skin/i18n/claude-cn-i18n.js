@@ -1,4 +1,4 @@
-(()=>{if(window.__agyRendererBundleId==="32df92b0b2bdf4cc115715ee98b4c91920c742e6c9a8f8b671d54f0e6a2051d6"&&window.__agySuite)return;if(window.__AGY_MODEL_SWITCHER?.getState().isSendingCustomChat)return;
+(()=>{if(window.__agyRendererBundleId==="b02da4731f1d60686bbab553c1c12b0ca69fe515239b556fada070a65f56da5d"&&window.__agySuite)return;if(window.__AGY_MODEL_SWITCHER?.getState().isSendingCustomChat)return;
 window.__agySuiteModules={i18n:function(){
 '__ANTIGRAVITY_CHINESE_LOCALIZATION_START__';
 (() => {
@@ -32582,4 +32582,4 @@ if(!window.__agyReverseProxy&&window.__agySuiteModules?.reverseProxy&&(!Array.is
 
 if(!window.__agyCommandPalette&&window.__agySuiteSettings?.commandPalette!==false&&window.__agySuiteModules?.commandPalette&&(!Array.isArray(window.__agySuiteSettings?.installedModules)||window.__agySuiteSettings.installedModules.includes('commandPalette'))){window.__agySuiteModules.commandPalette();}
 
-window.__agyRendererBundleId="32df92b0b2bdf4cc115715ee98b4c91920c742e6c9a8f8b671d54f0e6a2051d6";})();
+window.__agyRendererBundleId="b02da4731f1d60686bbab553c1c12b0ca69fe515239b556fada070a65f56da5d";})();
