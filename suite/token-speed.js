@@ -435,8 +435,8 @@
       session.firstSampleChars = nextChars;
     } else {
       const dt = now - (session.lastSampleAt || now);
-      if (dt > 0) {
-        session.activeMs += dt <= ACTIVE_GAP_LIMIT_MS ? dt : PAUSE_RESUME_QUANTUM_MS;
+      if (dt > 0 && dt <= ACTIVE_GAP_LIMIT_MS) {
+        session.activeMs += dt;
       }
       session.lastSampleAt = now;
       session.sampleCount += 1;
@@ -490,26 +490,59 @@
     const streamedTokens = Math.max(0, session.tokens - (session.firstSampleTokens || 0));
     const streamedChars = Math.max(0, totalChars - (session.firstSampleChars || 0));
     const burst = isInitialBatchBurst(session);
+    const protoTiming = session.protocolTiming && typeof session.protocolTiming === 'object' ? session.protocolTiming : null;
 
     let tokPerSec = null;
+    let e2eTokPerSec = null;
     let charsPerSec = null;
     let effectiveMs = Math.round(rawActiveMs);
     let insufficient = false;
+    let burstSuspect = false;
+    let timingOrigin = 'renderer';
 
-    if (usageTokens !== null) {
-      // 有实测 API Usage：优先使用流式活跃时长；若单次整包返回或存在隐藏思考导致短窗口速率畸高，回退至整轮实际耗时
+    if (protoTiming && Number.isFinite(protoTiming.wallMs) && protoTiming.wallMs > 0) {
+      // 优先采用 Node SSE socket 层单调时钟测速（免疫渲染进程卡顿、节流与 React 重绘抖动）
+      timingOrigin = 'sse';
+      burstSuspect = Boolean(protoTiming.burstSuspect);
+      effectiveMs = Math.round(protoTiming.streamMs || protoTiming.wallMs);
+      const baseTokens = usageTokens ?? protoTiming.outputTokens ?? totalTokens;
+      if (Number.isFinite(protoTiming.decodeTokPerSec) && protoTiming.decodeTokPerSec > 0 && !burstSuspect) {
+        tokPerSec = round1(protoTiming.decodeTokPerSec);
+      } else if (!burstSuspect && protoTiming.streamMs >= 200 && baseTokens > 1) {
+        const candidate = round1((baseTokens - 1) / (protoTiming.streamMs / 1000));
+        if (!(protoTiming.streamMs < 500 && candidate > MAX_SHORT_WINDOW_TOK_PER_SEC)) tokPerSec = candidate;
+      }
+      if (Number.isFinite(protoTiming.e2eTokPerSec) && protoTiming.e2eTokPerSec > 0) {
+        e2eTokPerSec = round1(protoTiming.e2eTokPerSec);
+      } else if (baseTokens > 0 && protoTiming.wallMs >= 200) {
+        e2eTokPerSec = round1(baseTokens / (protoTiming.wallMs / 1000));
+      }
+      const charDenom = (tokPerSec !== null && protoTiming.streamMs >= 200 ? protoTiming.streamMs : protoTiming.wallMs) / 1000;
+      charsPerSec = totalChars > 0 && charDenom > 0 ? round1(totalChars / charDenom) : 0;
+      insufficient = tokPerSec === null && e2eTokPerSec === null;
+    } else if (usageTokens !== null) {
+      // 有实测 API Usage：采用 vLLM (n - 1) / streamSec 计算解码速度，同时保留 Cherry Studio 风格的端到端吞吐 E2E TPS；
+      // 若短窗口突发返回导致解码速率失真，则置 decode 为 null（绝不虚高显示 656 tok/s）
+      const e2eDenom = totalWallMs >= 200 ? totalWallMs / 1000 : 0;
+      if (e2eDenom > 0) e2eTokPerSec = round1(usageTokens / e2eDenom);
       if (session.sampleCount >= 2 && (rawActiveMs >= 150 || wallSinceFirstMs >= 150)) {
-        let effectiveSec = Math.max(0.2, (rawActiveMs >= 200 ? rawActiveMs : wallSinceFirstMs) / 1000);
-        if (effectiveSec < 0.5 && (usageTokens / effectiveSec) > MAX_SHORT_WINDOW_TOK_PER_SEC && totalWallMs > effectiveSec * 1000) {
-          effectiveSec = Math.max(0.5, totalWallMs / 1000);
+        const effectiveSec = Math.max(0.2, (rawActiveMs >= 200 ? rawActiveMs : wallSinceFirstMs) / 1000);
+        const numer = usageTokens > 1 ? usageTokens - 1 : usageTokens;
+        const candidate = round1(numer / effectiveSec);
+        if (effectiveSec < 0.5 && candidate > MAX_SHORT_WINDOW_TOK_PER_SEC) {
+          burstSuspect = true;
+          tokPerSec = null;
+          charsPerSec = totalChars > 0 && e2eDenom > 0 ? round1(totalChars / e2eDenom) : 0;
+          effectiveMs = Math.round(totalWallMs);
+        } else {
+          tokPerSec = candidate;
+          charsPerSec = totalChars > 0 ? round1(totalChars / effectiveSec) : 0;
+          effectiveMs = Math.round(effectiveSec * 1000);
         }
-        tokPerSec = round1(usageTokens / effectiveSec);
-        charsPerSec = totalChars > 0 ? round1(totalChars / effectiveSec) : 0;
-        effectiveMs = Math.round(effectiveSec * 1000);
-      } else if (totalWallMs >= 300) {
-        const effectiveSec = totalWallMs / 1000;
-        tokPerSec = round1(usageTokens / effectiveSec);
-        charsPerSec = totalChars > 0 ? round1(totalChars / effectiveSec) : 0;
+      } else if (e2eTokPerSec !== null) {
+        burstSuspect = true;
+        tokPerSec = null;
+        charsPerSec = totalChars > 0 && e2eDenom > 0 ? round1(totalChars / e2eDenom) : 0;
         effectiveMs = Math.round(totalWallMs);
       } else {
         insufficient = true;
@@ -520,7 +553,8 @@
     } else if (burst) {
       if (rawActiveMs >= MIN_LIVE_ACTIVE_MS && streamedTokens >= 3) {
         const effectiveSec = rawActiveMs / 1000;
-        const candidate = round1(streamedTokens / effectiveSec);
+        const numer = streamedTokens > 1 ? streamedTokens - 1 : streamedTokens;
+        const candidate = round1(numer / effectiveSec);
         if (rawActiveMs < 500 && candidate > MAX_SHORT_WINDOW_TOK_PER_SEC) {
           insufficient = true;
         } else {
@@ -533,24 +567,31 @@
       }
     } else {
       const effectiveSec = Math.max(0.2, (rawActiveMs >= 200 ? rawActiveMs : Math.max(rawActiveMs, wallSinceFirstMs)) / 1000);
-      const candidate = round1(totalTokens / effectiveSec);
+      const numer = totalTokens > 1 ? totalTokens - 1 : totalTokens;
+      const candidate = round1(numer / effectiveSec);
       if (rawActiveMs < 500 && candidate > MAX_SHORT_WINDOW_TOK_PER_SEC) {
         insufficient = true;
       } else {
         tokPerSec = candidate;
         charsPerSec = totalChars > 0 ? round1(totalChars / effectiveSec) : 0;
         effectiveMs = Math.round(effectiveSec * 1000);
+        if (totalWallMs >= 200) e2eTokPerSec = round1(totalTokens / (totalWallMs / 1000));
       }
     }
 
-    const ttftMs = Math.max(0, Math.round(session.firstTokenAt - session.submittedAt));
-    const wallMs = Math.max(100, Math.round(totalWallMs));
+    const ttftMs = protoTiming && Number.isFinite(protoTiming.ttftMs)
+      ? Math.round(protoTiming.ttftMs)
+      : Math.max(0, Math.round(session.firstTokenAt - session.submittedAt));
+    const wallMs = protoTiming && Number.isFinite(protoTiming.wallMs) && protoTiming.wallMs > 0
+      ? Math.max(100, Math.round(protoTiming.wallMs))
+      : Math.max(100, Math.round(totalWallMs));
 
     const recordTurn = {
       id: 'ts-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
       at: Date.now(),
       modelName: session.modelName || text('默认模型', 'Model'),
       tokPerSec,
+      e2eTokPerSec,
       peakTokPerSec: tokPerSec ? Math.max(tokPerSec, session.peakTokPerSec || tokPerSec) : null,
       charsPerSec,
       tokens: totalTokens,
@@ -560,6 +601,8 @@
       wallMs,
       calibrated: usageTokens !== null,
       insufficient,
+      burstSuspect,
+      timingOrigin,
       source: session.source
     };
 
@@ -743,7 +786,9 @@
       }
     } else if (convRecord?.lastTurn) {
       const last = convRecord.lastTurn;
-      if (last.insufficient || !Number.isFinite(last.tokPerSec) || last.tokPerSec <= 0) {
+      const hasDecode = !last.insufficient && Number.isFinite(last.tokPerSec) && last.tokPerSec > 0;
+      const hasE2e = !last.insufficient && Number.isFinite(last.e2eTokPerSec) && last.e2eTokPerSec > 0;
+      if (!hasDecode && !hasE2e) {
         tier = 'idle';
         label = '-- tok/s';
         title = text(
@@ -751,14 +796,20 @@
           `Insufficient sampling window (${last.tokens} tok) for speed estimate\nClick for details`
         );
       } else {
-        tier = speedTier(last.tokPerSec);
-        label = `${last.tokPerSec.toFixed(1)} tok/s`;
+        const displayRate = hasDecode ? last.tokPerSec : last.e2eTokPerSec;
+        tier = speedTier(displayRate);
+        label = hasDecode ? `${displayRate.toFixed(1)} tok/s` : `E2E ${displayRate.toFixed(1)}`;
         const activeSec = (last.activeMs / 1000).toFixed(1);
-        const srcTag = last.calibrated ? text('实测 Usage', 'Measured Usage') : text('本地估算', 'Est.');
-        title = text(
-          `当前速度 ${last.tokPerSec.toFixed(1)} tok/s（${last.tokens} tok · ${activeSec}s · ${srcTag}）\n点击查看详情`,
-          `Current speed: ${last.tokPerSec.toFixed(1)} tok/s (${last.tokens} tok · ${activeSec}s · ${srcTag})\nClick for details`
-        );
+        const ttftSec = Number.isFinite(last.ttftMs) ? `${(last.ttftMs / 1000).toFixed(2)}s` : '--';
+        const srcTag = last.timingOrigin === 'sse'
+          ? text('SSE 实测', 'SSE Measured')
+          : (last.calibrated ? text('实测 Usage', 'Measured Usage') : text('本地估算', 'Est.'));
+        const parts = [];
+        if (hasDecode) parts.push(text(`解码 ${last.tokPerSec.toFixed(1)} tok/s`, `Decode ${last.tokPerSec.toFixed(1)} tok/s`));
+        else if (last.burstSuspect) parts.push(text('突发整包返回（未虚报解码速率）', 'Buffered burst (decode rate withheld)'));
+        if (hasE2e) parts.push(text(`端到端 ${last.e2eTokPerSec.toFixed(1)} tok/s`, `E2E ${last.e2eTokPerSec.toFixed(1)} tok/s`));
+        parts.push(`${text('首字', 'TTFT')} ${ttftSec}`);
+        title = `${parts.join(' · ')}\n${last.tokens} tok · ${activeSec}s · ${srcTag}\n${text('点击查看详情', 'Click for details')}`;
       }
     } else {
       label = text('-- tok/s', '-- tok/s');
@@ -864,18 +915,20 @@
       const hero = document.createElement('div');
       hero.className = 'agy-ts-hero';
       const hasValidRate = !cur.insufficient && Number.isFinite(cur.tokPerSec) && cur.tokPerSec > 0;
-      const hasValidCharRate = !cur.insufficient && Number.isFinite(cur.charsPerSec) && cur.charsPerSec > 0;
+      const hasValidE2e = !cur.insufficient && Number.isFinite(cur.e2eTokPerSec) && cur.e2eTokPerSec > 0;
+      const liveTtftMs = cur.live && active?.firstTokenAt ? Math.round(active.firstTokenAt - active.submittedAt) : cur.ttftMs;
       const speedLabel = cur.live
-        ? (cur.paused ? text('当前状态', 'Status') : text('实时速度', 'Live Speed'))
-        : text('当前速度', 'Current Speed');
+        ? (cur.paused ? text('当前状态', 'Status') : text('实时解码', 'Live Decode'))
+        : text('解码速率', 'Decode TPS');
       const speedVal = cur.live
         ? (cur.paused ? text('工具执行中', 'Tool step') : (hasValidRate ? `${cur.tokPerSec.toFixed(1)} tok/s` : text('采样中…', 'Sampling…')))
         : (hasValidRate ? `${cur.tokPerSec.toFixed(1)} tok/s` : '--');
-      const charVal = hasValidCharRate ? `${Math.round(cur.charsPerSec)} ${text('字/s', 'ch/s')}` : '--';
+      const e2eVal = hasValidE2e ? `${cur.e2eTokPerSec.toFixed(1)} tok/s` : '--';
+      const ttftVal = Number.isFinite(liveTtftMs) && liveTtftMs >= 0 ? `${(liveTtftMs / 1000).toFixed(2)}s` : '--';
       const stats = [
         { k: speedLabel, v: speedVal, primary: true },
-        { k: text('字符速率', 'Char Rate'), v: charVal },
-        { k: text('生成量', 'Output'), v: `${cur.tokens} tok` }
+        { k: text('端到端速率', 'E2E TPS'), v: e2eVal },
+        { k: text('首字延迟', 'TTFT'), v: ttftVal }
       ];
       for (const st of stats) {
         const card = document.createElement('div');
@@ -893,15 +946,19 @@
         : (cur.live
           ? (cur.paused ? text('等待继续', 'Waiting') : text('等待采样', 'Sampling'))
           : text('采样不足', 'Short burst'));
-      leftMeta.textContent = `${cur.modelName} · ${secText}`;
+      leftMeta.textContent = `${cur.modelName} · ${cur.tokens} tok · ${secText}`;
 
       const rightBadge = document.createElement('span');
       rightBadge.className = 'agy-ts-badge';
       rightBadge.textContent = cur.live
         ? (cur.paused ? text('● 工具/等待中', '● Tool Wait') : text('● 实时监测中', '● Live'))
-        : (cur.insufficient || !hasValidRate
+        : (cur.insufficient || (!hasValidRate && !hasValidE2e)
           ? text('数据不足', 'Insufficient Data')
-          : (cur.calibrated ? text('API Usage 实测', 'Verified Usage') : text('本地 Token 估算', 'Local Est.')));
+          : (cur.burstSuspect && !hasValidRate
+            ? text('突发整包 · 仅显示 E2E', 'Burst · E2E Only')
+            : (cur.timingOrigin === 'sse'
+              ? (cur.calibrated ? text('SSE 实测 · Verified Usage', 'SSE · Verified Usage') : text('SSE 流式实测', 'SSE Measured'))
+              : (cur.calibrated ? text('API Usage 实测', 'Verified Usage') : text('本地 Token 估算', 'Local Est.')))));
       meta.append(leftMeta, rightBadge);
       body.appendChild(meta);
     } else {
@@ -1044,6 +1101,7 @@
       }
       if (d.exchangeId) session.exchangeId = String(d.exchangeId);
       session.calibratedUsage = d.usage || null;
+      session.protocolTiming = d.timing || null;
       commitSession(session);
       relayConvSessions.delete(cid);
       renderAll();

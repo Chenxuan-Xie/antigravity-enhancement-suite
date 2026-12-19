@@ -30,4 +30,8 @@ vm.runInNewContext(live.code,dynamic);
 check(dynamic.spawnEnv.HTTPS_PROXY.includes(':8800/'),'native proxy is read at language-server launch rather than recorded in the patch');
 currentRegistry=enabled.replace('8800','9900');vm.runInNewContext('launch();',dynamic);
 check(dynamic.spawnEnv.HTTPS_PROXY.includes(':9900/')&&!live.code.includes('8800'),'restarting the language server reads a changed proxy port without reinstalling');
+const source242='const env = { ...process.env, ...loginShellEnv };\nglobalThis.spawnEnv=env;';
+const patched242=languageServerProxy(source242,detected),context242={process:{env:{NO_PROXY:'old'}},loginShellEnv:{HTTPS_PROXY:'shell-old',PATH:'native-242-path'}};
+vm.runInNewContext(patched242.code,context242);
+check(patched242.compatible&&patched242.changed&&context242.spawnEnv.HTTPS_PROXY===detected.HTTPS_PROXY&&context242.spawnEnv.PATH==='native-242-path','Antigravity 2.42.0 loginShellEnv spawn env declaration is patched without losing shell PATH');
 console.log(checks+' native proxy checks passed.');

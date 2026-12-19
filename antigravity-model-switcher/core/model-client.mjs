@@ -170,18 +170,108 @@ async function fetchWithFallback(url, options = {}, timeoutMs = 45000, onActivit
     }
 }
 
+const MAX_RELIABLE_DECODE_TPS = 500;
+const MIN_DECODE_STREAM_MS = 200;
+
 /**
- * 根据模型配置推断首选协议 ('openai' | 'anthropic')
+ * 判断是否允许发送 prompt_cache_key（参考 CC Switch codex.rs 保守策略：未知兼容网关默认关闭，避免 HTTP 400）
+ */
+export function shouldSendPromptCacheKey(baseUrl, routing = 'auto') {
+    const mode = String(routing || 'auto').toLowerCase().trim();
+    if (mode === 'enabled') return true;
+    if (mode === 'disabled') return false;
+    try {
+        const u = new URL(String(baseUrl || '').trim());
+        if (u.hostname === 'api.openai.com') return true;
+        if (u.hostname === 'api.kimi.com') {
+            const p = u.pathname.replace(/\/+$/, '');
+            return p === '/coding' || p.startsWith('/coding/');
+        }
+    } catch {}
+    return false;
+}
+
+/**
+ * 综合 vLLM (n-1)/streamMs、lobe-chat (含思考起始计时) 与 Cherry Studio (Decode vs E2E 双轨) 计算协议层真实测速指标
+ */
+export function computeProtocolTiming({
+    startedAt,
+    firstTokenAt = null,
+    firstTextAt = null,
+    lastTokenAt = null,
+    finishedAt = performance.now(),
+    chunkCount = 0,
+    usage = null,
+    content = '',
+    reasoning = '',
+    isStream = true
+}) {
+    const wallMs = Math.max(0, Math.round(finishedAt - startedAt));
+    const hasFirst = Number.isFinite(firstTokenAt) && firstTokenAt >= startedAt;
+    const ttftMs = hasFirst ? Math.max(0, Math.round(firstTokenAt - startedAt)) : null;
+    const streamMs = hasFirst && Number.isFinite(lastTokenAt) && lastTokenAt >= firstTokenAt
+        ? Math.max(0, Math.round(lastTokenAt - firstTokenAt))
+        : 0;
+    const thinkingMs = hasFirst && Number.isFinite(firstTextAt) && firstTextAt > firstTokenAt
+        ? Math.round(firstTextAt - firstTokenAt)
+        : null;
+    const rawOut = Number(usage?.outputTokens ?? usage?.completion_tokens ?? usage?.output_tokens);
+    const hasExactOutput = Number.isFinite(rawOut) && rawOut > 0;
+    let outputTokens = hasExactOutput ? rawOut : 0;
+    if (!outputTokens) {
+        const text = `${reasoning || ''}\n${content || ''}`.trim();
+        if (text) {
+            let cjk = 0;
+            for (let i = 0; i < text.length; i++) {
+                const c = text.charCodeAt(i);
+                if ((c >= 0x4e00 && c <= 0x9fff) || (c >= 0x3000 && c <= 0x30ff)) cjk++;
+            }
+            outputTokens = Math.max(1, Math.round(cjk * 0.68 + (text.length - cjk) * 0.27));
+        }
+    }
+    const rawDecode = isStream && chunkCount >= 2 && streamMs >= MIN_DECODE_STREAM_MS && outputTokens > 1
+        ? (outputTokens - 1) / (streamMs / 1000)
+        : null;
+    const burstSuspect = !isStream
+        || chunkCount < 2
+        || (streamMs < 400 && outputTokens >= 30)
+        || (rawDecode !== null && streamMs < 500 && rawDecode > MAX_RELIABLE_DECODE_TPS)
+        || (rawDecode !== null && rawDecode > MAX_RELIABLE_DECODE_TPS * 2);
+    const decodeTokPerSec = rawDecode !== null && !burstSuspect && Number.isFinite(rawDecode)
+        ? Math.round(rawDecode * 10) / 10
+        : null;
+    const e2eTokPerSec = outputTokens > 0 && wallMs >= 200
+        ? Math.round((outputTokens / (wallMs / 1000)) * 10) / 10
+        : null;
+    return {
+        ttftMs,
+        streamMs: streamMs > 0 ? streamMs : null,
+        wallMs,
+        thinkingMs,
+        chunkCount,
+        outputTokens,
+        calibrated: hasExactOutput,
+        decodeTokPerSec,
+        e2eTokPerSec,
+        burstSuspect
+    };
+}
+
+/**
+ * 根据模型配置推断首选协议 ('openai' | 'openai-responses' | 'anthropic')
  */
 export function inferPrimaryProtocol(modelConfig = {}) {
     const rawProto = String(modelConfig.protocol || 'auto').toLowerCase().trim();
-    if (rawProto === 'openai' || rawProto === 'anthropic') {
+    if (rawProto === 'openai' || rawProto === 'openai-responses' || rawProto === 'anthropic') {
         return rawProto;
     }
 
     const baseUrl = String(modelConfig.baseUrl || '').toLowerCase().trim();
     const modelId = String(modelConfig.modelId || '').toLowerCase().trim();
 
+    if (baseUrl.endsWith('/responses') || baseUrl.includes('/v1/responses')) {
+        return 'openai-responses';
+    }
     if (baseUrl.endsWith('/messages') || baseUrl.includes('/v1/messages') || baseUrl.includes('anthropic.com')) {
         return 'anthropic';
     }
@@ -201,7 +291,7 @@ export function inferPrimaryProtocol(modelConfig = {}) {
 export function buildEndpointCandidates(baseUrl, protocol) {
     // A pasted full endpoint must also allow switching to the other protocol.
     const original = String(baseUrl || '').trim().replace(/\/+$/, '');
-    const clean = original.replace(/\/(?:chat\/completions|messages)$/, '');
+    const clean = original.replace(/\/(?:chat\/completions|responses|messages)$/, '');
     if (!clean) return [];
 
     const candidates = [];
@@ -221,6 +311,16 @@ export function buildEndpointCandidates(baseUrl, protocol) {
                 addUnique(`${clean}/api/v1/messages`);
             }
             addUnique(`${clean}/messages`);
+        }
+    } else if (protocol === 'openai-responses') {
+        if (original.endsWith('/responses')) addUnique(original);
+        if (clean.endsWith('/v1/responses') || clean.endsWith('/responses')) {
+            addUnique(clean);
+        } else if (clean.endsWith('/v1')) {
+            addUnique(`${clean}/responses`);
+        } else {
+            addUnique(`${clean}/v1/responses`);
+            addUnique(`${clean}/responses`);
         }
     } else {
         if (original.endsWith('/chat/completions')) addUnique(original);
@@ -370,7 +470,10 @@ export function buildProtocolRequestBody({
     effectiveTemp,
     reasoningEffort = 'default',
     useStream = false,
-    includeUsage = true
+    includeUsage = true,
+    baseUrl = '',
+    promptCacheKey = '',
+    promptCacheRouting = 'auto'
 }) {
     if (protocol === 'anthropic') {
         const b = {
@@ -399,6 +502,36 @@ export function buildProtocolRequestBody({
         if (systemPrompt) b.system = systemPrompt;
         if (typeof effectiveTemp === 'number') b.temperature = effectiveTemp;
         return applyReasoningConfig(b, { modelId }, reasoningEffort, protocol);
+    } else if (protocol === 'openai-responses') {
+        const input = turns.map(t => {
+            if (t.role === 'user' && Array.isArray(t.images) && t.images.length > 0) {
+                return {
+                    role: 'user',
+                    content: [
+                        { type: 'input_text', text: t.content || '请查看附图' },
+                        ...t.images.map(img => ({
+                            type: 'input_image',
+                            image_url: img.dataUrl,
+                            detail: 'high'
+                        }))
+                    ]
+                };
+            }
+            return { role: t.role, content: t.content };
+        });
+        const b = {
+            model: modelId,
+            input,
+            stream: useStream
+        };
+        if (systemPrompt) b.instructions = systemPrompt;
+        if (maxTokens) b.max_output_tokens = maxTokens;
+        if (typeof effectiveTemp === 'number') b.temperature = effectiveTemp;
+        const cleanCacheKey = String(promptCacheKey || '').trim();
+        if (cleanCacheKey && cleanCacheKey !== 'auto' && shouldSendPromptCacheKey(baseUrl, promptCacheRouting)) {
+            b.prompt_cache_key = cleanCacheKey;
+        }
+        return applyReasoningConfig(b, { modelId }, reasoningEffort, protocol);
     } else {
         const openAiMessages = [];
         if (systemPrompt) {
@@ -426,6 +559,10 @@ export function buildProtocolRequestBody({
         if(useStream&&includeUsage)b.stream_options={include_usage:true};
         if (maxTokens) b[/^(?:gpt-[56]|o[134])(?:[.-]|$)/i.test(modelId) ? 'max_completion_tokens' : 'max_tokens'] = maxTokens;
         if (typeof effectiveTemp === 'number') b.temperature = effectiveTemp;
+        const cleanCacheKey = String(promptCacheKey || '').trim();
+        if (cleanCacheKey && cleanCacheKey !== 'auto' && shouldSendPromptCacheKey(baseUrl, promptCacheRouting)) {
+            b.prompt_cache_key = cleanCacheKey;
+        }
         return applyReasoningConfig(b, { modelId }, reasoningEffort, protocol);
     }
 }
@@ -435,6 +572,41 @@ export function buildProtocolRequestBody({
  */
 function hasModelOutput(response) {
     return Boolean(response.content || response.reasoning || ['tool_calls', 'tool_use'].includes(response.finishReason));
+}
+
+function extractResponsesItemText(item) {
+    const textParts = [];
+    const reasoningParts = [];
+    if (!item || typeof item !== 'object') return { textParts, reasoningParts };
+    if (item.type === 'reasoning') {
+        if (Array.isArray(item.summary)) {
+            for (const s of item.summary) {
+                if (typeof s?.text === 'string' && s.text) reasoningParts.push(s.text);
+            }
+        }
+        if (Array.isArray(item.content)) {
+            for (const c of item.content) {
+                if (typeof c?.text === 'string' && c.text) reasoningParts.push(c.text);
+            }
+        }
+    } else if (item.type === 'message' || Array.isArray(item.content)) {
+        for (const c of item.content || []) {
+            if (!c || typeof c !== 'object') continue;
+            if ((c.type === 'output_text' || c.type === 'text') && typeof c.text === 'string') {
+                textParts.push(c.text);
+            }
+        }
+    }
+    return { textParts, reasoningParts };
+}
+
+function mapResponsesStatusToFinishReason(status, incompleteDetails) {
+    if (status === 'incomplete') {
+        const reason = incompleteDetails?.reason || '';
+        return reason === 'max_output_tokens' ? 'length' : (reason || 'length');
+    }
+    if (status === 'completed') return 'stop';
+    return '';
 }
 
 export function parseRawModelResponse(rawText, protocol = 'openai') {
@@ -452,6 +624,30 @@ export function parseRawModelResponse(rawText, protocol = 'openai') {
                     ? data.error
                     : (data.error.message || data.error.code || JSON.stringify(data.error));
                 return { ok: false, error: errMsg, rawData: data };
+            }
+
+            // OpenAI Responses API (/v1/responses) 标准 JSON 响应
+            if (Array.isArray(data.output)) {
+                if (data.status === 'failed') {
+                    const failMsg = data.error?.message || data.error?.code || 'Responses API 返回 failed 状态';
+                    return { ok: false, error: failMsg, rawData: data };
+                }
+                const textParts = [];
+                const reasoningParts = [];
+                for (const item of data.output) {
+                    const extracted = extractResponsesItemText(item);
+                    textParts.push(...extracted.textParts);
+                    reasoningParts.push(...extracted.reasoningParts);
+                }
+                return {
+                    ok: true,
+                    content: textParts.join('').trim(),
+                    reasoning: reasoningParts.join('\n').trim(),
+                    finishReason: mapResponsesStatusToFinishReason(data.status, data.incomplete_details),
+                    model: data.model || '',
+                    usage: data.usage || null,
+                    rawData: data
+                };
             }
 
             // OpenAI 标准响应
@@ -526,7 +722,10 @@ export function parseRawModelResponse(rawText, protocol = 'openai') {
             .map(line => line.slice(5).replace(/^ /, '')).join('\n')).filter(Boolean);
         const contentChunks = [];
         const reasoningChunks = [];
+        let sawResponsesTextDelta = false;
+        let sawResponsesReasoningDelta = false;
         let detectedModel = '';
+        let usage = null;
         let sseError = null;
         let finishReason = '';
 
@@ -535,10 +734,11 @@ export function parseRawModelResponse(rawText, protocol = 'openai') {
 
             try {
                 const evt = JSON.parse(payload);
-                if (evt.error) {
-                    sseError = typeof evt.error === 'string'
-                        ? evt.error
-                        : (evt.error.message || JSON.stringify(evt.error));
+                if (evt.error || evt.type === 'error' || evt.type === 'response.failed') {
+                    const errObj = evt.error || evt.response?.error || evt;
+                    sseError = typeof errObj === 'string'
+                        ? errObj
+                        : (errObj.message || errObj.code || JSON.stringify(errObj));
                     break;
                 }
                 if (evt.model && !detectedModel) {
@@ -547,6 +747,12 @@ export function parseRawModelResponse(rawText, protocol = 'openai') {
                 if (evt.message?.model && !detectedModel) {
                     detectedModel = evt.message.model;
                 }
+                if (evt.response?.model && !detectedModel) {
+                    detectedModel = evt.response.model;
+                }
+                if (evt.message?.usage) usage = { ...usage, ...evt.message.usage };
+                if (evt.usage) usage = { ...usage, ...evt.usage };
+                if (evt.response?.usage) usage = { ...usage, ...evt.response.usage };
                 finishReason = evt.choices?.[0]?.finish_reason || evt.delta?.stop_reason || evt.message?.stop_reason || finishReason;
 
                 // OpenAI SSE delta
@@ -574,6 +780,31 @@ export function parseRawModelResponse(rawText, protocol = 'openai') {
                         contentChunks.push(evt.content_block.text);
                     }
                 }
+
+                // OpenAI Responses API SSE events
+                if (evt.type === 'response.output_text.delta' && typeof evt.delta === 'string') {
+                    sawResponsesTextDelta = true;
+                    contentChunks.push(evt.delta);
+                } else if ((evt.type === 'response.reasoning_summary_text.delta' || evt.type === 'response.reasoning_text.delta') && typeof evt.delta === 'string') {
+                    sawResponsesReasoningDelta = true;
+                    reasoningChunks.push(evt.delta);
+                } else if (evt.type === 'response.output_text.done' && !sawResponsesTextDelta && typeof evt.text === 'string' && evt.text) {
+                    contentChunks.push(evt.text);
+                } else if (evt.type === 'response.output_item.done' && evt.item) {
+                    const extracted = extractResponsesItemText(evt.item);
+                    if (!sawResponsesReasoningDelta && extracted.reasoningParts.length) reasoningChunks.push(...extracted.reasoningParts);
+                    if (!sawResponsesTextDelta && extracted.textParts.length) contentChunks.push(...extracted.textParts);
+                } else if (evt.type === 'response.completed' || evt.type === 'response.incomplete') {
+                    const status = evt.response?.status || (evt.type === 'response.incomplete' ? 'incomplete' : 'completed');
+                    finishReason = mapResponsesStatusToFinishReason(status, evt.response?.incomplete_details) || finishReason;
+                    if (!contentChunks.length && !reasoningChunks.length && Array.isArray(evt.response?.output)) {
+                        for (const item of evt.response.output) {
+                            const extracted = extractResponsesItemText(item);
+                            if (extracted.reasoningParts.length) reasoningChunks.push(...extracted.reasoningParts);
+                            if (extracted.textParts.length) contentChunks.push(...extracted.textParts);
+                        }
+                    }
+                }
             } catch {
                 // 忽略单行解析异常
             }
@@ -589,7 +820,7 @@ export function parseRawModelResponse(rawText, protocol = 'openai') {
                 reasoning: reasoningChunks.join('').trim(),
                 finishReason,
                 model: detectedModel,
-                usage: null
+                usage
             };
         }
     }
@@ -626,7 +857,10 @@ async function executeSingleProtocolRequest({
     reasoningEffort = 'default',
     extraHeaders = {},
     timeoutMs = 45000,
-    signal
+    signal,
+    baseUrl = '',
+    promptCacheKey = '',
+    promptCacheRouting = 'auto'
 }) {
     const headers = {
         'Content-Type': 'application/json',
@@ -665,7 +899,10 @@ async function executeSingleProtocolRequest({
                     maxTokens,
                     effectiveTemp,
                     reasoningEffort,
-                    useStream
+                    useStream,
+                    baseUrl: baseUrl || endpointUrl,
+                    promptCacheKey,
+                    promptCacheRouting
                 }))
             },
             timeoutMs
@@ -730,7 +967,15 @@ async function executeSingleProtocolRequest({
         reasoning: parsed.reasoning || '',
         finishReason: parsed.finishReason || '',
         model: parsed.model || modelId,
-        usage: parsed.usage || null
+        usage: parsed.usage || null,
+        timing: computeProtocolTiming({
+            startedAt: performance.now() - latencyMs,
+            finishedAt: performance.now(),
+            usage: parsed.usage || null,
+            content: parsed.content,
+            reasoning: parsed.reasoning || '',
+            isStream: false
+        })
     };
 }
 
@@ -751,7 +996,10 @@ async function executeStreamingProtocolRequest({
     timeoutMs = 120000,
     signal,
     callbacks = {},
-    includeUsage = true
+    includeUsage = true,
+    baseUrl = '',
+    promptCacheKey = '',
+    promptCacheRouting = 'auto'
 }) {
     const headers = {
         'Content-Type': 'application/json',
@@ -771,6 +1019,7 @@ async function executeStreamingProtocolRequest({
     }
 
     const startedAt = Date.now();
+    const perfStart = performance.now();
     const res = await fetchWithFallback(
         endpointUrl,
         {
@@ -786,7 +1035,10 @@ async function executeStreamingProtocolRequest({
                 effectiveTemp,
                 reasoningEffort,
                 useStream: true,
-                includeUsage
+                includeUsage,
+                baseUrl: baseUrl || endpointUrl,
+                promptCacheKey,
+                promptCacheRouting
             }))
         },
         timeoutMs,
@@ -844,6 +1096,8 @@ async function executeStreamingProtocolRequest({
     let rawFallbackBuffer = '';
     const contentChunks = [];
     const reasoningChunks = [];
+    let sawResponsesTextDelta = false;
+    let sawResponsesReasoningDelta = false;
     let detectedModel = '';
     let usage = null;
     let finishReason = '';
@@ -851,6 +1105,18 @@ async function executeStreamingProtocolRequest({
     let sawSseDataLine = false;
     let ended = false;
     let dataLines = [];
+    let firstTokenAt = null;
+    let firstTextAt = null;
+    let lastTokenAt = null;
+    let streamChunkCount = 0;
+
+    const markEffectiveOutput = (isText = false) => {
+        const now = performance.now();
+        if (firstTokenAt === null) firstTokenAt = now;
+        if (isText && firstTextAt === null) firstTextAt = now;
+        lastTokenAt = now;
+        streamChunkCount++;
+    };
 
     const processSseLine = (line) => {
         const cleanLine = line.trim();
@@ -862,16 +1128,19 @@ async function executeStreamingProtocolRequest({
 
         try {
             const evt = JSON.parse(payload);
-            if (evt.error) {
-                sseError = typeof evt.error === 'string'
-                    ? evt.error
-                    : (evt.error.message || JSON.stringify(evt.error));
+            if (evt.error || evt.type === 'error' || evt.type === 'response.failed') {
+                const errObj = evt.error || evt.response?.error || evt;
+                sseError = typeof errObj === 'string'
+                    ? errObj
+                    : (errObj.message || errObj.code || JSON.stringify(errObj));
                 return;
             }
             if (evt.model && !detectedModel) detectedModel = evt.model;
             if (evt.message?.model && !detectedModel) detectedModel = evt.message.model;
+            if (evt.response?.model && !detectedModel) detectedModel = evt.response.model;
             if (evt.message?.usage) usage = { ...usage, ...evt.message.usage };
             if (evt.usage) usage = { ...usage, ...evt.usage };
+            if (evt.response?.usage) usage = { ...usage, ...evt.response.usage };
             if (ended) return;
             finishReason = evt.choices?.[0]?.finish_reason || evt.delta?.stop_reason || evt.message?.stop_reason || finishReason;
             if (evt.type === 'message_stop') ended = true;
@@ -881,10 +1150,12 @@ async function executeStreamingProtocolRequest({
                 const delta = evt.choices[0].delta || evt.choices[0].message || {};
                 const rDelta = delta.reasoning_content ?? delta.reasoning ?? '';
                 if (typeof rDelta === 'string' && rDelta.length > 0) {
+                    markEffectiveOutput(false);
                     reasoningChunks.push(rDelta);
                     callbacks.onThinkingDelta?.(rDelta);
                 }
                 if (typeof delta.content === 'string' && delta.content.length > 0) {
+                    markEffectiveOutput(true);
                     contentChunks.push(delta.content);
                     callbacks.onTextDelta?.(delta.content);
                 }
@@ -893,20 +1164,77 @@ async function executeStreamingProtocolRequest({
             // Anthropic 原生 SSE delta
             if (evt.type === 'content_block_delta' && evt.delta) {
                 if (typeof evt.delta.thinking === 'string' && evt.delta.thinking.length > 0) {
+                    markEffectiveOutput(false);
                     reasoningChunks.push(evt.delta.thinking);
                     callbacks.onThinkingDelta?.(evt.delta.thinking);
                 } else if (typeof evt.delta.text === 'string' && evt.delta.text.length > 0) {
+                    markEffectiveOutput(true);
                     contentChunks.push(evt.delta.text);
                     callbacks.onTextDelta?.(evt.delta.text);
                 }
             } else if (evt.type === 'content_block_start' && evt.content_block) {
                 if (typeof evt.content_block.thinking === 'string' && evt.content_block.thinking.length > 0) {
+                    markEffectiveOutput(false);
                     reasoningChunks.push(evt.content_block.thinking);
                     callbacks.onThinkingDelta?.(evt.content_block.thinking);
                 } else if (typeof evt.content_block.text === 'string' && evt.content_block.text.length > 0) {
+                    markEffectiveOutput(true);
                     contentChunks.push(evt.content_block.text);
                     callbacks.onTextDelta?.(evt.content_block.text);
                 }
+            }
+
+            // OpenAI Responses API (/v1/responses) 原生 SSE 事件
+            if (evt.type === 'response.output_text.delta' && typeof evt.delta === 'string' && evt.delta.length > 0) {
+                sawResponsesTextDelta = true;
+                markEffectiveOutput(true);
+                contentChunks.push(evt.delta);
+                callbacks.onTextDelta?.(evt.delta);
+            } else if ((evt.type === 'response.reasoning_summary_text.delta' || evt.type === 'response.reasoning_text.delta') && typeof evt.delta === 'string' && evt.delta.length > 0) {
+                sawResponsesReasoningDelta = true;
+                markEffectiveOutput(false);
+                reasoningChunks.push(evt.delta);
+                callbacks.onThinkingDelta?.(evt.delta);
+            } else if (evt.type === 'response.output_text.done' && !sawResponsesTextDelta && typeof evt.text === 'string' && evt.text.length > 0) {
+                markEffectiveOutput(true);
+                contentChunks.push(evt.text);
+                callbacks.onTextDelta?.(evt.text);
+            } else if (evt.type === 'response.output_item.done' && evt.item) {
+                // 不在此处设置 ended=true，因为 Responses API 往往先发空白/思考 item 再发最终消息与 response.completed
+                const extracted = extractResponsesItemText(evt.item);
+                if (!sawResponsesReasoningDelta && extracted.reasoningParts.length > 0) {
+                    const rText = extracted.reasoningParts.join('');
+                    markEffectiveOutput(false);
+                    reasoningChunks.push(rText);
+                    callbacks.onThinkingDelta?.(rText);
+                }
+                if (!sawResponsesTextDelta && extracted.textParts.length > 0) {
+                    const tText = extracted.textParts.join('');
+                    markEffectiveOutput(true);
+                    contentChunks.push(tText);
+                    callbacks.onTextDelta?.(tText);
+                }
+            } else if (evt.type === 'response.completed' || evt.type === 'response.incomplete') {
+                const status = evt.response?.status || (evt.type === 'response.incomplete' ? 'incomplete' : 'completed');
+                finishReason = mapResponsesStatusToFinishReason(status, evt.response?.incomplete_details) || finishReason;
+                if (!contentChunks.length && !reasoningChunks.length && Array.isArray(evt.response?.output)) {
+                    for (const item of evt.response.output) {
+                        const extracted = extractResponsesItemText(item);
+                        if (extracted.reasoningParts.length) {
+                            const rText = extracted.reasoningParts.join('');
+                            markEffectiveOutput(false);
+                            reasoningChunks.push(rText);
+                            callbacks.onThinkingDelta?.(rText);
+                        }
+                        if (extracted.textParts.length) {
+                            const tText = extracted.textParts.join('');
+                            markEffectiveOutput(true);
+                            contentChunks.push(tText);
+                            callbacks.onTextDelta?.(tText);
+                        }
+                    }
+                }
+                ended = true;
             }
             // Some relays keep HTTP open after the protocol's terminal event.
             // Finish this turn so its tools can run; do not await another token.
@@ -1009,7 +1337,19 @@ async function executeStreamingProtocolRequest({
         reasoning: fullReasoning,
         finishReason,
         model: detectedModel || modelId,
-        usage
+        usage,
+        timing: computeProtocolTiming({
+            startedAt: perfStart,
+            firstTokenAt,
+            firstTextAt,
+            lastTokenAt,
+            finishedAt: performance.now(),
+            chunkCount: streamChunkCount,
+            usage,
+            content: fullContent,
+            reasoning: fullReasoning,
+            isStream: true
+        })
     };
 }
 
@@ -1081,8 +1421,11 @@ export async function streamChatWithModel(modelConfig, messages, options = {}, c
                     extraHeaders,
                     timeoutMs,
                     signal,
-                    callbacks: guardedCallbacks
-                    ,includeUsage: options.includeUsage !== false
+                    callbacks: guardedCallbacks,
+                    includeUsage: options.includeUsage !== false,
+                    baseUrl,
+                    promptCacheKey: options.promptCacheKey || '',
+                    promptCacheRouting: options.promptCacheRouting ?? modelConfig.promptCacheRouting ?? 'auto'
                 });
 
                 if (result.ok) {
@@ -1175,7 +1518,10 @@ export async function chatWithModel(modelConfig, messages, options = {}) {
                     reasoningEffort: options.reasoningEffort ?? modelConfig.reasoningEffort ?? 'default',
                     extraHeaders,
                     timeoutMs,
-                    signal
+                    signal,
+                    baseUrl,
+                    promptCacheKey: options.promptCacheKey || '',
+                    promptCacheRouting: options.promptCacheRouting ?? modelConfig.promptCacheRouting ?? 'auto'
                 });
 
                 if (result.ok) {
@@ -1225,9 +1571,12 @@ export async function testModelConnection(modelConfig) {
         }
     ];
 
+    const isResponsesOrReasoning = modelConfig.protocol === 'openai-responses'
+        || inferPrimaryProtocol(modelConfig) === 'openai-responses'
+        || /^(claude-|gpt-[56]|deepseek-reasoner|o1|o3|o4|gemini-.*thinking)/i.test(modelConfig.modelId || '');
     const res = await chatWithModel(modelConfig, testMessages, {
-        maxTokens: 32,
-        timeoutMs: 20000,
+        maxTokens: isResponsesOrReasoning ? 256 : 32,
+        timeoutMs: 25000,
         systemPrompt: ''
     });
 
@@ -1260,6 +1609,7 @@ export async function testModelConnection(modelConfig) {
 export async function discoverRelayModels({ baseUrl, apiKey }) {
     const clean = String(baseUrl || '').trim().replace(/\/+$/, '')
         .replace(/\/chat\/completions$/i, '')
+        .replace(/\/responses$/i, '')
         .replace(/\/messages$/i, '');
     if (!clean || !apiKey) {
         return { ok: false, error: '请先填写中转站 Base URL 与 API Key', models: [] };

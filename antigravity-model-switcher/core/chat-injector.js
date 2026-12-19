@@ -1836,13 +1836,19 @@
         const isCustomActive = state.activeMode === 'custom' && Boolean(getActiveModelObj());
         panel.classList.toggle('agy-ms-panel-custom-active', isCustomActive);
 
+        const multipleProviders = new Set((state.models || []).map(m => m.providerId || m.providerName || '')).size > 1;
+        const fmtK = n => Number.isFinite(n) && n > 0 ? `${Math.round(n / 1000)}k` : '';
         const sig = JSON.stringify({
             mode: state.activeMode,
             activeId: state.activeModelId,
+            multipleProviders,
             models: state.models.map(m => ({
                 id: m.id,
                 name: m.name,
                 modelId: m.modelId,
+                providerName: m.providerName || '',
+                isProviderDefault: Boolean(m.isProviderDefault),
+                contextWindow: m.contextWindow || null,
                 reasoningEffort: m.reasoningEffort, reasoningOptions: m.reasoningOptions
             }))
         });
@@ -1874,9 +1880,19 @@
             if (effortOptions.length) { item.setAttribute('aria-haspopup', 'menu'); item.setAttribute('aria-expanded', 'false'); }
             item.className = `group w-full pr-2 pl-2 text-left text-[13px] cursor-pointer outline-none no-focus-ring transition-colors select-none flex items-center rounded-md py-1 gap-1.5 hover:bg-secondary hover:text-foreground focus:bg-secondary focus:text-foreground ${isSelected ? 'text-foreground' : 'text-secondary-foreground'} justify-between`;
 
+            const providerTag = multipleProviders && m.providerName
+                ? `<span class="shrink-0 opacity-55 text-[10.5px]">${escapeHtml(m.providerName)}</span>`
+                : '';
+            const ctxTag = m.contextWindow
+                ? `<span class="shrink-0 opacity-55 text-[10.5px]">${escapeHtml(fmtK(m.contextWindow))}</span>`
+                : '';
+            const starMark = m.isProviderDefault ? '<span class="shrink-0 opacity-75 text-[11px]" title="服务商默认模型">★</span>' : '';
             item.innerHTML = `
                 <span class="flex items-center gap-1.5 min-w-0 flex-1 truncate">
+                    ${starMark}
                     <span class="truncate text-xs text-left">${escapeHtml(m.name)}</span>
+                    ${providerTag}
+                    ${ctxTag}
                     ${effortLabel ? `<span class="shrink-0 opacity-70 text-xs">${escapeHtml(effortLabel)}</span>` : ''}
                 </span>
                 ${isSelected ? `<span class="ml-auto flex shrink-0 pl-2"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 -960 960 960" fill="currentColor"><path d="M382-253.85L168.62-467.23L211.38-510L382-339.38L748.62-706l42.77,42.77L382-253.85Z"></path></svg></span>` : ''}
@@ -2000,9 +2016,26 @@
                             <select class="agy-ms-select" id="agy-ms-input-protocol">
                                 <option value="auto" ${(!editModel || editModel.protocol === 'auto') ? 'selected' : ''}>自动识别 (智能兼容 OpenAI 与 Claude 协议)</option>
                                 <option value="openai" ${editModel?.protocol === 'openai' ? 'selected' : ''}>OpenAI 兼容协议 (/v1/chat/completions)</option>
+                                <option value="openai-responses" ${editModel?.protocol === 'openai-responses' ? 'selected' : ''}>OpenAI Responses API (/v1/responses)</option>
                                 <option value="anthropic" ${editModel?.protocol === 'anthropic' ? 'selected' : ''}>Anthropic 原生协议 (/v1/messages · 同 cc-switch)</option>
                             </select>
                         </div>
+                    </div>
+
+                    <div class="agy-ms-grid-2">
+                        <div class="agy-ms-field">
+                            <label>上下文窗口 (tokens，可选)</label>
+                            <input type="number" min="1024" step="1000" class="agy-ms-input" id="agy-ms-input-context-window" placeholder="例如：270000" value="${escapeHtml(editModel?.contextWindow || '')}" />
+                        </div>
+                        <div class="agy-ms-field">
+                            <label>自动压缩阈值 (tokens，可选)</label>
+                            <input type="number" min="1024" step="1000" class="agy-ms-input" id="agy-ms-input-compact-threshold" placeholder="例如：250000" value="${escapeHtml(editModel?.autoCompactThreshold || '')}" />
+                        </div>
+                    </div>
+
+                    <div class="agy-ms-field" style="flex-direction:row;align-items:center;gap:6px;">
+                        <input type="checkbox" id="agy-ms-input-provider-default" ${editModel?.isProviderDefault ? 'checked' : ''} />
+                        <label for="agy-ms-input-provider-default" style="margin:0;cursor:pointer;">设为该服务商默认模型（★）</label>
                     </div>
 
                     <div class="agy-ms-field">
@@ -2119,14 +2152,20 @@
             const baseUrl = modal.querySelector('#agy-ms-input-base-url').value.trim();
             const apiKey = modal.querySelector('#agy-ms-input-api-key').value.trim();
             const protocol = modal.querySelector('#agy-ms-input-protocol').value;
+            const ctxWinRaw = modal.querySelector('#agy-ms-input-context-window')?.value.trim() || '';
+            const compactRaw = modal.querySelector('#agy-ms-input-compact-threshold')?.value.trim() || '';
+            const isProviderDefault = Boolean(modal.querySelector('#agy-ms-input-provider-default')?.checked);
             return {
                 id: state.editingModelId || undefined,
                 name: name || modelId,
                 modelId,
                 baseUrl,
                 apiKey,
-                protocol
-                ,providerId:providerSelect.value||null
+                protocol,
+                contextWindow: ctxWinRaw ? Number(ctxWinRaw) : null,
+                autoCompactThreshold: compactRaw ? Number(compactRaw) : null,
+                isProviderDefault: isProviderDefault || undefined,
+                providerId:providerSelect.value||null
             };
         }
 
@@ -2457,12 +2496,22 @@
                     ? `<span class="agy-ms-tag" style="color:#dc2626;" title="${escapeHtml(m.lastTestError)}">❌ 异常</span>`
                     : `<span class="agy-ms-tag">未测试</span>`);
 
+            const fmtK = n => Number.isFinite(n) && n > 0 ? `${Math.round(n / 1000)}k` : '';
+            const ctxBadge = m.contextWindow
+                ? `<span class="agy-ms-tag" title="上下文窗口 / 自动压缩阈值">${fmtK(m.contextWindow)}${m.autoCompactThreshold ? ` / ${fmtK(m.autoCompactThreshold)}` : ''}</span>`
+                : '';
+            const providerBadge = m.providerName
+                ? `<span class="agy-ms-tag">${escapeHtml(m.providerName)}</span>`
+                : '';
+            const protoLabel = m.protocol === 'openai-responses' ? 'RESPONSES' : (m.protocol || 'auto').toUpperCase();
             card.innerHTML = `
                 <div style="display:flex;flex-direction:column;gap:3px;min-width:0;flex:1;">
                     <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-                        <span style="font-size:13.5px;font-weight:600;">${escapeHtml(m.name)}</span>
+                        <span style="font-size:13.5px;font-weight:600;">${m.isProviderDefault ? '★ ' : ''}${escapeHtml(m.name)}</span>
                         <code style="font-size:11px;padding:1px 6px;border-radius:4px;background:var(--secondary, rgba(0,0,0,0.06));">${escapeHtml(m.modelId)}</code>
-                        <span class="agy-ms-tag">${escapeHtml(m.protocol.toUpperCase())}</span>
+                        ${providerBadge}
+                        <span class="agy-ms-tag">${escapeHtml(protoLabel)}</span>
+                        ${ctxBadge}
                         ${statusBadge}
                     </div>
                     <div style="font-size:11.5px;opacity:0.68;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
@@ -3504,7 +3553,7 @@
                     if (typeof data.reasoning === 'string') {
                         accumulatedThinking = data.reasoning;
                     }
-                    window.dispatchEvent(new CustomEvent('agy-token-stream', { detail: { phase: 'done', exchangeId: data.exchangeId || data.exchange?.id || uiTurn?.nativeExchange?.id || '', conversationId: cid, modelName: activeModel.name, usage: data.usage || data.exchange?.usage || null, totalText: accumulatedReply, totalThinking: accumulatedThinking } }));
+                    window.dispatchEvent(new CustomEvent('agy-token-stream', { detail: { phase: 'done', exchangeId: data.exchangeId || data.exchange?.id || uiTurn?.nativeExchange?.id || '', conversationId: cid, modelName: activeModel.name, usage: data.usage || data.exchange?.usage || null, timing: data.timing || null, totalText: accumulatedReply, totalThinking: accumulatedThinking } }));
                     const context = nativeContext();
                     const summary = context.summaries?.getState()?.summaries?.[cid];
                     if (summary) {

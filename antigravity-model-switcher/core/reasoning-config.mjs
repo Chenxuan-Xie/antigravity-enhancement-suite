@@ -3,8 +3,9 @@
 const LABELS = { default: '默认', none: '关闭', minimal: '极低', low: '低', medium: '中', high: '高', xhigh: '超高', max: '最大' };
 
 export function reasoningProtocol(model = {}) {
-    if (['openai', 'anthropic'].includes(model.protocol)) return model.protocol;
-    if (['openai', 'anthropic'].includes(model.resolvedProtocol)) return model.resolvedProtocol;
+    if (['openai', 'openai-responses', 'anthropic'].includes(model.protocol)) return model.protocol;
+    if (['openai', 'openai-responses', 'anthropic'].includes(model.resolvedProtocol)) return model.resolvedProtocol;
+    if (/\/responses\/?$/i.test(model.baseUrl || '')) return 'openai-responses';
     return /\/messages\/?$|anthropic\.com/i.test(model.baseUrl || '') ? 'anthropic' : 'openai';
 }
 
@@ -19,7 +20,7 @@ export function getReasoningValues(model = {}, protocol = reasoningProtocol(mode
         return [];
     }
     if (/^deepseek-(?:flash|v4-(?:flash|pro))(?:-|$)/.test(id)) return ['default', 'none', 'low', 'high', 'max'];
-    if (/^gpt-6(?:[.-]1)?-(?:astra|sol|luna)(?:-|$)/.test(id)) {
+    if (/^gpt-6(?:[.-]\d+)?-(?:astra|sol|luna)(?:-|$)/.test(id)) {
         return ['default', ...(/astra|^gpt-6[.-]1-sol/.test(id) ? [] : ['none']), 'low', 'medium', 'high', 'xhigh', 'max'];
     }
     if (/^gpt-5/.test(id) && !/chat/.test(id)) {
@@ -60,6 +61,10 @@ export function applyReasoningConfig(body, model, effort, protocol) {
             body.thinking = { type: 'adaptive' };
         }
         delete body.temperature;
+    } else if (protocol === 'openai-responses') {
+        // OpenAI Responses API 使用结构化 reasoning.effort，不接受顶层 reasoning_effort
+        body.reasoning = { ...(body.reasoning && typeof body.reasoning === 'object' ? body.reasoning : {}), effort: value };
+        if (value !== 'none') delete body.temperature;
     } else {
         body.reasoning_effort = value;
         if (/^deepseek-/i.test(model.modelId)) body.thinking = { type: value === 'none' ? 'disabled' : 'enabled' };

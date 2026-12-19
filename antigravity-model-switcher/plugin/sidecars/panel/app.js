@@ -130,12 +130,22 @@ function updateUI() {
           ? `<span class="tag" style="color:#f87171;">❌ 异常</span>`
           : `<span class="tag">未测试</span>`;
 
+    const fmtK = n => Number.isFinite(n) && n > 0 ? `${Math.round(n / 1000)}k` : "";
+    const ctxBadge = m.contextWindow
+      ? `<span class="tag">${fmtK(m.contextWindow)}${m.autoCompactThreshold ? ` / ${fmtK(m.autoCompactThreshold)}` : ""}</span>`
+      : "";
+    const starPrefix = m.isProviderDefault ? "★ " : "";
+    const providerTag = m.providerName ? `<span class="tag">${escapeHtml(m.providerName)}</span>` : "";
+    const protoLabel = m.protocol === "openai-responses" ? "RESPONSES" : (m.protocol || "auto").toUpperCase();
+
     item.innerHTML = `
       <div class="model-top">
-        <span class="model-name">${escapeHtml(m.name)}</span>
-        <div style="display:flex;gap:4px;align-items:center;">
+        <span class="model-name">${starPrefix}${escapeHtml(m.name)}</span>
+        <div style="display:flex;gap:4px;align-items:center;flex-wrap:wrap;justify-content:flex-end;">
+          ${providerTag}
+          ${ctxBadge}
           ${testBadge}
-          <span class="tag">${escapeHtml((m.protocol || "auto").toUpperCase())}</span>
+          <span class="tag">${escapeHtml(protoLabel)}</span>
         </div>
       </div>
       <div class="model-meta">
@@ -179,6 +189,9 @@ function updateUI() {
       document.getElementById("modelId").value = m.modelId;
       document.getElementById("baseUrl").value = m.baseUrl;
       document.getElementById("protocol").value = m.protocol || "auto";
+      document.getElementById("contextWindow").value = m.contextWindow || "";
+      document.getElementById("autoCompactThreshold").value = m.autoCompactThreshold || "";
+      document.getElementById("isProviderDefault").checked = Boolean(m.isProviderDefault);
       const keyInput = document.getElementById("apiKey");
       keyInput.value = "";
       keyInput.placeholder = `已保存 (${m.apiKeyMasked || "••••"})，留空保持不变`;
@@ -214,6 +227,9 @@ function resetForm() {
   document.getElementById("baseUrl").value = "";
   document.getElementById('providerSelect').value='';
   document.getElementById("protocol").value = "auto";
+  document.getElementById("contextWindow").value = "";
+  document.getElementById("autoCompactThreshold").value = "";
+  document.getElementById("isProviderDefault").checked = false;
   const keyInput = document.getElementById("apiKey");
   keyInput.value = "";
   keyInput.placeholder = "sk-...";
@@ -243,6 +259,9 @@ function readDraft() {
   const baseUrl = document.getElementById("baseUrl").value.trim();
   const protocol = document.getElementById("protocol").value;
   const apiKey = document.getElementById("apiKey").value.trim();
+  const contextWindow = document.getElementById("contextWindow").value.trim();
+  const autoCompactThreshold = document.getElementById("autoCompactThreshold").value.trim();
+  const isProviderDefault = document.getElementById("isProviderDefault").checked;
   return {
     id: appState.editingId || undefined,
     name: name || modelId,
@@ -250,6 +269,9 @@ function readDraft() {
     baseUrl,
     protocol,
     apiKey,
+    contextWindow: contextWindow ? Number(contextWindow) : null,
+    autoCompactThreshold: autoCompactThreshold ? Number(autoCompactThreshold) : null,
+    isProviderDefault: isProviderDefault || undefined,
     providerId:document.getElementById('providerSelect').value||null,
   };
 }

@@ -62,9 +62,12 @@ const TOOLS = [
                 apiKey: { type: 'string', description: '对应的 API Key (sk-...)' },
                 protocol: {
                     type: 'string',
-                    enum: ['auto', 'openai', 'anthropic'],
-                    description: '协议类型：auto（自动识别）、openai（/v1/chat/completions）、anthropic（/v1/messages）'
+                    enum: ['auto', 'openai', 'openai-responses', 'anthropic'],
+                    description: '协议类型：auto（自动识别）、openai（/v1/chat/completions）、openai-responses（/v1/responses）、anthropic（/v1/messages）'
                 },
+                contextWindow: { type: 'number', description: '可选：模型上下文窗口大小（tokens）' },
+                autoCompactThreshold: { type: 'number', description: '可选：长对话自动压缩阈值（tokens）' },
+                isProviderDefault: { type: 'boolean', description: '可选：是否设为该服务商默认模型（★）' },
                 setActive: { type: 'boolean', description: '保存后是否立即设为当前激活模型（默认 true）' }
             },
             required: ['modelId', 'baseUrl', 'apiKey']
@@ -80,7 +83,7 @@ const TOOLS = [
                 modelId: { type: 'string', description: '可选：直接测试的模型 ID' },
                 baseUrl: { type: 'string', description: '可选：直接测试的中转站 Base URL' },
                 apiKey: { type: 'string', description: '可选：直接测试的 API Key' },
-                protocol: { type: 'string', enum: ['auto', 'openai', 'anthropic'], description: '可选：协议类型' }
+                protocol: { type: 'string', enum: ['auto', 'openai', 'openai-responses', 'anthropic'], description: '可选：协议类型' }
             }
         }
     },
@@ -182,6 +185,9 @@ async function handleToolCall(name, args = {}) {
             baseUrl: args.baseUrl,
             apiKey: args.apiKey,
             protocol: args.protocol || 'auto',
+            contextWindow: args.contextWindow,
+            autoCompactThreshold: args.autoCompactThreshold,
+            isProviderDefault: args.isProviderDefault,
             autoActivate: args.setActive !== false
         });
         if (args.setActive !== false) {

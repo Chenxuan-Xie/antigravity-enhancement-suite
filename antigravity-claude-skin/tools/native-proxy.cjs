@@ -138,7 +138,7 @@ function languageServerProxy(source, environment) {
   if (environment && !Object.keys(environment).length) return { code: source, compatible: true, changed: false };
   const expression = environment ? JSON.stringify(environment) : 'require(' + JSON.stringify(__filename) + ').getProxyEnvironment()';
   let matched = 0;
-  const code = source.replace(/\bconst\s+env\s*=\s*\{[^;\r\n]*\bshellEnvSync\b[^;\r\n]*\};/g, (match) => {
+  const code = source.replace(/\bconst\s+env\s*=\s*\{[^;\r\n]*\b(?:shellEnvSync|loginShellEnv)\b[^;\r\n]*\};/g, (match) => {
     matched++;
     return match + '\nObject.assign(env, ' + expression + ');';
   });

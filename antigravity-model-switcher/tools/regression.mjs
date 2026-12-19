@@ -17,7 +17,8 @@ const bridge = await import('../core/context-bridge.mjs');
 const client = await import('../core/model-client.mjs');
 const reasoning = await import('../core/reasoning-config.mjs');
 const { executeAgentTool } = await import('../core/agent-tools.mjs');
-const { inspectAgentTurn, compactAgentMessages } = await import('../core/agent-turn-policy.mjs');
+const { inspectAgentTurn, compactAgentMessages, resolveCompactCharBudget } = await import('../core/agent-turn-policy.mjs');
+const usageMod = await import('../core/usage.mjs');
 const { handleModelApiRequest } = await import('../core/api-handler.mjs');
 const contextExpander = await import('../core/context-expander.mjs');
 const requests = [];
@@ -86,6 +87,46 @@ const mock = http.createServer(async (req, res) => {
             res.end(`data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: turn.finishReason || 'stop' }] })}\n\ndata: [DONE]\n\n`);
         } else json(200, { choices: [{ message: { content: turn.content || '', reasoning_content: turn.reasoning || '' }, finish_reason: turn.finishReason || 'stop' }] });
         return;
+    }
+    if (req.url.endsWith('/responses')) {
+        if (model === 'responses-stream-only' && !data.stream) {
+            return json(400, { error: { code: 'stream_required', message: 'Jarvis answers in streaming mode only; set stream to true.' } });
+        }
+        if (data.stream) {
+            res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+            const sse = (type, payload) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...payload })}\n\n`);
+            sse('response.created', { response: { model, status: 'in_progress' } });
+            // 模拟首项为空白字符且含 reasoning item，再输出最终回复
+            sse('response.output_item.done', { item: { type: 'message', content: [{ type: 'output_text', text: ' ' }] } });
+            sse('response.reasoning_summary_text.delta', { delta: 'thinking...' });
+            await delay(140);
+            sse('response.output_text.delta', { delta: 'OK' });
+            await delay(140);
+            sse('response.output_text.delta', { delta: '!' });
+            sse('response.completed', {
+                response: {
+                    model,
+                    status: 'completed',
+                    usage: {
+                        input_tokens: 100,
+                        input_tokens_details: { cached_tokens: 40 },
+                        output_tokens: 21,
+                        output_tokens_details: { reasoning_tokens: 10 }
+                    }
+                }
+            });
+            res.end();
+            return;
+        }
+        return json(200, {
+            model,
+            status: 'completed',
+            output: [
+                { type: 'reasoning', summary: [{ type: 'summary_text', text: 'reasoned' }] },
+                { type: 'message', content: [{ type: 'output_text', text: 'OK' }] }
+            ],
+            usage: { input_tokens: 50, input_tokens_details: { cached_tokens: 20 }, output_tokens: 12, output_tokens_details: { reasoning_tokens: 4 } }
+        });
     }
     if (req.url.endsWith('/models')) return json(req.url.startsWith('/auth') ? 401 : 200,
         req.url.startsWith('/auth') ? { error: { message: 'invalid key' } } : { data: [{ id: 'gpt-test' }, { id: 'claude-test' }] });
@@ -895,6 +936,94 @@ try {
             assert.equal(imported.status,200);const importedData=await imported.json();assert.equal(importedData.models.length,2);
             const provider=await fetch(url+'/api/models/provider',{method:'POST',headers:{'X-Sidecar-Token':'fixture-token'},body:JSON.stringify({id:importedData.models[0].providerId,apiKey:'sdk-fixture-updated-key'})});assert.equal(provider.status,200);
         } finally { child.kill(); }
+    });
+    await check('openai-responses protocol, gpt-6.3-astra reasoning, stream_required fallback, and prompt_cache_key gating', async () => {
+        assert.equal(client.inferPrimaryProtocol({ baseUrl: 'https://relay.test/v1/responses', modelId: 'gpt-6.3-astra' }), 'openai-responses');
+        assert.deepEqual(client.buildEndpointCandidates('https://relay.test/v1', 'openai-responses'), ['https://relay.test/v1/responses']);
+        assert.deepEqual(client.buildEndpointCandidates('https://relay.test/v1/responses', 'openai'), ['https://relay.test/v1/chat/completions']);
+        assert.deepEqual(reasoning.getReasoningValues({ modelId: 'gpt-6.3-astra', protocol: 'openai-responses' }), ['default', 'low', 'medium', 'high', 'xhigh', 'max']);
+        assert.equal(client.shouldSendPromptCacheKey('https://api.openai.com/v1', 'auto'), true);
+        assert.equal(client.shouldSendPromptCacheKey('https://api.kimi.com/coding/v1', 'auto'), true);
+        assert.equal(client.shouldSendPromptCacheKey('https://relay.example/v1', 'auto'), false);
+        assert.equal(client.shouldSendPromptCacheKey('https://relay.example/v1', 'enabled'), true);
+        assert.equal(client.shouldSendPromptCacheKey('https://api.openai.com/v1', 'disabled'), false);
+
+        const bodyUnknown = client.buildProtocolRequestBody({
+            protocol: 'openai-responses', modelId: 'gpt-6.3-astra', systemPrompt: 'sys',
+            turns: [{ role: 'user', content: 'hi', images: [] }], maxTokens: 256, effectiveTemp: 0.7,
+            reasoningEffort: 'high', useStream: true, baseUrl: 'https://relay.example/v1', promptCacheKey: 'conv-1', promptCacheRouting: 'auto'
+        });
+        assert.equal(bodyUnknown.instructions, 'sys');
+        assert.equal(bodyUnknown.max_output_tokens, 256);
+        assert.deepEqual(bodyUnknown.reasoning, { effort: 'high' });
+        assert.equal(bodyUnknown.reasoning_effort, undefined);
+        assert.equal(bodyUnknown.temperature, undefined);
+        assert.equal(bodyUnknown.prompt_cache_key, undefined);
+
+        const bodyOpenAi = client.buildProtocolRequestBody({
+            protocol: 'openai-responses', modelId: 'gpt-6.1-sol', turns: [{ role: 'user', content: 'hi', images: [] }],
+            useStream: true, baseUrl: 'https://api.openai.com/v1', promptCacheKey: 'conv-real-1', promptCacheRouting: 'auto'
+        });
+        assert.equal(bodyOpenAi.prompt_cache_key, 'conv-real-1');
+
+        const chatRes = await client.chatWithModel({
+            modelId: 'responses-stream-only', baseUrl: baseUrl + '/v1', apiKey: 'sk-test', protocol: 'openai-responses'
+        }, [{ role: 'user', content: 'ping' }]);
+        assert.equal(chatRes.ok, true);
+        assert.equal(chatRes.content, 'OK!');
+        assert.equal(chatRes.reasoning, 'thinking...');
+        const norm = usageMod.normalizeUsage(chatRes.usage);
+        // Responses API 的 input_tokens / output_tokens 已包含 cached / reasoning，绝不能重复相加
+        assert.equal(norm.inputTokens, 100);
+        assert.equal(norm.outputTokens, 21);
+        assert.equal(norm.cacheReadTokens, 40);
+        assert.equal(norm.thinkingTokens, 10);
+
+        const streamRes = await client.streamChatWithModel({
+            modelId: 'responses-stream-only', baseUrl: baseUrl + '/v1', apiKey: 'sk-test', protocol: 'openai-responses'
+        }, [{ role: 'user', content: 'ping' }]);
+        assert.equal(streamRes.ok, true);
+        assert.equal(streamRes.content, 'OK!');
+        assert(streamRes.timing && streamRes.timing.ttftMs >= 0);
+        assert.equal(streamRes.timing.burstSuspect, false);
+        assert(streamRes.timing.decodeTokPerSec > 0 && streamRes.timing.e2eTokPerSec > 0);
+        // 验证 vLLM (n-1)/streamMs 公式优于 n/streamMs，且突发整包不虚报解码速率
+        const burst = client.computeProtocolTiming({
+            startedAt: 0, firstTokenAt: 5000, lastTokenAt: 5100, finishedAt: 5100, chunkCount: 2,
+            usage: { outputTokens: 200 }, isStream: true
+        });
+        assert.equal(burst.burstSuspect, true);
+        assert.equal(burst.decodeTokPerSec, null);
+        assert(burst.e2eTokPerSec > 35 && burst.e2eTokPerSec < 42);
+    });
+    await check('per-model contextWindow/autoCompactThreshold, provider defaultModelId, and dynamic compaction', async () => {
+        assert.throws(() => store.upsertModel({
+            modelId: 'gpt-6.1-sol', baseUrl: 'https://relay.example/v1', apiKey: 'sk-ctx',
+            protocol: 'openai-responses', contextWindow: 100000, autoCompactThreshold: 120000
+        }), /自动压缩阈值/);
+        const m1 = store.upsertModel({
+            name: 'Sol', modelId: 'gpt-6.1-sol', baseUrl: 'https://relay.example/v1', apiKey: 'sk-ctx',
+            protocol: 'openai-responses', providerName: 'TestAgg', contextWindow: 270000, autoCompactThreshold: 250000, isProviderDefault: true
+        });
+        const m2 = store.upsertModel({
+            name: 'Astra', modelId: 'gpt-6.3-astra', baseUrl: 'https://relay.example/v1', apiKey: 'sk-ctx',
+            protocol: 'openai-responses', providerId: m1.providerId, contextWindow: 270000, autoCompactThreshold: 250000
+        });
+        const view = store.getSanitizedState();
+        const v1 = view.models.find(m => m.id === m1.id);
+        const v2 = view.models.find(m => m.id === m2.id);
+        assert.equal(v1.providerName, 'TestAgg');
+        assert.equal(v1.isProviderDefault, true);
+        assert.equal(v2.isProviderDefault, false);
+        assert.equal(v1.contextWindow, 270000);
+        assert.equal(v1.autoCompactThreshold, 250000);
+        assert.equal(resolveCompactCharBudget({}), 100000);
+        assert.equal(resolveCompactCharBudget({ autoCompactThreshold: 250000, contextWindow: 270000 }), 800000);
+        const bigMsgs = [{ role: 'user', content: 'start' }, { role: 'assistant', content: 'x'.repeat(150000) }];
+        compactAgentMessages(bigMsgs, 'start', { autoCompactThreshold: 250000 });
+        assert.equal(bigMsgs.length, 2); // 150k chars < 800k char budget -> NOT prematurely compacted!
+        store.deleteModel(m1.id);
+        assert.equal(store.getSanitizedState().models.find(m => m.id === m2.id).isProviderDefault, true);
     });
     console.log(`\n${passed} regression checks passed.`);
 } finally {

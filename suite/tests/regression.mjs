@@ -169,7 +169,7 @@ try{
   check((await call('/api/models/import',{providerId,modelIds:['claude-test','extra-model']})).data.models.length===2&&store.loadModelStore().models.length===4,'reimport is idempotent and can reuse a saved key');
   const before=fs.readFileSync(store.MODELS_FILE,'utf8');
   check((await call('/api/models/import',{...input,modelIds:['valid','']})).status===400&&fs.readFileSync(store.MODELS_FILE,'utf8')===before,'invalid batch leaves all saved models unchanged');
-  check(store.getSanitizedState().providerPresets.length===6,'all six provider presets are available');
+  check(store.getSanitizedState().providerPresets.length===7&&store.getSanitizedState().providerPresets.some(p=>p.id==='openai-responses'),'all seven provider presets including OpenAI Responses API are available');
   const a=createUsageAccumulator();a.add({prompt_tokens:10,completion_tokens:5});a.add({input_tokens:8,output_tokens:4,cache_read_input_tokens:2});
   check(a.value().inputTokens===20&&a.value().outputTokens===9&&a.value().complete,'usage aggregates all tool/model rounds and cache inputs');
   a.add(null);check(!a.value().complete&&a.value().reportedRounds===2,'missing usage is marked partial instead of inventing token counts');

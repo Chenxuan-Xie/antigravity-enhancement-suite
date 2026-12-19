@@ -14,9 +14,10 @@ import {
     setSelectionState,
     setModelReasoningEffort,
     recordTestResult,
-    maskApiKey
+    sanitizeModelForView,
+    getProvider
 } from './model-store.mjs';
-import { importProviderModels, getProvider, updateProvider } from './model-store.mjs';
+import { importProviderModels, updateProvider } from './model-store.mjs';
 import { testModelConnection, chatWithModel, streamChatWithModel, discoverRelayModels } from './model-client.mjs';
 import {
     resolveConversationId,
@@ -351,12 +352,7 @@ export async function handleModelApiRequest(req, res, pathname, searchParams = n
             }
             sendJson(res, 200, {
                 ok: true,
-                model: {
-                    ...saved,
-                    apiKey: undefined,
-                    apiKeyMasked: maskApiKey(saved.apiKey),
-                    hasApiKey: Boolean(saved.apiKey)
-                },
+                model: sanitizeModelForView(saved, false, saved.providerId ? getProvider(saved.providerId) : null),
                 state: getSanitizedState(conversationId)
             });
             return true;
@@ -509,13 +505,18 @@ export async function handleModelApiRequest(req, res, pathname, searchParams = n
 
             for (let round = 0; round < maxToolRounds; round++) {
                 controller.signal.throwIfAborted();
-                compactAgentMessages(messages, prompt);
+                compactAgentMessages(messages, prompt, {
+                    autoCompactThreshold: targetModel.autoCompactThreshold,
+                    contextWindow: targetModel.contextWindow
+                });
                 const chatRes = await chatWithModel(targetModel, messages, {
                     systemPrompt: effectiveSystemPrompt,
                     maxTokens: body.maxTokens || targetModel.maxTokens || 4096,
                     temperature: body.temperature,
                     reasoningEffort: body.reasoningEffort,
                     includeUsage: body.includeUsage !== false,
+                    promptCacheKey: cid && cid !== 'auto' ? cid : '',
+                    promptCacheRouting: targetModel.promptCacheRouting,
                     timeoutMs: body.timeoutMs || 120000,
                     signal: controller.signal
                 });
@@ -659,6 +660,7 @@ export async function handleModelApiRequest(req, res, pathname, searchParams = n
                 protocol: lastChatRes.protocol,
                 endpointUrl: lastChatRes.endpointUrl,
                 usage: usageValue,
+                timing: lastChatRes.timing || null,
                 exchangeId: savedExchange.id,
                 exchange: savedExchange,
                 contextStats: historyMeta,
@@ -782,7 +784,10 @@ export async function handleModelApiRequest(req, res, pathname, searchParams = n
 
             for (let round = 0; round < maxToolRounds; round++) {
                 controller.signal.throwIfAborted();
-                compactAgentMessages(messages, prompt);
+                compactAgentMessages(messages, prompt, {
+                    autoCompactThreshold: targetModel.autoCompactThreshold,
+                    contextWindow: targetModel.contextWindow
+                });
                 let roundRawText = '';
                 let roundEmittedLen = 0;
                 let roundSawThinking = false;
@@ -801,6 +806,8 @@ export async function handleModelApiRequest(req, res, pathname, searchParams = n
                         temperature: body.temperature,
                         reasoningEffort: body.reasoningEffort,
                         includeUsage: body.includeUsage !== false,
+                        promptCacheKey: cid && cid !== 'auto' ? cid : '',
+                        promptCacheRouting: targetModel.promptCacheRouting,
                         timeoutMs: body.timeoutMs || 120000,
                     signal: controller.signal
                     },
@@ -1042,6 +1049,7 @@ export async function handleModelApiRequest(req, res, pathname, searchParams = n
                 exchangeId: savedExchange.id,
                 exchange: savedExchange,
                 usage: usageValue,
+                timing: lastChatRes.timing || null,
                 contextStats: historyMeta,
                 model: {
                     id: targetModel.id,

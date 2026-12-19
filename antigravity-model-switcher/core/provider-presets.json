@@ -4,5 +4,6 @@
   {"id":"openrouter","name":"OpenRouter","baseUrl":"https://openrouter.ai/api/v1","protocol":"openai","docs":"https://openrouter.ai/docs/api/api-reference/models/get-models"},
   {"id":"siliconflow","name":"硅基流动 SiliconFlow","baseUrl":"https://api.siliconflow.cn/v1","protocol":"openai","docs":"https://api-docs.siliconflow.cn/docs/userguide/quickstart"},
   {"id":"openai","name":"OpenAI 官方","baseUrl":"https://api.openai.com/v1","protocol":"openai","docs":"https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create"},
+  {"id":"openai-responses","name":"OpenAI Responses API","baseUrl":"https://api.openai.com/v1","protocol":"openai-responses","hint":"使用 /v1/responses 协议（适用于 GPT-5/6、Codex 及支持 Responses API 的中转站）。","docs":"https://developers.openai.com/api/reference/resources/responses/methods/create"},
   {"id":"anthropic","name":"Anthropic 官方","baseUrl":"https://api.anthropic.com/v1","protocol":"anthropic","docs":"https://platform.claude.com/docs/en/api/messages/create"}
 ]

@@ -323,7 +323,7 @@ try{
     await api.refreshState();await w.__agySuite.save({showUsage:false});assert(!d.querySelector('#agy-ms-usage'),'token display hides immediately without disabling the relay');
     usageExchanges=[];
     api.openModal();await pause(30);
-    assert(d.querySelectorAll('#agy-ms-provider-preset option').length===7,'native model dialog provides all six service presets');
+    assert(d.querySelectorAll('#agy-ms-provider-preset option').length===8,'native model dialog provides all seven service presets including OpenAI Responses API');
     const preset=d.querySelector('#agy-ms-provider-preset');preset.value='deepseek';preset.dispatchEvent(new w.Event('change'));
     assert(d.querySelector('#agy-ms-input-base-url').value==='https://api.deepseek.com'&&d.querySelector('#agy-ms-input-protocol').value==='openai','DeepSeek preset fills its URL and protocol');
     const provider=d.querySelector('#agy-ms-provider');provider.value='fixture-provider';provider.dispatchEvent(new w.Event('change'));

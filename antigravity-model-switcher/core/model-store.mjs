@@ -63,8 +63,9 @@ export function loadModelStore() {
         if(!provider){provider={id:'prv_'+crypto.randomBytes(6).toString('hex'),name:new URL(model.baseUrl).host,baseUrl:model.baseUrl,apiKey:model.apiKey,protocol:model.protocol||'auto'};store.providers.push(provider);}
         model.providerId=provider.id;
       }
-      Object.assign(model,{baseUrl:provider.baseUrl,apiKey:provider.apiKey,protocol:provider.protocol});
+      Object.assign(model,{baseUrl:provider.baseUrl,apiKey:provider.apiKey,protocol:provider.protocol,promptCacheRouting:VALID_CACHE_ROUTING.includes(provider.promptCacheRouting)?provider.promptCacheRouting:'auto'});
     }
+    normalizeProviderDefaults(store);
     store.version=2;
     store.selectionByConversation = {};
     const selections = parsed.selectionByConversation;
@@ -112,12 +113,50 @@ export function maskApiKey(rawKey = "") {
   return "";
 }
 
-export function sanitizeModelForView(model, includeFullKey = false) {
+const VALID_PROTOCOLS = ["auto", "openai", "openai-responses", "anthropic"];
+const VALID_CACHE_ROUTING = ["auto", "enabled", "disabled"];
+
+function parseOptionalPositiveInt(value, fieldLabel) {
+  if (value === undefined) return undefined;
+  if (value === null || value === "") return null;
+  const num = Number(value);
+  if (!Number.isInteger(num) || num <= 0 || num > 10000000) {
+    throw new Error(`${fieldLabel} 必须是 1 到 10,000,000 之间的正整数`);
+  }
+  return num;
+}
+
+function normalizeProviderDefaults(store) {
+  for (const provider of store.providers) {
+    if (!VALID_CACHE_ROUTING.includes(provider.promptCacheRouting)) {
+      provider.promptCacheRouting = "auto";
+    }
+    const siblings = store.models.filter(m => m.providerId === provider.id);
+    if (provider.defaultModelId && !siblings.some(m => m.id === provider.defaultModelId)) {
+      provider.defaultModelId = siblings[0]?.id || null;
+    } else if (!provider.defaultModelId && siblings.length > 0) {
+      provider.defaultModelId = siblings[0].id;
+    }
+  }
+}
+
+export function sanitizeModelForView(model, includeFullKey = false, provider = null) {
   if (!model) return null;
   const key = String(model.apiKey || "");
   const maskedKey = maskApiKey(key);
+  const resolvedProvider = provider || null;
+  const providerName = resolvedProvider?.name || model.providerName || "";
+  const isProviderDefault = resolvedProvider
+    ? Boolean(resolvedProvider.defaultModelId && resolvedProvider.defaultModelId === model.id)
+    : Boolean(model.isProviderDefault);
+  const promptCacheRouting = resolvedProvider?.promptCacheRouting || model.promptCacheRouting || "auto";
   return {
     ...model,
+    providerName,
+    isProviderDefault,
+    promptCacheRouting,
+    contextWindow: Number.isInteger(model.contextWindow) && model.contextWindow > 0 ? model.contextWindow : null,
+    autoCompactThreshold: Number.isInteger(model.autoCompactThreshold) && model.autoCompactThreshold > 0 ? model.autoCompactThreshold : null,
     reasoningEffort: getReasoningValues(model).includes(model.reasoningEffort) ? model.reasoningEffort : 'default',
     reasoningOptions: getReasoningOptions(model),
     apiKey: includeFullKey ? key : undefined,
@@ -130,6 +169,8 @@ export function sanitizeModelForView(model, includeFullKey = false) {
 
 export function getPublicStoreState(includeFullKey = false, conversationId = null) {
   const store = loadModelStore();
+  normalizeProviderDefaults(store);
+  const providerById = new Map(store.providers.map(p => [p.id, p]));
   const scoped = conversationId ? store.selectionByConversation?.[conversationId] : null;
   let activeMode = scoped?.mode || store.activeMode;
   let activeModelId = scoped?.modelId || store.activeModelId;
@@ -142,11 +183,11 @@ export function getPublicStoreState(includeFullKey = false, conversationId = nul
     version: store.version,
     activeMode,
     activeModelId: activeModel ? activeModel.id : null,
-    activeModel: sanitizeModelForView(activeModel, includeFullKey),
+    activeModel: sanitizeModelForView(activeModel, includeFullKey, activeModel ? providerById.get(activeModel.providerId) : null),
     officialModelLabel: store.officialModelLabel || "",
     chatRelayMode: store.chatRelayMode || "direct",
-    models: store.models.map((m) => sanitizeModelForView(m, includeFullKey)),
-    providers: store.providers.map(p=>({...p,apiKey:includeFullKey?p.apiKey:undefined,maskedApiKey:maskApiKey(p.apiKey),hasApiKey:!!p.apiKey})),
+    models: store.models.map((m) => sanitizeModelForView(m, includeFullKey, providerById.get(m.providerId) || null)),
+    providers: store.providers.map(p=>({...p,promptCacheRouting:VALID_CACHE_ROUTING.includes(p.promptCacheRouting)?p.promptCacheRouting:'auto',defaultModelId:p.defaultModelId||null,apiKey:includeFullKey?p.apiKey:undefined,maskedApiKey:maskApiKey(p.apiKey),hasApiKey:!!p.apiKey})),
     providerPresets,
   };
 }
@@ -199,7 +240,7 @@ export function upsertModel(input, transaction = null) {
   const modelId = String(input.modelId || input.name || "").trim();
   const name = String(input.name || modelId).trim();
   const baseUrl = String(input.baseUrl || "").trim();
-  const protocol = ["openai", "anthropic", "auto"].includes(input.protocol)
+  const protocol = VALID_PROTOCOLS.includes(input.protocol)
     ? input.protocol
     : "auto";
 
@@ -214,9 +255,14 @@ export function upsertModel(input, transaction = null) {
   if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
     throw new Error("Base URL 仅支持 HTTP/HTTPS，不能包含用户名、密码、查询参数或片段");
   }
-  if (input.protocol !== undefined && !["auto", "openai", "anthropic"].includes(input.protocol)) {
+  if (input.protocol !== undefined && !VALID_PROTOCOLS.includes(input.protocol)) {
     throw new Error("不支持的 API 协议");
   }
+  if (input.promptCacheRouting !== undefined && !VALID_CACHE_ROUTING.includes(input.promptCacheRouting)) {
+    throw new Error("不支持的 promptCacheRouting 策略");
+  }
+  const parsedContextWindow = parseOptionalPositiveInt(input.contextWindow, "上下文窗口 (tokens)");
+  const parsedCompactThreshold = parseOptionalPositiveInt(input.autoCompactThreshold, "自动压缩阈值 (tokens)");
   if (input.maxTokens !== undefined && (!Number.isInteger(Number(input.maxTokens)) || Number(input.maxTokens) <= 0)) {
     throw new Error("maxTokens 必须是正整数");
   }
@@ -226,6 +272,11 @@ export function upsertModel(input, transaction = null) {
 
   let existing = input.id ? store.models.find((m) => m.id === input.id) : null;
   if (input.id && !existing) throw new Error("待编辑的模型已不存在，请刷新后重试");
+  const finalContextWindow = parsedContextWindow !== undefined ? parsedContextWindow : (existing?.contextWindow ?? null);
+  const finalCompactThreshold = parsedCompactThreshold !== undefined ? parsedCompactThreshold : (existing?.autoCompactThreshold ?? null);
+  if (finalContextWindow !== null && finalCompactThreshold !== null && finalCompactThreshold > finalContextWindow) {
+    throw new Error("自动压缩阈值不能大于上下文窗口");
+  }
   const prospective = { modelId, protocol, baseUrl };
   const reasoningEffort = input.reasoningEffort !== undefined
     ? resolveReasoningEffort(prospective, input.reasoningEffort)
@@ -256,6 +307,8 @@ export function upsertModel(input, transaction = null) {
     if (input.systemPrompt !== undefined) existing.systemPrompt = String(input.systemPrompt || "");
     if (input.maxTokens !== undefined) existing.maxTokens = Number(input.maxTokens) || 4096;
     if (input.temperature !== undefined) existing.temperature = Number(input.temperature ?? 0.7);
+    if (parsedContextWindow !== undefined) existing.contextWindow = parsedContextWindow;
+    if (parsedCompactThreshold !== undefined) existing.autoCompactThreshold = parsedCompactThreshold;
     existing.updatedAt = now;
   } else {
     existing = {
@@ -268,6 +321,8 @@ export function upsertModel(input, transaction = null) {
       systemPrompt: String(input.systemPrompt || ""),
       maxTokens: Number(input.maxTokens) || 4096,
       temperature: Number(input.temperature ?? 0.7),
+      contextWindow: parsedContextWindow ?? null,
+      autoCompactThreshold: parsedCompactThreshold ?? null,
       lastTestOk: null,
       lastTestLatencyMs: null,
       lastTestAt: null,
@@ -287,12 +342,15 @@ export function upsertModel(input, transaction = null) {
 
   existing.reasoningEffort = reasoningEffort;
   let shared=provider||store.providers.find(p=>p.baseUrl===baseUrl&&p.apiKey===finalApiKey&&p.protocol===protocol);
-  if(!shared){shared={id:'prv_'+crypto.randomBytes(6).toString('hex'),name:input.providerName||new URL(baseUrl).host};store.providers.push(shared);}
-  Object.assign(shared,{baseUrl,apiKey:finalApiKey,protocol});
+  if(!shared){shared={id:'prv_'+crypto.randomBytes(6).toString('hex'),name:input.providerName||new URL(baseUrl).host,promptCacheRouting:'auto',defaultModelId:null};store.providers.push(shared);}
+  const nextCacheRouting = input.promptCacheRouting !== undefined ? input.promptCacheRouting : (VALID_CACHE_ROUTING.includes(shared.promptCacheRouting) ? shared.promptCacheRouting : 'auto');
+  Object.assign(shared,{baseUrl,apiKey:finalApiKey,protocol,promptCacheRouting:nextCacheRouting});
+  if(input.providerName!==undefined && String(input.providerName).trim()) shared.name=String(input.providerName).trim().slice(0,100);
+  if(input.isProviderDefault===true || !shared.defaultModelId) shared.defaultModelId=existing.id;
   existing.providerId=shared.id;
   for(const sibling of store.models.filter(m=>m.providerId===shared.id)){
     if(sibling.apiKey!==finalApiKey||sibling.baseUrl!==baseUrl||sibling.protocol!==protocol){sibling.lastTestOk=null;sibling.lastTestAt=null;delete sibling.resolvedProtocol;}
-    Object.assign(sibling,{baseUrl,apiKey:finalApiKey,protocol});
+    Object.assign(sibling,{baseUrl,apiKey:finalApiKey,protocol,promptCacheRouting:nextCacheRouting});
     if(!getReasoningValues(sibling).includes(sibling.reasoningEffort))sibling.reasoningEffort='default';
   }
   if(!transaction)saveModelStore(store);
@@ -338,6 +396,16 @@ export function updateProvider(input) {
   if(linked)upsertModel({...input,id:linked.id,name:linked.name,modelId:linked.modelId,providerId:provider.id},store);
   else throw Error('请先为服务商导入模型');
   if(input.providerName!==undefined)provider.name=String(input.providerName).trim().slice(0,100)||provider.name;
+  if(input.promptCacheRouting!==undefined){
+    if(!VALID_CACHE_ROUTING.includes(input.promptCacheRouting))throw Error('不支持的 promptCacheRouting 策略');
+    provider.promptCacheRouting=input.promptCacheRouting;
+  }
+  if(input.defaultModelId!==undefined){
+    const targetDefault=store.models.find(m=>m.providerId===provider.id&&(m.id===input.defaultModelId||m.modelId===input.defaultModelId));
+    if(input.defaultModelId && !targetDefault)throw Error('指定的默认模型不属于该服务商');
+    provider.defaultModelId=targetDefault?.id||null;
+  }
+  normalizeProviderDefaults(store);
   saveModelStore(store);return getSanitizedState();
 }
 
@@ -381,7 +449,15 @@ export function deleteModel(id) {
   if (idx === -1) {
     return false;
   }
+  const removed = store.models[idx];
   store.models.splice(idx, 1);
+  if (removed.providerId) {
+    const provider = store.providers.find(p => p.id === removed.providerId);
+    if (provider && provider.defaultModelId === id) {
+      const nextSibling = store.models.find(m => m.providerId === provider.id);
+      provider.defaultModelId = nextSibling?.id || null;
+    }
+  }
   if (store.activeModelId === id) {
     store.activeModelId = store.models[0]?.id || null;
     store.activeMode = "official";

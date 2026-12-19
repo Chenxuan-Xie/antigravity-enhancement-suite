@@ -72,6 +72,7 @@
         <select id="protocol">
           <option value="auto">🤖 自动识别 (智能兼容 OpenAI 与 Anthropic 协议)</option>
           <option value="openai">🟢 OpenAI 兼容协议 (/v1/chat/completions)</option>
+          <option value="openai-responses">🔵 OpenAI Responses API (/v1/responses)</option>
           <option value="anthropic">🟣 Anthropic 原生协议 (/v1/messages · 同 cc-switch)</option>
         </select>
       </div>
@@ -82,6 +83,18 @@
           <input type="password" id="apiKey" placeholder="sk-..." />
           <button type="button" id="toggleKeyBtn" class="btn btn-sm">👁️</button>
         </div>
+      </div>
+
+      <div class="form-group">
+        <label for="contextWindow">上下文窗口 / 自动压缩阈值 (tokens，可选)</label>
+        <div class="input-row">
+          <input type="number" id="contextWindow" min="1024" step="1000" placeholder="上下文窗口，如 270000" />
+          <input type="number" id="autoCompactThreshold" min="1024" step="1000" placeholder="自动压缩阈值，如 250000" />
+        </div>
+        <label style="display:flex;align-items:center;gap:6px;margin-top:6px;font-weight:400;font-size:12px;">
+          <input type="checkbox" id="isProviderDefault" />
+          设为该服务商默认模型（★）
+        </label>
       </div>
 
       <div id="testResultBox" class="test-result" style="display:none;"></div>
