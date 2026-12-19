@@ -1,4 +1,4 @@
-(()=>{if(window.__agyRendererBundleId==="373ab1a6392e4d6e93661223267ef8a3a5e1e0820faf3eb22da1cffb2abd2b7b"&&window.__agySuite)return;if(window.__AGY_MODEL_SWITCHER?.getState().isSendingCustomChat)return;
+(()=>{if(window.__agyRendererBundleId==="39d0faefb683fc7856003e360417ef8d80f58950046d2aa71dd417e0b430776e"&&window.__agySuite)return;if(window.__AGY_MODEL_SWITCHER?.getState().isSendingCustomChat)return;
 window.__agySuiteModules={i18n:function(){
 '__ANTIGRAVITY_CHINESE_LOCALIZATION_START__';
 (() => {
@@ -6604,14 +6604,18 @@ window.__agySuiteModules.api=function(){
         return data;
     }
 
-    async function selectModel(mode, modelId, effort) {
+    async function selectModel(mode, modelId, effort, serviceTier) {
         const sequence = ++selectionSequence;
         selectionPending = true;
         const conversationId = getActiveConversationId();
-        const operation = selectionQueue.then(() => apiFetch(effort === undefined ? '/select' : '/reasoning', {
-            method: 'POST', body: effort === undefined
-                ? { mode, modelId, conversationId }
-                : { modelId, effort, activate: true, conversationId }
+        const endpoint = serviceTier !== undefined ? '/service-tier' : (effort !== undefined ? '/reasoning' : '/select');
+        const payload = serviceTier !== undefined
+            ? { modelId, serviceTier, activate: true, conversationId }
+            : (effort !== undefined
+                ? { modelId, effort, activate: true, conversationId }
+                : { mode, modelId, conversationId });
+        const operation = selectionQueue.then(() => apiFetch(endpoint, {
+            method: 'POST', body: payload
         }));
         selectionQueue = operation.catch(() => {});
         try {
@@ -7379,8 +7383,12 @@ window.__agySuiteModules.api=function(){
                 triggerBtn.insertBefore(customLabelEl, triggerBtn.firstChild);
             }
             const effortLabel = activeCustom.reasoningOptions?.find(option => option.value === (activeCustom.reasoningEffort || 'default'))?.label;
-            const labelSig = `${activeCustom.name}:${effortLabel || ''}`;
-            const desiredHtml = `<span class="truncate text-xs">${escapeHtml(activeCustom.name)}</span>${effortLabel ? `<span class="shrink-0 opacity-70 text-xs">${escapeHtml(effortLabel)}</span>` : ''}`;
+            const tierValue = activeCustom.serviceTier || 'default';
+            const tierLabel = tierValue !== 'default'
+                ? (activeCustom.serviceTierOptions?.find(option => option.value === tierValue)?.label || '')
+                : '';
+            const labelSig = `${activeCustom.name}:${effortLabel || ''}:${tierLabel}`;
+            const desiredHtml = `<span class="truncate text-xs">${escapeHtml(activeCustom.name)}</span>${effortLabel ? `<span class="shrink-0 opacity-70 text-xs">${escapeHtml(effortLabel)}</span>` : ''}${tierLabel ? `<span class="shrink-0 opacity-80 text-xs" style="color:#d97757;">⚡${escapeHtml(tierLabel)}</span>` : ''}`;
             if (customLabelEl.getAttribute('data-agy-label-sig') !== labelSig) {
                 customLabelEl.setAttribute('data-agy-label-sig', labelSig);
                 customLabelEl.innerHTML = desiredHtml;
@@ -7412,7 +7420,8 @@ window.__agySuiteModules.api=function(){
 
     function openReasoningMenu(panel, item, model, focus = false) {
         const options = model.reasoningOptions || [];
-        if (!options.length) return;
+        const tierOptions = model.serviceTierOptions || [];
+        if (!options.length && !tierOptions.length) return;
         const popup = panel.parentElement;
         const previous = popup.querySelector('.agy-ms-effort-submenu');
         if (previous?.getAttribute('data-agy-model-id') === model.id) {
@@ -7424,35 +7433,67 @@ window.__agySuiteModules.api=function(){
         const menu = document.createElement('div');
         menu.className = 'agy-ms-effort-submenu bg-card text-foreground rounded-[10px] border border-border shadow-md p-1 flex flex-col gap-px';
         menu.setAttribute('role', 'menu');
-        menu.setAttribute('aria-label', `${model.name} 思考强度`);
+        menu.setAttribute('aria-label', `${model.name} 思考强度与速度模式`);
         menu.setAttribute('data-agy-model-id', model.id);
         menu.setAttribute(SKIP_I18N_ATTR, 'true');
         const bounds = popup.getBoundingClientRect(), row = item.getBoundingClientRect();
         popup.style.position = 'relative';
-        Object.assign(menu.style, { position: 'absolute', zIndex: '100', minWidth: '140px', maxHeight: 'min(320px, 80vh)', overflowY: 'auto',
-            top: `${Math.max(0, Math.min(row.top - bounds.top, window.innerHeight - bounds.top - (options.length * 30 + 36)))}px`,
-            ...(bounds.right + 148 < window.innerWidth ? { left: 'calc(100% + 4px)' } : { right: 'calc(100% + 4px)' }) });
-        const heading = document.createElement('div');
-        heading.className = 'px-2 py-1 text-xs text-muted-foreground';
-        heading.textContent = '思考强度';
-        menu.appendChild(heading);
+        const estHeight = (options.length + tierOptions.length) * 30 + (options.length && tierOptions.length ? 76 : 36);
+        Object.assign(menu.style, { position: 'absolute', zIndex: '100', minWidth: '148px', maxHeight: 'min(380px, 82vh)', overflowY: 'auto',
+            top: `${Math.max(0, Math.min(row.top - bounds.top, window.innerHeight - bounds.top - estHeight))}px`,
+            ...(bounds.right + 156 < window.innerWidth ? { left: 'calc(100% + 4px)' } : { right: 'calc(100% + 4px)' }) });
         const close = () => closeReasoningMenu(panel);
-        for (const option of options) {
-            const choice = document.createElement('div');
-            choice.setAttribute('role', 'menuitemradio');
-            choice.setAttribute('tabindex', '-1');
-            choice.setAttribute('data-agy-effort', option.value);
-            const checked = (model.reasoningEffort || 'default') === option.value;
-            choice.setAttribute('aria-checked', String(checked));
-            choice.className = `${item.className} justify-between`;
-            choice.innerHTML = `<span class="text-xs">${escapeHtml(option.label)}</span>${checked ? '<span aria-hidden="true">✓</span>' : ''}`;
-            choice.addEventListener('pointerdown', event => event.stopPropagation());
-            choice.addEventListener('click', async event => {
-                event.preventDefault(); event.stopPropagation();
-                closeRelayModelMenu(panel);
-                await selectModel('custom', model.id, option.value);
-            });
-            menu.appendChild(choice);
+        if (options.length) {
+            const heading = document.createElement('div');
+            heading.className = 'px-2 py-1 text-xs text-muted-foreground';
+            heading.textContent = '思考强度';
+            menu.appendChild(heading);
+            for (const option of options) {
+                const choice = document.createElement('div');
+                choice.setAttribute('role', 'menuitemradio');
+                choice.setAttribute('tabindex', '-1');
+                choice.setAttribute('data-agy-effort', option.value);
+                const checked = (model.reasoningEffort || 'default') === option.value;
+                choice.setAttribute('aria-checked', String(checked));
+                choice.className = `${item.className} justify-between`;
+                choice.innerHTML = `<span class="text-xs">${escapeHtml(option.label)}</span>${checked ? '<span aria-hidden="true">✓</span>' : ''}`;
+                choice.addEventListener('pointerdown', event => event.stopPropagation());
+                choice.addEventListener('click', async event => {
+                    event.preventDefault(); event.stopPropagation();
+                    closeRelayModelMenu(panel);
+                    await selectModel('custom', model.id, option.value);
+                });
+                menu.appendChild(choice);
+            }
+        }
+        if (tierOptions.length) {
+            if (options.length) {
+                const divider = document.createElement('div');
+                divider.className = 'my-1 border-t border-border/60';
+                menu.appendChild(divider);
+            }
+            const tierHeading = document.createElement('div');
+            tierHeading.className = 'px-2 py-1 text-xs text-muted-foreground';
+            tierHeading.textContent = '速度模式';
+            menu.appendChild(tierHeading);
+            for (const option of tierOptions) {
+                const choice = document.createElement('div');
+                choice.setAttribute('role', 'menuitemradio');
+                choice.setAttribute('tabindex', '-1');
+                choice.setAttribute('data-agy-service-tier', option.value);
+                const checked = (model.serviceTier || 'default') === option.value;
+                choice.setAttribute('aria-checked', String(checked));
+                choice.className = `${item.className} justify-between`;
+                const icon = option.value === 'priority' ? '⚡ ' : '';
+                choice.innerHTML = `<span class="text-xs">${icon}${escapeHtml(option.label)}</span>${checked ? '<span aria-hidden="true">✓</span>' : ''}`;
+                choice.addEventListener('pointerdown', event => event.stopPropagation());
+                choice.addEventListener('click', async event => {
+                    event.preventDefault(); event.stopPropagation();
+                    closeRelayModelMenu(panel);
+                    await selectModel('custom', model.id, undefined, option.value);
+                });
+                menu.appendChild(choice);
+            }
         }
         menu.addEventListener('keydown', event => {
             const choices = [...menu.querySelectorAll('[role="menuitemradio"]')];
@@ -7526,7 +7567,8 @@ window.__agySuiteModules.api=function(){
                 providerName: m.providerName || '',
                 isProviderDefault: Boolean(m.isProviderDefault),
                 contextWindow: m.contextWindow || null,
-                reasoningEffort: m.reasoningEffort, reasoningOptions: m.reasoningOptions
+                reasoningEffort: m.reasoningEffort, reasoningOptions: m.reasoningOptions,
+                serviceTier: m.serviceTier, serviceTierOptions: m.serviceTierOptions
             }))
         });
 
@@ -7553,8 +7595,13 @@ window.__agySuiteModules.api=function(){
             item.setAttribute('data-agy-model-id', m.id);
             item.setAttribute(SKIP_I18N_ATTR, 'true');
             const effortOptions = m.reasoningOptions || [];
+            const tierOptions = m.serviceTierOptions || [];
+            const hasSubmenu = effortOptions.length > 0 || tierOptions.length > 0;
             const effortLabel = effortOptions.find(option => option.value === (m.reasoningEffort || 'default'))?.label;
-            if (effortOptions.length) { item.setAttribute('aria-haspopup', 'menu'); item.setAttribute('aria-expanded', 'false'); }
+            const tierLabel = (m.serviceTier && m.serviceTier !== 'default')
+                ? (tierOptions.find(option => option.value === m.serviceTier)?.label || '')
+                : '';
+            if (hasSubmenu) { item.setAttribute('aria-haspopup', 'menu'); item.setAttribute('aria-expanded', 'false'); }
             item.className = `group w-full pr-2 pl-2 text-left text-[13px] cursor-pointer outline-none no-focus-ring transition-colors select-none flex items-center rounded-md py-1 gap-1.5 hover:bg-secondary hover:text-foreground focus:bg-secondary focus:text-foreground ${isSelected ? 'text-foreground' : 'text-secondary-foreground'} justify-between`;
 
             const providerTag = multipleProviders && m.providerName
@@ -7571,9 +7618,10 @@ window.__agySuiteModules.api=function(){
                     ${providerTag}
                     ${ctxTag}
                     ${effortLabel ? `<span class="shrink-0 opacity-70 text-xs">${escapeHtml(effortLabel)}</span>` : ''}
+                    ${tierLabel ? `<span class="shrink-0 opacity-80 text-xs" style="color:#d97757;">⚡${escapeHtml(tierLabel)}</span>` : ''}
                 </span>
                 ${isSelected ? `<span class="ml-auto flex shrink-0 pl-2"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 -960 960 960" fill="currentColor"><path d="M382-253.85L168.62-467.23L211.38-510L382-339.38L748.62-706l42.77,42.77L382-253.85Z"></path></svg></span>` : ''}
-                ${effortOptions.length ? '<span class="shrink-0 opacity-50" aria-hidden="true">›</span>' : ''}
+                ${hasSubmenu ? '<span class="shrink-0 opacity-50" aria-hidden="true">›</span>' : ''}
             `;
 
             item.addEventListener('pointerdown', (e) => {
@@ -7582,7 +7630,7 @@ window.__agySuiteModules.api=function(){
                 }
             }, true);
 
-            if (effortOptions.length) {
+            if (hasSubmenu) {
                 item.addEventListener('pointerenter', () => openReasoningMenu(panel, item, m));
                 item.addEventListener('keydown', event => {
                     if (['ArrowRight', 'Enter', ' '].includes(event.key)) {
@@ -7595,7 +7643,7 @@ window.__agySuiteModules.api=function(){
                 e.preventDefault();
                 e.stopPropagation();
 
-                if (effortOptions.length) { openReasoningMenu(panel, item, m, true); return; }
+                if (hasSubmenu) { openReasoningMenu(panel, item, m, true); return; }
 
                 // 关闭原生 Base-UI 模型选择下拉框
                 const escEvent = new KeyboardEvent('keydown', {
@@ -9105,6 +9153,7 @@ window.__agySuiteModules.api=function(){
                 body: JSON.stringify({
                     modelId: activeModel.id,
                     reasoningEffort: activeModel.reasoningEffort || 'default',
+                    serviceTier: activeModel.serviceTier || 'default',
                     prompt: cleanPrompt,
                     images,
                     conversationId: cid,
@@ -32402,4 +32451,4 @@ if(!window.__agyReverseProxy&&window.__agySuiteModules?.reverseProxy&&(!Array.is
 
 if(!window.__agyCommandPalette&&window.__agySuiteSettings?.commandPalette!==false&&window.__agySuiteModules?.commandPalette&&(!Array.isArray(window.__agySuiteSettings?.installedModules)||window.__agySuiteSettings.installedModules.includes('commandPalette'))){window.__agySuiteModules.commandPalette();}
 
-window.__agyRendererBundleId="373ab1a6392e4d6e93661223267ef8a3a5e1e0820faf3eb22da1cffb2abd2b7b";})();
+window.__agyRendererBundleId="39d0faefb683fc7856003e360417ef8d80f58950046d2aa71dd417e0b430776e";})();

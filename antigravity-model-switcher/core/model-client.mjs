@@ -9,7 +9,7 @@
  */
 
 import { execSync } from 'node:child_process';
-import { applyReasoningConfig } from './reasoning-config.mjs';
+import { applyReasoningConfig, applyServiceTierConfig } from './reasoning-config.mjs';
 
 let UndiciProxyAgent = null;
 try {
@@ -469,6 +469,7 @@ export function buildProtocolRequestBody({
     maxTokens = 4096,
     effectiveTemp,
     reasoningEffort = 'default',
+    serviceTier = 'default',
     useStream = false,
     includeUsage = true,
     baseUrl = '',
@@ -531,6 +532,7 @@ export function buildProtocolRequestBody({
         if (cleanCacheKey && cleanCacheKey !== 'auto' && shouldSendPromptCacheKey(baseUrl, promptCacheRouting)) {
             b.prompt_cache_key = cleanCacheKey;
         }
+        applyServiceTierConfig(b, { modelId, baseUrl }, serviceTier, protocol);
         return applyReasoningConfig(b, { modelId }, reasoningEffort, protocol);
     } else {
         const openAiMessages = [];
@@ -563,6 +565,7 @@ export function buildProtocolRequestBody({
         if (cleanCacheKey && cleanCacheKey !== 'auto' && shouldSendPromptCacheKey(baseUrl, promptCacheRouting)) {
             b.prompt_cache_key = cleanCacheKey;
         }
+        applyServiceTierConfig(b, { modelId, baseUrl }, serviceTier, protocol);
         return applyReasoningConfig(b, { modelId }, reasoningEffort, protocol);
     }
 }
@@ -855,6 +858,7 @@ async function executeSingleProtocolRequest({
     maxTokens = 4096,
     temperature,
     reasoningEffort = 'default',
+    serviceTier = 'default',
     extraHeaders = {},
     timeoutMs = 45000,
     signal,
@@ -899,6 +903,7 @@ async function executeSingleProtocolRequest({
                     maxTokens,
                     effectiveTemp,
                     reasoningEffort,
+                    serviceTier,
                     useStream,
                     baseUrl: baseUrl || endpointUrl,
                     promptCacheKey,
@@ -995,6 +1000,7 @@ async function executeStreamingProtocolRequest({
     maxTokens = 4096,
     temperature,
     reasoningEffort = 'default',
+    serviceTier = 'default',
     extraHeaders = {},
     timeoutMs = 120000,
     signal,
@@ -1037,6 +1043,7 @@ async function executeStreamingProtocolRequest({
                 maxTokens,
                 effectiveTemp,
                 reasoningEffort,
+                serviceTier,
                 useStream: true,
                 includeUsage,
                 baseUrl: baseUrl || endpointUrl,
@@ -1421,6 +1428,7 @@ export async function streamChatWithModel(modelConfig, messages, options = {}, c
                     maxTokens,
                     temperature: options.temperature,
                     reasoningEffort: options.reasoningEffort ?? modelConfig.reasoningEffort ?? 'default',
+                    serviceTier: options.serviceTier ?? modelConfig.serviceTier ?? 'default',
                     extraHeaders,
                     timeoutMs,
                     signal,
@@ -1519,6 +1527,7 @@ export async function chatWithModel(modelConfig, messages, options = {}) {
                     maxTokens,
                     temperature: options.temperature,
                     reasoningEffort: options.reasoningEffort ?? modelConfig.reasoningEffort ?? 'default',
+                    serviceTier: options.serviceTier ?? modelConfig.serviceTier ?? 'default',
                     extraHeaders,
                     timeoutMs,
                     signal,

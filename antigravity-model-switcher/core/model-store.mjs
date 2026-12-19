@@ -2,7 +2,14 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { getReasoningOptions, getReasoningValues, resolveReasoningEffort } from './reasoning-config.mjs';
+import {
+  getReasoningOptions,
+  getReasoningValues,
+  resolveReasoningEffort,
+  getServiceTierOptions,
+  getServiceTierValues,
+  resolveServiceTier,
+} from './reasoning-config.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const providerPresets = JSON.parse(fs.readFileSync(path.join(__dirname,'provider-presets.json'),'utf8'));
@@ -159,6 +166,8 @@ export function sanitizeModelForView(model, includeFullKey = false, provider = n
     autoCompactThreshold: Number.isInteger(model.autoCompactThreshold) && model.autoCompactThreshold > 0 ? model.autoCompactThreshold : null,
     reasoningEffort: getReasoningValues(model).includes(model.reasoningEffort) ? model.reasoningEffort : 'default',
     reasoningOptions: getReasoningOptions(model),
+    serviceTier: getServiceTierValues(model).includes(model.serviceTier) ? model.serviceTier : 'default',
+    serviceTierOptions: getServiceTierOptions(model),
     apiKey: includeFullKey ? key : undefined,
     maskedApiKey: maskedKey,
     apiKeyMasked: maskedKey,
@@ -281,6 +290,9 @@ export function upsertModel(input, transaction = null) {
   const reasoningEffort = input.reasoningEffort !== undefined
     ? resolveReasoningEffort(prospective, input.reasoningEffort)
     : (getReasoningValues(prospective).includes(existing?.reasoningEffort) ? existing.reasoningEffort : 'default');
+  const serviceTier = input.serviceTier !== undefined
+    ? resolveServiceTier(prospective, input.serviceTier)
+    : (getServiceTierValues(prospective).includes(existing?.serviceTier) ? existing.serviceTier : 'default');
   const rawKey = input.apiKey !== undefined ? String(input.apiKey).trim() : "";
   const finalApiKey = (rawKey && !rawKey.includes("••••") && !rawKey.includes("****"))
     ? rawKey
@@ -341,6 +353,7 @@ export function upsertModel(input, transaction = null) {
   }
 
   existing.reasoningEffort = reasoningEffort;
+  existing.serviceTier = serviceTier;
   let shared=provider||store.providers.find(p=>p.baseUrl===baseUrl&&p.apiKey===finalApiKey&&p.protocol===protocol);
   if(!shared){shared={id:'prv_'+crypto.randomBytes(6).toString('hex'),name:input.providerName||new URL(baseUrl).host,promptCacheRouting:'auto',defaultModelId:null};store.providers.push(shared);}
   const nextCacheRouting = input.promptCacheRouting !== undefined ? input.promptCacheRouting : (VALID_CACHE_ROUTING.includes(shared.promptCacheRouting) ? shared.promptCacheRouting : 'auto');
@@ -352,6 +365,7 @@ export function upsertModel(input, transaction = null) {
     if(sibling.apiKey!==finalApiKey||sibling.baseUrl!==baseUrl||sibling.protocol!==protocol){sibling.lastTestOk=null;sibling.lastTestAt=null;delete sibling.resolvedProtocol;}
     Object.assign(sibling,{baseUrl,apiKey:finalApiKey,protocol,promptCacheRouting:nextCacheRouting});
     if(!getReasoningValues(sibling).includes(sibling.reasoningEffort))sibling.reasoningEffort='default';
+    if(!getServiceTierValues(sibling).includes(sibling.serviceTier))sibling.serviceTier='default';
   }
   if(!transaction)saveModelStore(store);
   return existing;
@@ -414,6 +428,24 @@ export function setModelReasoningEffort(id, effort, activate = false, conversati
   const model = store.models.find(m => m.id === id);
   if (!model) throw new Error('指定的模型不存在，请刷新模型列表');
   model.reasoningEffort = resolveReasoningEffort(model, effort);
+  model.updatedAt = new Date().toISOString();
+  if (activate) {
+    store.activeModelId = model.id;
+    store.activeMode = 'custom';
+    if (conversationId && conversationId !== 'auto') {
+      store.selectionByConversation ??= {};
+      store.selectionByConversation[conversationId] = { mode: 'custom', modelId: model.id };
+    }
+  }
+  saveModelStore(store);
+  return getSanitizedState(conversationId && conversationId !== 'auto' ? conversationId : null);
+}
+
+export function setModelServiceTier(id, serviceTier, activate = false, conversationId = null) {
+  const store = loadModelStore();
+  const model = store.models.find(m => m.id === id);
+  if (!model) throw new Error('指定的模型不存在，请刷新模型列表');
+  model.serviceTier = resolveServiceTier(model, serviceTier);
   model.updatedAt = new Date().toISOString();
   if (activate) {
     store.activeModelId = model.id;

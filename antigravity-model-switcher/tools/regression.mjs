@@ -1036,6 +1036,43 @@ try {
         store.deleteModel(m1.id);
         assert.equal(store.getSanitizedState().models.find(m => m.id === m2.id).isProviderDefault, true);
     });
+    await check('service_tier speed mode supports priority/fast on GPT-6 relays, flex on api.openai.com, and persists via API', async () => {
+        assert.deepEqual(reasoning.getServiceTierValues({ modelId: 'gpt-6.3-astra', protocol: 'openai-responses', baseUrl: 'https://relay.example/v1' }), ['default', 'priority']);
+        assert.deepEqual(reasoning.getServiceTierValues({ modelId: 'gpt-6.1-sol', protocol: 'openai-responses', baseUrl: 'https://api.openai.com/v1' }), ['default', 'priority', 'flex']);
+        assert.deepEqual(reasoning.getServiceTierValues({ modelId: 'claude-opus-5-5', protocol: 'anthropic', baseUrl: 'https://api.anthropic.com/v1' }), []);
+        assert.deepEqual(reasoning.getServiceTierValues({ modelId: 'gpt-4o', protocol: 'openai', baseUrl: 'https://api.openai.com/v1' }), []);
+        assert.throws(() => reasoning.resolveServiceTier({ modelId: 'gpt-6.1-sol', protocol: 'openai-responses', baseUrl: 'https://relay.example/v1' }, 'flex'), /不支持/);
+        const defaultBody = client.buildProtocolRequestBody({
+            protocol: 'openai-responses', modelId: 'gpt-6.1-sol', turns: [{ role: 'user', content: 'hi', images: [] }],
+            serviceTier: 'default', baseUrl: 'https://relay.example/v1'
+        });
+        assert.equal(defaultBody.service_tier, undefined);
+        const fastBody = client.buildProtocolRequestBody({
+            protocol: 'openai-responses', modelId: 'gpt-6.3-astra', turns: [{ role: 'user', content: 'hi', images: [] }],
+            serviceTier: 'fast', baseUrl: 'https://relay.example/v1'
+        });
+        assert.equal(fastBody.service_tier, 'priority');
+        const saved = store.upsertModel({
+            name: 'Speed Sol', modelId: 'responses-stream-only', baseUrl: baseUrl + '/v1', apiKey: 'sk-tier',
+            protocol: 'openai-responses'
+        });
+        // 手动改 modelId 为 gpt-6.1-sol 验证 API 持久化
+        const sol = store.upsertModel({
+            name: 'Speed Sol 6.1', modelId: 'gpt-6.1-sol', baseUrl: baseUrl + '/v1', apiKey: 'sk-tier',
+            protocol: 'openai-responses'
+        });
+        const setRes = await callApi('/service-tier', { modelId: sol.id, serviceTier: 'priority', activate: true });
+        assert.equal(setRes.status, 200);
+        assert.equal(setRes.data.state.activeModel.serviceTier, 'priority');
+        assert(!JSON.stringify(setRes.data).includes('sk-tier'));
+        const badRes = await callApi('/service-tier', { modelId: sol.id, serviceTier: 'flex', activate: true });
+        assert.equal(badRes.status, 400);
+        const sr = await client.streamChatWithModel(store.getModelById(sol.id), [{ role: 'user', content: 'ping' }]);
+        assert.equal(sr.ok, true);
+        assert.equal(requests.at(-1).body.service_tier, 'priority');
+        store.deleteModel(saved.id);
+        store.deleteModel(sol.id);
+    });
     console.log(`\n${passed} regression checks passed.`);
 } finally {
     api.closeAllConnections();

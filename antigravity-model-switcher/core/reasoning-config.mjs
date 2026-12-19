@@ -1,6 +1,7 @@
 // Provider effort values, independent of UI labels and saved API credentials.
 // Sources: OpenAI reasoning guide, Anthropic effort, DeepSeek thinking mode.
 const LABELS = { default: '默认', none: '关闭', minimal: '极低', low: '低', medium: '中', high: '高', xhigh: '超高', max: '最大' };
+const SERVICE_TIER_LABELS = { default: '标准', priority: '快速', flex: '弹性' };
 
 export function reasoningProtocol(model = {}) {
     if (['openai', 'openai-responses', 'anthropic'].includes(model.protocol)) return model.protocol;
@@ -70,5 +71,41 @@ export function applyReasoningConfig(body, model, effort, protocol) {
         if (/^deepseek-/i.test(model.modelId)) body.thinking = { type: value === 'none' ? 'disabled' : 'enabled' };
         if (value !== 'none') delete body.temperature;
     }
+    return body;
+}
+
+/**
+ * 返回模型在当前协议与接口下支持的速度模式档位 (OpenAI service_tier / Codex /fast)。
+ * 第三方兼容中转站默认仅提供标准/快速（priority），避免对不支持 flex 的网关发送 flex 触发 502。
+ */
+export function getServiceTierValues(model = {}, protocol = reasoningProtocol(model)) {
+    if (protocol !== 'openai' && protocol !== 'openai-responses') return [];
+    const id = String(model.modelId || '').toLowerCase().replace(/^.*\//, '');
+    if (/^(?:gpt-[56]|o[134])(?:[.-]|$)/.test(id) && !/chat/.test(id)) {
+        let isOfficialOpenAi = false;
+        try { isOfficialOpenAi = new URL(String(model.baseUrl || '')).hostname === 'api.openai.com'; } catch {}
+        return isOfficialOpenAi ? ['default', 'priority', 'flex'] : ['default', 'priority'];
+    }
+    return [];
+}
+
+export function getServiceTierOptions(model = {}) {
+    return getServiceTierValues(model).map(value => ({ value, label: SERVICE_TIER_LABELS[value] }));
+}
+
+export function resolveServiceTier(model = {}, requested = model.serviceTier ?? 'default', protocol) {
+    const raw = String(requested || 'default').toLowerCase().trim();
+    const value = raw === 'fast' ? 'priority' : raw;
+    if (value === 'default') return 'default';
+    if (!getServiceTierValues(model, protocol).includes(value)) {
+        throw new Error('当前模型或协议不支持这个速度模式，请选择标准或其他可用档位');
+    }
+    return value;
+}
+
+export function applyServiceTierConfig(body, model, serviceTier, protocol) {
+    const value = resolveServiceTier(model, serviceTier, protocol);
+    if (value === 'default') return body;
+    body.service_tier = value;
     return body;
 }

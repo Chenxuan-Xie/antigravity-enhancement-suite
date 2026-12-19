@@ -13,6 +13,7 @@ import {
     setActiveSelection,
     setSelectionState,
     setModelReasoningEffort,
+    setModelServiceTier,
     recordTestResult,
     sanitizeModelForView,
     getProvider
@@ -297,6 +298,13 @@ export async function handleModelApiRequest(req, res, pathname, searchParams = n
             sendJson(res, 200, { ok: true, state: setModelReasoningEffort(body.modelId, body.effort, body.activate === true, conversationId) });
             return true;
         }
+        if (pathname === '/api/models/service-tier' && req.method === 'POST') {
+            const body = await readJsonBody(req);
+            const conversationId = body.conversationId && body.conversationId !== 'auto'
+                ? resolveConversationId(body.conversationId) : null;
+            sendJson(res, 200, { ok: true, state: setModelServiceTier(body.modelId, body.serviceTier, body.activate === true, conversationId) });
+            return true;
+        }
         if (pathname === '/api/models/bridge/truncate' && req.method === 'POST') {
             const body = await readJsonBody(req);
             sendJson(res, 200, { ok: true, ...truncateBridge(body.conversationId, body.keepIds) });
@@ -514,6 +522,7 @@ export async function handleModelApiRequest(req, res, pathname, searchParams = n
                     maxTokens: body.maxTokens || targetModel.maxTokens || 4096,
                     temperature: body.temperature,
                     reasoningEffort: body.reasoningEffort,
+                    serviceTier: body.serviceTier,
                     includeUsage: body.includeUsage !== false,
                     promptCacheKey: cid && cid !== 'auto' ? cid : '',
                     promptCacheRouting: targetModel.promptCacheRouting,
@@ -805,6 +814,7 @@ export async function handleModelApiRequest(req, res, pathname, searchParams = n
                         maxTokens: body.maxTokens || targetModel.maxTokens || 4096,
                         temperature: body.temperature,
                         reasoningEffort: body.reasoningEffort,
+                        serviceTier: body.serviceTier,
                         includeUsage: body.includeUsage !== false,
                         promptCacheKey: cid && cid !== 'auto' ? cid : '',
                         promptCacheRouting: targetModel.promptCacheRouting,
