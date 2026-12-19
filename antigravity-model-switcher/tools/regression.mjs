@@ -92,6 +92,11 @@ const mock = http.createServer(async (req, res) => {
         if (model === 'responses-stream-only' && !data.stream) {
             return json(400, { error: { code: 'stream_required', message: 'Jarvis answers in streaming mode only; set stream to true.' } });
         }
+        if (model === 'responses-stream-paused') {
+            return json(400, data.stream
+                ? { error: { code: 'invalid_request_error', message: 'model paused until further notice' } }
+                : { error: { code: 'stream_required', message: 'stream required' } });
+        }
         if (data.stream) {
             res.writeHead(200, { 'Content-Type': 'text/event-stream' });
             const sse = (type, payload) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...payload })}\n\n`);
@@ -995,6 +1000,12 @@ try {
         assert.equal(burst.burstSuspect, true);
         assert.equal(burst.decodeTokPerSec, null);
         assert(burst.e2eTokPerSec > 35 && burst.e2eTokPerSec < 42);
+        // stream_required 重试后若上游返回真实业务报错（如模型暂停），绝不可被 stream_required 掩盖
+        const pausedRes = await client.chatWithModel({
+            modelId: 'responses-stream-paused', baseUrl: baseUrl + '/v1', apiKey: 'sk-test', protocol: 'openai-responses'
+        }, [{ role: 'user', content: 'ping' }]);
+        assert.equal(pausedRes.ok, false);
+        assert.match(pausedRes.error, /paused/);
     });
     await check('per-model contextWindow/autoCompactThreshold, provider defaultModelId, and dynamic compaction', async () => {
         assert.throws(() => store.upsertModel({

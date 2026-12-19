@@ -916,14 +916,17 @@ async function executeSingleProtocolRequest({
     let { res, latencyMs, parsed } = await doAttempt(false);
 
     // 部分中转站强制要求 stream: true 或在非流式下超时返回空内容，自动回退为流式请求并聚合
+    const streamRequired4xx = !res.ok && (res.status === 400 || res.status === 422) && /stream/i.test(parsed.error || '');
     const shouldRetryStream =
-        (!res.ok && (res.status === 400 || res.status === 422) && /stream/i.test(parsed.error || '')) ||
+        streamRequired4xx ||
         (res.ok && !parsed.partial && (!parsed.ok || !hasModelOutput(parsed)));
 
     if (shouldRetryStream) {
         try {
             const streamAttempt = await doAttempt(true);
-            if (streamAttempt.res.ok && streamAttempt.parsed.ok && hasModelOutput(streamAttempt.parsed)) {
+            const streamSucceeded = streamAttempt.res.ok && streamAttempt.parsed.ok && hasModelOutput(streamAttempt.parsed);
+            // 若首次报错本身就是 stream_required，则无论流式重试成功还是返回真实业务错误（如模型暂停），都应采用重试响应避免掩盖真实报错
+            if (streamSucceeded || streamRequired4xx) {
                 res = streamAttempt.res;
                 latencyMs = streamAttempt.latencyMs;
                 parsed = streamAttempt.parsed;
