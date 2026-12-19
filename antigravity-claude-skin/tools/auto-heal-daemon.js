@@ -41,8 +41,13 @@ function ensureWatchers() {
     for (const dir of [resourcesDir, path.dirname(resourcesDir), appDataDir]) {
         if (!dir || watchers.has(dir) || !fs.existsSync(dir)) continue;
         try {
-            const delay = dir === appDataDir ? 250 : 2000;
-            const watcher = fs.watch(dir, () => { clearTimeout(watcher.debounce); watcher.debounce = setTimeout(tick, delay); });
+            const delay = dir === appDataDir ? 2000 : 3000;
+            const watcher = fs.watch(dir, (_evt, filename) => {
+                // Electron 运行期频繁写入日志/缓存，仅关注 DevToolsActivePort 与安装归档变动，避免无效轮询空转 CPU
+                if (dir === appDataDir && filename && !/DevToolsActivePort/i.test(String(filename))) return;
+                clearTimeout(watcher.debounce);
+                watcher.debounce = setTimeout(tick, delay);
+            });
             watcher.on('error', () => { watcher.close(); watchers.delete(dir); });
             watcher.on('close', () => { clearTimeout(watcher.debounce); watchers.delete(dir); });
             watchers.set(dir, watcher);
