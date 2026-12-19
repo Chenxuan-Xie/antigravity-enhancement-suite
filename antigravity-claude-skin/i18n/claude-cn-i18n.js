@@ -1,4 +1,4 @@
-(()=>{if(window.__agyRendererBundleId==="39d0faefb683fc7856003e360417ef8d80f58950046d2aa71dd417e0b430776e"&&window.__agySuite)return;if(window.__AGY_MODEL_SWITCHER?.getState().isSendingCustomChat)return;
+(()=>{if(window.__agyRendererBundleId==="e34d7d24ae956a898e2fee7d4248bdf31680b003913586ef606fc010ed7676c3"&&window.__agySuite)return;if(window.__AGY_MODEL_SWITCHER?.getState().isSendingCustomChat)return;
 window.__agySuiteModules={i18n:function(){
 '__ANTIGRAVITY_CHINESE_LOCALIZATION_START__';
 (() => {
@@ -6123,6 +6123,9 @@ window.__agySuiteModules.api=function(){
         return [...persisted.filter(exchange => !live.some(item => item.id === exchange.id)), ...live];
     }
 
+    const MAX_RETAINED_OFFICIAL_STEPS = 320;
+    const MAX_HYDRATED_OFFICIAL_STEPS = 200;
+
     function retainNativePage(entry, value) {
         const slice = value?.trajectorySlice;
         if (!slice) return entry.base?.trajectorySlice ? { ...entry.base, ...value, trajectorySlice: entry.base.trajectorySlice } : value;
@@ -6141,6 +6144,15 @@ window.__agySuiteModules.api=function(){
         const offset = slice.stepsSlice?.startIndex || 0;
         const start = steps[0]?.metadata?.sourceTrajectoryStepInfo?.stepIndex ?? Math.max(0, Math.min(total, offset < 0 ? total + offset : offset));
         steps.forEach((step, index) => cache.set(step.metadata?.sourceTrajectoryStepInfo?.stepIndex ?? start + index, step));
+        // 限制缓存上限，防止超长会话（数千步）把数十 MB 历史全部堆积在渲染进程内存中导致卡死
+        if (cache.size > MAX_RETAINED_OFFICIAL_STEPS) {
+            const orderedKeys = [...cache.keys()].sort((a, b) => a - b);
+            const dropCount = cache.size - MAX_RETAINED_OFFICIAL_STEPS;
+            for (let i = 0; i < dropCount; i++) {
+                const k = orderedKeys[i];
+                if (k < start) cache.delete(k);
+            }
+        }
         if (!total) { entry.metadataPages?.clear(); return value; }
         if (!cache.size) return value;
         // Preserve the previously displayed contiguous range while a narrower or
@@ -6151,6 +6163,10 @@ window.__agySuiteModules.api=function(){
         let end = first + 1;
         while (first > 0 && cache.has(first - 1)) first--;
         while (end < total && cache.has(end)) end++;
+        // 超长会话仅保留靠近末尾的活动窗口给 React，避免单次渲染上千步节点
+        if (end - first > MAX_RETAINED_OFFICIAL_STEPS) {
+            first = Math.max(first, end - MAX_RETAINED_OFFICIAL_STEPS);
+        }
         const combined = [];
         for (let index = first; index < end; index++) combined.push(cache.get(index));
         const retainedMetadata = {};
@@ -6168,11 +6184,18 @@ window.__agySuiteModules.api=function(){
             if (!page) { page = { items: new Map(), start: metadataStart }; pages.set(itemsKey, page); }
             for (const index of page.items.keys()) if (index >= metadataTotal) page.items.delete(index);
             slice[itemsKey].forEach((item, index) => page.items.set(metadataStart + index, item));
+            if (page.items.size > MAX_RETAINED_OFFICIAL_STEPS) {
+                const keys = [...page.items.keys()].sort((a, b) => a - b);
+                for (let i = 0; i < keys.length - MAX_RETAINED_OFFICIAL_STEPS; i++) page.items.delete(keys[i]);
+            }
             let first = page.items.has(page.start) ? page.start : metadataStart;
             if (!page.items.has(first)) continue;
             let end = first + 1;
             while (first > 0 && page.items.has(first - 1)) first--;
             while (end < metadataTotal && page.items.has(end)) end++;
+            if (end - first > MAX_RETAINED_OFFICIAL_STEPS) {
+                first = Math.max(first, end - MAX_RETAINED_OFFICIAL_STEPS);
+            }
             const items = [];
             for (let index = first; index < end; index++) items.push(page.items.get(index));
             page.start = first;
@@ -6186,42 +6209,106 @@ window.__agySuiteModules.api=function(){
     function hydrateNativePages(entry, exchanges) {
         const slice = entry.base?.trajectorySlice;
         const total = slice?.totalStepsLength || 0;
-        if (!exchanges.length || !total || entry.officialSteps.size >= total || entry.pageHydration) return;
-        const key = `${slice.trajectoryId}:${total}`;
+        if (!exchanges.length || !total || entry.pageHydration) return;
+        // 超长会话绝不拉取 0..total 全量步骤（6000+ 步可达 80MB+，会导致语言服务与渲染进程直接卡死），仅补齐尾部活动窗口
+        const minStart = Math.max(0, total - MAX_HYDRATED_OFFICIAL_STEPS);
+        let missingInWindow = false;
+        for (let i = minStart; i < total; i++) {
+            if (!entry.officialSteps.has(i)) { missingInWindow = true; break; }
+        }
+        if (!missingInWindow) return;
+        const key = `${slice.trajectoryId}:${minStart}:${total}`;
         if (entry.lastHydration === key || Date.now() < (entry.hydrationRetryAt || 0)) return;
         entry.lastHydration = key;
-        // Native virtualization remains responsible for DOM rendering. Keep the
-        // loaded official timeline complete so background page changes cannot hide relay turns.
         entry.pageHydration = Promise.resolve().then(() => {
             if (disposed || deletedConversations.has(entry.conversationId) || nativeOverlays.get(entry.provider) !== entry
                 || getActiveConversationId() !== entry.conversationId || entry.officialTrajectoryId !== slice.trajectoryId) {
                 if (entry.lastHydration === key) entry.lastHydration = null;
                 return;
             }
-            return entry.originalRequest({ startIndex: 0, endIndexExclusive: total });
+            return entry.originalRequest({ startIndex: minStart, endIndexExclusive: total });
         }).catch(() => {
             if (entry.lastHydration === key) { entry.lastHydration = null; entry.hydrationRetryAt = Date.now() + 5000; }
         }).finally(() => { entry.pageHydration = null; });
     }
 
+    function fastScalarSignature(obj) {
+        const parts = [];
+        for (const [k, v] of Object.entries(obj || {})) {
+            if (k === 'trajectorySlice' || k === '__agyNativeProjection') continue;
+            parts.push(`${k}:${typeof v === 'object' && v !== null ? '[obj]' : String(v)}`);
+        }
+        return parts.sort().join('|');
+    }
+
     function acceptNativePage(entry, value) {
         if (value === entry.lastRaw) return entry.base;
         entry.lastRaw = value;
+        const prevBase = entry.base;
+        const prevSlice = prevBase?.trajectorySlice;
+        const prevSteps = prevSlice?.stepsInSlice || [];
+        const prevBounds = prevSlice?.stepsSlice;
+        // 在 retainNativePage 修改 cache 之前记录原有 step 引用快照
+        const incomingSlice = value?.trajectorySlice;
+        const incomingSteps = incomingSlice?.stepsInSlice || [];
+        const incomingSameAsCached = Boolean(prevSlice && incomingSlice)
+            && incomingSlice.trajectoryId === prevSlice.trajectoryId
+            && (incomingSlice.totalStepsLength || 0) === (prevSlice.totalStepsLength || 0)
+            && incomingSteps.length > 0
+            && incomingSteps.every((step, idx) => {
+                const offset = incomingSlice.stepsSlice?.startIndex || 0;
+                const total = incomingSlice.totalStepsLength || 0;
+                const fallbackStart = incomingSteps[0]?.metadata?.sourceTrajectoryStepInfo?.stepIndex ?? Math.max(0, Math.min(total, offset < 0 ? total + offset : offset));
+                const stepIdx = step?.metadata?.sourceTrajectoryStepInfo?.stepIndex ?? (fallbackStart + idx);
+                const cached = entry.officialSteps?.get(stepIdx);
+                if (!cached) return false;
+                if (cached === step) return true;
+                return step.status === cached.status && step.step?.case === cached.step?.case &&
+                    JSON.stringify(step, (_k, v) => typeof v === 'bigint' ? v.toString() : v) ===
+                    JSON.stringify(cached, (_k, v) => typeof v === 'bigint' ? v.toString() : v);
+            });
+        const scalarSig = fastScalarSignature(value);
+        if (incomingSameAsCached && prevBase && scalarSig === entry.baseScalarSig) {
+            return prevBase;
+        }
         const retained = retainNativePage(entry, value);
-        const signature = JSON.stringify(retained, (_key, item) => {
-            if (typeof item === 'bigint') return item.toString();
-            if (item instanceof Map) return [...item];
-            if (item instanceof Set) return [...item];
-            return item;
-        });
-        if (signature === entry.baseSignature) return entry.base;
-        entry.baseSignature = signature;
+        const rSlice = retained?.trajectorySlice;
+        const rSteps = rSlice?.stepsInSlice || [];
+        const rBounds = rSlice?.stepsSlice;
+        const sameSliceShape = Boolean(prevSlice && rSlice)
+            && rSlice.trajectoryId === prevSlice.trajectoryId
+            && (rSlice.totalStepsLength || 0) === (prevSlice.totalStepsLength || 0)
+            && rBounds?.startIndex === prevBounds?.startIndex
+            && rBounds?.endIndexExclusive === prevBounds?.endIndexExclusive
+            && rSteps.length === prevSteps.length
+            && rSteps.every((s, i) => s === prevSteps[i]);
+        if (prevBase && sameSliceShape && scalarSig === entry.baseScalarSig) {
+            return prevBase;
+        }
+        entry.baseScalarSig = scalarSig;
         return retained;
+    }
+
+    function exchangesSignature(exchanges) {
+        return exchanges.map(e => [
+            e.id || '',
+            e.afterOfficialStepIndex ?? -1,
+            e.createdAt || 0,
+            e.running ? 1 : 0,
+            e.phase || '',
+            e.completionStatus || '',
+            e.error || '',
+            (e.assistantReply || '').length,
+            (e.reasoning || '').length,
+            (e.toolSteps || []).length,
+            (e.images || []).length,
+            e.userPrompt || ''
+        ].join('\x1f')).join('\x1e');
     }
 
     function publishNativeProjection(entry) {
         const exchanges = collectNativeExchanges(entry.conversationId);
-        const signature = JSON.stringify(exchanges);
+        const signature = exchangesSignature(exchanges);
         if (entry.signature === signature && entry.projectedBase === entry.base && entry.provider.getState() === entry.projected) return;
         entry.signature = signature;
         entry.projectedBase = entry.base;
@@ -7418,6 +7505,18 @@ window.__agySuiteModules.api=function(){
         document.dispatchEvent(escape);
     }
 
+    function getModelBrandIcon(model = {}) {
+        const id = String(model.modelId || model.name || '').toLowerCase();
+        // OpenAI / Codex 标志（与官方 Gemini / Claude 图标同为 14x14，对齐文字基线）
+        if (/(?:^|\/)(?:gpt|codex|o1|o3|o4|chatgpt)/i.test(id)) {
+            return '<svg class="shrink-0 opacity-85" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M22.282 9.821a5.985 5.985 0 0 0-.516-4.91 6.046 6.046 0 0 0-6.51-2.9A6.065 6.065 0 0 0 4.981 4.18a5.985 5.985 0 0 0-3.998 2.9 6.046 6.046 0 0 0 .743 7.097 5.98 5.98 0 0 0 .51 4.911 6.051 6.051 0 0 0 6.515 2.9A5.985 5.985 0 0 0 13.26 24a6.056 6.056 0 0 0 5.772-4.206 5.99 5.99 0 0 0 3.997-2.9 6.056 6.056 0 0 0-.747-7.073zM13.26 22.43a4.476 4.476 0 0 1-2.876-1.04l.141-.081 4.779-2.758a.795.795 0 0 0 .392-.681v-6.737l2.02 1.168a.071.071 0 0 1 .038.052v5.583a4.504 4.504 0 0 1-4.494 4.493zM3.6 18.304a4.47 4.47 0 0 1-.535-3.014l.142.085 4.783 2.759a.771.771 0 0 0 .78 0l5.843-3.369v2.332a.08.08 0 0 1-.033.062L9.74 19.95a4.5 4.5 0 0 1-6.14-1.646zM2.34 7.896a4.485 4.485 0 0 1 2.366-1.973V11.6a.766.766 0 0 0 .388.676l5.815 3.355-2.02 1.168a.076.076 0 0 1-.071 0l-4.83-2.786A4.504 4.504 0 0 1 2.34 7.872zm16.597 3.855-5.833-3.387L15.119 7.2a.076.076 0 0 1 .071 0l4.83 2.791a4.494 4.494 0 0 1-.676 8.105v-5.678a.79.79 0 0 0-.407-.667zm2.01-3.023-.141-.085-4.774-2.782a.776.776 0 0 0-.785 0L9.409 9.23V6.897a.066.066 0 0 1 .028-.061l4.83-2.787a4.5 4.5 0 0 1 6.68 4.66zm-12.64 4.135-2.02-1.164a.08.08 0 0 1-.038-.057V6.075a4.5 4.5 0 0 1 7.375-3.453l-.142.08L8.704 5.46a.795.795 0 0 0-.393.681zm1.097-2.365 2.602-1.5 2.607 1.5v2.999l-2.597 1.5-2.607-1.5z"/></svg>';
+        }
+        if (/claude/i.test(id)) {
+            return '<svg class="shrink-0" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="#d97757" aria-hidden="true"><path d="M12 2l1.6 6.2L19.8 5l-3.2 6.2L23 12l-6.4 1.6 3.2 6.2-6.2-3.2L12 23l-1.6-6.4-6.2 3.2 3.2-6.2L1 12l6.4-1.6-3.2-6.2 6.2 3.2z"/></svg>';
+        }
+        return '<svg class="shrink-0 opacity-65" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M13 2L3 14h7l-1 8 10-12h-7l1-8z"/></svg>';
+    }
+
     function openReasoningMenu(panel, item, model, focus = false) {
         const options = model.reasoningOptions || [];
         const tierOptions = model.serviceTierOptions || [];
@@ -7430,8 +7529,10 @@ window.__agySuiteModules.api=function(){
         }
         closeReasoningMenu(panel);
         item.setAttribute('aria-expanded', 'true');
+        const panelStyle = getComputedStyle(panel);
         const menu = document.createElement('div');
-        menu.className = 'agy-ms-effort-submenu bg-card text-foreground rounded-[10px] border border-border shadow-md p-1 flex flex-col gap-px';
+        // 与官方下拉面板保持完全一致的羊皮纸浅色 / 暖炭黑深色底色、字体与圆角阴影
+        menu.className = 'agy-ms-effort-submenu text-foreground border border-border shadow-md p-1 flex flex-col gap-px';
         menu.setAttribute('role', 'menu');
         menu.setAttribute('aria-label', `${model.name} 思考强度与速度模式`);
         menu.setAttribute('data-agy-model-id', model.id);
@@ -7439,14 +7540,24 @@ window.__agySuiteModules.api=function(){
         const bounds = popup.getBoundingClientRect(), row = item.getBoundingClientRect();
         popup.style.position = 'relative';
         const estHeight = (options.length + tierOptions.length) * 30 + (options.length && tierOptions.length ? 76 : 36);
-        Object.assign(menu.style, { position: 'absolute', zIndex: '100', minWidth: '148px', maxHeight: 'min(380px, 82vh)', overflowY: 'auto',
+        Object.assign(menu.style, {
+            position: 'absolute', zIndex: '100', minWidth: '148px', maxHeight: 'min(380px, 82vh)', overflowY: 'auto',
+            backgroundColor: panelStyle.backgroundColor || 'var(--popover, var(--background))',
+            borderColor: panelStyle.borderColor || 'var(--border)',
+            borderRadius: panelStyle.borderRadius || '12px',
+            boxShadow: panelStyle.boxShadow || '',
+            fontFamily: panelStyle.fontFamily || 'inherit',
+            fontSize: panelStyle.fontSize || '13px',
             top: `${Math.max(0, Math.min(row.top - bounds.top, window.innerHeight - bounds.top - estHeight))}px`,
-            ...(bounds.right + 156 < window.innerWidth ? { left: 'calc(100% + 4px)' } : { right: 'calc(100% + 4px)' }) });
+            ...(bounds.right + 156 < window.innerWidth ? { left: 'calc(100% + 4px)' } : { right: 'calc(100% + 4px)' })
+        });
         const close = () => closeReasoningMenu(panel);
+        const nativeHeadingClass = 'px-2 py-1 text-[11px] font-medium text-muted-foreground';
+        const choiceBaseClass = 'group w-full pr-2 pl-2 text-left text-[13px] cursor-pointer outline-none no-focus-ring transition-colors select-none flex items-center rounded-md py-1 gap-1.5 hover:bg-secondary hover:text-foreground focus:bg-secondary focus:text-foreground justify-between';
         if (options.length) {
             const heading = document.createElement('div');
-            heading.className = 'px-2 py-1 text-xs text-muted-foreground';
-            heading.textContent = '思考强度';
+            heading.className = nativeHeadingClass;
+            heading.textContent = '思考深度';
             menu.appendChild(heading);
             for (const option of options) {
                 const choice = document.createElement('div');
@@ -7455,8 +7566,8 @@ window.__agySuiteModules.api=function(){
                 choice.setAttribute('data-agy-effort', option.value);
                 const checked = (model.reasoningEffort || 'default') === option.value;
                 choice.setAttribute('aria-checked', String(checked));
-                choice.className = `${item.className} justify-between`;
-                choice.innerHTML = `<span class="text-xs">${escapeHtml(option.label)}</span>${checked ? '<span aria-hidden="true">✓</span>' : ''}`;
+                choice.className = `${choiceBaseClass} ${checked ? 'text-foreground' : 'text-secondary-foreground'}`;
+                choice.innerHTML = `<span class="text-[13px]">${escapeHtml(option.label)}</span>${checked ? '<span aria-hidden="true">✓</span>' : ''}`;
                 choice.addEventListener('pointerdown', event => event.stopPropagation());
                 choice.addEventListener('click', async event => {
                     event.preventDefault(); event.stopPropagation();
@@ -7473,7 +7584,7 @@ window.__agySuiteModules.api=function(){
                 menu.appendChild(divider);
             }
             const tierHeading = document.createElement('div');
-            tierHeading.className = 'px-2 py-1 text-xs text-muted-foreground';
+            tierHeading.className = nativeHeadingClass;
             tierHeading.textContent = '速度模式';
             menu.appendChild(tierHeading);
             for (const option of tierOptions) {
@@ -7483,9 +7594,9 @@ window.__agySuiteModules.api=function(){
                 choice.setAttribute('data-agy-service-tier', option.value);
                 const checked = (model.serviceTier || 'default') === option.value;
                 choice.setAttribute('aria-checked', String(checked));
-                choice.className = `${item.className} justify-between`;
+                choice.className = `${choiceBaseClass} ${checked ? 'text-foreground' : 'text-secondary-foreground'}`;
                 const icon = option.value === 'priority' ? '⚡ ' : '';
-                choice.innerHTML = `<span class="text-xs">${icon}${escapeHtml(option.label)}</span>${checked ? '<span aria-hidden="true">✓</span>' : ''}`;
+                choice.innerHTML = `<span class="text-[13px]">${icon}${escapeHtml(option.label)}</span>${checked ? '<span aria-hidden="true">✓</span>' : ''}`;
                 choice.addEventListener('pointerdown', event => event.stopPropagation());
                 choice.addEventListener('click', async event => {
                     event.preventDefault(); event.stopPropagation();
@@ -7608,13 +7719,14 @@ window.__agySuiteModules.api=function(){
                 ? `<span class="shrink-0 opacity-55 text-[10.5px]">${escapeHtml(m.providerName)}</span>`
                 : '';
             const ctxTag = m.contextWindow
-                ? `<span class="shrink-0 opacity-55 text-[10.5px]">${escapeHtml(fmtK(m.contextWindow))}</span>`
+                ? `<span class="shrink-0 opacity-55 text-[11px]">${escapeHtml(fmtK(m.contextWindow))}</span>`
                 : '';
-            const starMark = m.isProviderDefault ? '<span class="shrink-0 opacity-75 text-[11px]" title="服务商默认模型">★</span>' : '';
+            const starMark = m.isProviderDefault ? '<span class="shrink-0 opacity-55 text-[10px]" title="服务商默认模型">★</span>' : '';
             item.innerHTML = `
                 <span class="flex items-center gap-1.5 min-w-0 flex-1 truncate">
+                    ${getModelBrandIcon(m)}
+                    <span class="truncate text-[13px] text-left">${escapeHtml(m.name)}</span>
                     ${starMark}
-                    <span class="truncate text-xs text-left">${escapeHtml(m.name)}</span>
                     ${providerTag}
                     ${ctxTag}
                     ${effortLabel ? `<span class="shrink-0 opacity-70 text-xs">${escapeHtml(effortLabel)}</span>` : ''}
@@ -32451,4 +32563,4 @@ if(!window.__agyReverseProxy&&window.__agySuiteModules?.reverseProxy&&(!Array.is
 
 if(!window.__agyCommandPalette&&window.__agySuiteSettings?.commandPalette!==false&&window.__agySuiteModules?.commandPalette&&(!Array.isArray(window.__agySuiteSettings?.installedModules)||window.__agySuiteSettings.installedModules.includes('commandPalette'))){window.__agySuiteModules.commandPalette();}
 
-window.__agyRendererBundleId="39d0faefb683fc7856003e360417ef8d80f58950046d2aa71dd417e0b430776e";})();
+window.__agyRendererBundleId="e34d7d24ae956a898e2fee7d4248bdf31680b003913586ef606fc010ed7676c3";})();
