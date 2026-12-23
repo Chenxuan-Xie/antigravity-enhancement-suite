@@ -83,7 +83,9 @@ function resolveContextWindow(modelName = '', explicitOverride = null) {
   const lower = String(modelName || '').toLowerCase();
   if (!lower) return 200000;
   if (/\[1m\]|\b1m\b/.test(lower)) return 1000000;
-  if (/gemini-(?:4|3|2\.5|2\.0|1\.5)/.test(lower)) return 1000000;
+  if (/\bgemini\b/.test(lower)) return 1000000;
+  if (/orchestrator\s*\(?(?:neon|carbon|argon|pro|gemini)/i.test(lower) || /-(?:neon|carbon|helium|hydrogen|argon)-orchestrator/.test(lower)) return 1000000;
+  if (/\b(?:helium|neon|carbon|hydrogen|argon)\b/.test(lower) && !/claude|gpt|deepseek/.test(lower)) return 1000000;
   if (/claude/.test(lower)) return 200000;
   if (/gpt-5/.test(lower)) return 400000;
   if (/gpt-4|gpt-oss|o1|o3|o4|deepseek/.test(lower)) return 128000;
@@ -757,8 +759,26 @@ function analyzeBloat(options = {}) {
 
   // Skills
   const skills = [];
+  const configDir = path.join(geminiDir, 'config');
+  const realConfigRoot = resolveRealRoot(configDir);
   if (realAgyRoot) {
     collectSkillsInDir(path.join(realAgyRoot, 'skills'), 'global', realAgyRoot, workspaceDir, skills);
+    collectSkillsInDir(path.join(realAgyRoot, 'builtin', 'skills'), 'global', realAgyRoot, workspaceDir, skills);
+  }
+  if (realConfigRoot) {
+    collectSkillsInDir(path.join(realConfigRoot, 'skills'), 'global', realConfigRoot, workspaceDir, skills);
+    const pluginsDir = resolveContainedRealDir(path.join(realConfigRoot, 'plugins'), realConfigRoot);
+    if (pluginsDir) {
+      try {
+        for (const ent of fs.readdirSync(pluginsDir, { withFileTypes: true })) {
+          if (!ent.isDirectory() || ent.isSymbolicLink()) continue;
+          const pDir = resolveContainedRealDir(path.join(pluginsDir, ent.name), realConfigRoot);
+          if (!pDir) continue;
+          collectSkillsInDir(path.join(pDir, 'skills'), 'global', realConfigRoot, workspaceDir, skills);
+          collectRuleFilesInDir(path.join(pDir, 'rules'), 'global', realConfigRoot, workspaceDir, rules);
+        }
+      } catch {}
+    }
   }
   if (workspaceDir) {
     collectSkillsInDir(path.join(workspaceDir, '.agents', 'skills'), 'workspace', workspaceDir, workspaceDir, skills);
@@ -1144,7 +1164,10 @@ function buildRecommendations({ context, cache, bloat, ignore }) {
 
 function diagnose(options = {}) {
   const brainDir = options.brainDir ? path.resolve(options.brainDir) : getBrainDir();
-  const transcript = readTranscriptMetrics(options.convId || 'auto', { brainDir });
+  const isHomeNewChat = options.convId === 'home';
+  const transcript = isHomeNewChat
+    ? { found: false, convId: 'home', model: '', steps: [], bytesReadIncremental: 0 }
+    : readTranscriptMetrics(options.convId || 'auto', { brainDir });
   const cache = analyzeCacheHealth(transcript.steps);
   const bloat = analyzeBloat({ workspace: options.workspace || '' });
   const ignore = inspectIgnore(options.workspace || '');

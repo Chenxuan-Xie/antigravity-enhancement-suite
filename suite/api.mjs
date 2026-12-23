@@ -61,9 +61,9 @@ function sanitizePetPrefs(input) {
     }
   }
   if (Number.isFinite(Number(input.sizePx))) {
-    out.sizePx = Math.max(64, Math.min(180, Math.round(Number(input.sizePx))));
+    out.sizePx = Math.max(64, Math.min(320, Math.round(Number(input.sizePx))));
   }
-  if (typeof input.scalePreset === 'string' && ['mini', 'compact', 'standard', 'large', 'custom'].includes(input.scalePreset)) {
+  if (typeof input.scalePreset === 'string' && ['mini', 'compact', 'standard', 'large', 'xlarge', 'xxlarge', 'custom'].includes(input.scalePreset)) {
     out.scalePreset = input.scalePreset;
   }
   if (input.positionMode === 'composer' || input.positionMode === 'free') {
@@ -169,6 +169,7 @@ const petRuntimeState = {
 };
 
 let macDesktopPetChild = null;
+let winDesktopPetChild = null;
 const webmAlphaCache = new Map();
 const WEBM_ALPHA_CACHE_MAX = 14;
 
@@ -201,6 +202,83 @@ function stopMacDesktopPet() {
   petRuntimeState.desktopHeartbeatAt = 0;
 }
 
+function stopWinDesktopPet() {
+  if (winDesktopPetChild) {
+    try { winDesktopPetChild.kill('SIGTERM'); } catch {}
+    winDesktopPetChild = null;
+  }
+  petRuntimeState.desktopHeartbeatAt = 0;
+}
+
+function isWinDesktopPetCapable() {
+  if (process.platform !== 'win32') return false;
+  const scriptPath = path.resolve(settings.root, 'antigravity-gemini-pet', 'core', 'windows-desktop-pet.ps1');
+  if (!fs.existsSync(scriptPath)) return false;
+  const wv2Dirs = [
+    'C:\\Program Files (x86)\\Microsoft\\EdgeWebView\\Application',
+    'C:\\Program Files\\Microsoft\\EdgeWebView\\Application',
+  ];
+  return wv2Dirs.some((d) => fs.existsSync(d));
+}
+
+function syncWinDesktopPet(prefs, curSettings) {
+  if (process.platform !== 'win32' || process.env.AGY_SUITE_TEST || process.env.GITHUB_ACTIONS) return;
+  const want = Boolean(curSettings?.geminiPet !== false && settings.isModuleInstalled('geminiPet', curSettings) && prefs?.desktopFloat === true);
+  if (!want) {
+    stopWinDesktopPet();
+    return;
+  }
+  // 若旧版 Electron 主进程 hook 仍在正常运行，则避免重复弹窗
+  if (petRuntimeState.hostHeartbeatAt > 0 && (Date.now() - petRuntimeState.hostHeartbeatAt) < 15000) return;
+  if (!isWinDesktopPetCapable()) return;
+  if (winDesktopPetChild && !winDesktopPetChild.killed && winDesktopPetChild.exitCode === null) return;
+  const scriptPath = path.resolve(settings.root, 'antigravity-gemini-pet', 'core', 'windows-desktop-pet.ps1');
+  const sizePx = Math.max(64, Math.min(320, Math.round(Number(prefs.sizePx) || 96)));
+  const showBubbles = prefs.showBubbles !== false;
+  const wideWidth = Math.ceil(sizePx * 2.42) + 28;
+  const wideHeight = Math.ceil(sizePx * 1.36);
+  const width = showBubbles ? Math.max(280, sizePx + 160, wideWidth) : Math.max(160, wideWidth);
+  const height = showBubbles ? Math.max(wideHeight, sizePx + 114) : Math.max(150, wideHeight);
+  const onTop = prefs.desktopAlwaysOnTop !== false ? '1' : '0';
+  const port = String(Number(process.env.AGY_SWITCHER_PORT || 19823));
+  const xArg = Number.isFinite(Number(prefs.desktopX)) ? String(Math.round(Number(prefs.desktopX))) : 'auto';
+  const yArg = Number.isFinite(Number(prefs.desktopY)) ? String(Math.round(Number(prefs.desktopY))) : 'auto';
+  try {
+    const child = spawn('powershell.exe', [
+      '-NoProfile',
+      '-STA',
+      '-ExecutionPolicy', 'Bypass',
+      '-File', scriptPath,
+      '-Port', port,
+      '-Width', String(width),
+      '-Height', String(height),
+      '-AlwaysOnTop', onTop,
+      '-PosX', xArg,
+      '-PosY', yArg,
+    ], {
+      detached: false,
+      stdio: 'ignore',
+      windowsHide: true,
+    });
+    winDesktopPetChild = child;
+    child.once('exit', () => {
+      if (winDesktopPetChild === child) {
+        winDesktopPetChild = null;
+        petRuntimeState.desktopHeartbeatAt = 0;
+      }
+    });
+  } catch {}
+}
+
+export function syncDesktopPetRuntime() {
+  try {
+    const cur = settings.readSettings();
+    const prefs = readPetPrefs();
+    syncMacDesktopPet(prefs, cur);
+    syncWinDesktopPet(prefs, cur);
+  } catch {}
+}
+
 function syncMacDesktopPet(prefs, curSettings) {
   if (process.platform !== 'darwin' || process.env.AGY_SUITE_TEST || process.env.GITHUB_ACTIONS) return;
   const want = Boolean(curSettings?.geminiPet !== false && settings.isModuleInstalled('geminiPet', curSettings) && prefs?.desktopFloat === true);
@@ -212,11 +290,12 @@ function syncMacDesktopPet(prefs, curSettings) {
   if (!fs.existsSync(scriptPath)) return;
   // 悬浮窗已存活时由页面经 WKScriptMessageHandler 热更新尺寸/置顶状态，绝不重启闪烁
   if (macDesktopPetChild && !macDesktopPetChild.killed && macDesktopPetChild.exitCode === null) return;
-  const sizePx = Math.max(64, Math.min(180, Math.round(Number(prefs.sizePx) || 96)));
+  const sizePx = Math.max(64, Math.min(320, Math.round(Number(prefs.sizePx) || 96)));
   const showBubbles = prefs.showBubbles !== false;
-  const wideWidth = Math.ceil(sizePx * 1.8) + 28;
-  const width = showBubbles ? Math.max(250, sizePx + 148, wideWidth) : Math.max(120, wideWidth);
-  const height = showBubbles ? sizePx + 114 : Math.max(120, sizePx + 42);
+  const wideWidth = Math.ceil(sizePx * 2.42) + 28;
+  const wideHeight = Math.ceil(sizePx * 1.36);
+  const width = showBubbles ? Math.max(280, sizePx + 160, wideWidth) : Math.max(160, wideWidth);
+  const height = showBubbles ? Math.max(wideHeight, sizePx + 114) : Math.max(150, wideHeight);
   const onTop = prefs.desktopAlwaysOnTop !== false ? '1' : '0';
   const port = String(Number(process.env.AGY_SWITCHER_PORT || 19823));
   const xArg = Number.isFinite(Number(prefs.desktopX)) ? String(Math.round(Number(prefs.desktopX))) : 'auto';
@@ -237,6 +316,7 @@ function syncMacDesktopPet(prefs, curSettings) {
 }
 
 process.once('exit', stopMacDesktopPet);
+process.once('exit', stopWinDesktopPet);
 
 const lazyCjsCache = new Map();
 const lazyEsmCache = new Map();
@@ -748,6 +828,7 @@ export async function handleSuiteApi(req, res, pathname) {
       const saved = writePetPrefs(body.prefs && typeof body.prefs === 'object' ? body.prefs : body);
       petRuntimeState.prefsVersion += 1;
       syncMacDesktopPet(saved, cur);
+      syncWinDesktopPet(saved, cur);
       send(200, { ok: true, prefs: saved });
       return true;
     }
@@ -767,13 +848,14 @@ export async function handleSuiteApi(req, res, pathname) {
       if (req.method === 'GET') {
         const curPrefs = readPetPrefs();
         const macHostReady = process.platform === 'darwin' && fs.existsSync(path.resolve(settings.root, 'antigravity-gemini-pet', 'core', 'macos-desktop-pet.js'));
+        const winHostReady = isWinDesktopPetCapable();
         send(200, {
           ok: true,
           state: {
             workState: petRuntimeState.workState,
             command: petRuntimeState.command,
             desktopActive: petRuntimeState.desktopHeartbeatAt > 0 && (now - petRuntimeState.desktopHeartbeatAt) < 7000,
-            hostReady: (petRuntimeState.hostHeartbeatAt > 0 && (now - petRuntimeState.hostHeartbeatAt) < 15000) || macHostReady,
+            hostReady: (petRuntimeState.hostHeartbeatAt > 0 && (now - petRuntimeState.hostHeartbeatAt) < 15000) || macHostReady || winHostReady,
             hostPlatform: petRuntimeState.hostPlatform,
             prefsVersion: petRuntimeState.prefsVersion,
             prefs: curPrefs,

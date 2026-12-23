@@ -7,15 +7,17 @@
   const VERSION = '4.0.0';
   const LOOPBACK_API = 'http://127.0.0.1:19823';
 
-  // 默认精致紧凑尺寸（96px，贴合聊天输入框右上角不遮挡正文；支持 64-180px 自由缩放）
+  // 默认精致紧凑尺寸（96px，贴合聊天输入框右上角不遮挡正文；支持 64-320px 自由缩放）
   const MIN_SIZE_PX = 64;
-  const MAX_SIZE_PX = 180;
+  const MAX_SIZE_PX = 320;
   const DEFAULT_SIZE_PX = 96;
   const SIZE_PRESETS = {
     mini: 72,
     compact: 96,
     standard: 122,
     large: 152,
+    xlarge: 200,
+    xxlarge: 260,
   };
 
   // 物理参数（融合 dsh-pet 临界阻尼拖拽抛掷 + antigravity-pet 慢拖停驻/快拖甩抛与 Q 弹挤压）
@@ -3395,6 +3397,8 @@
             ['compact', t('精致 96', 'Compact 96')],
             ['standard', t('标准 122', 'Std 122')],
             ['large', t('大图 152', 'Large 152')],
+            ['xlarge', t('超大 200', 'XL 200')],
+            ['xxlarge', t('巨无霸 260', 'XXL 260')],
           ].map(([key, label]) => `<button type="button" class="agp-chip ${prefs.sizePx === SIZE_PRESETS[key] ? 'active' : ''}" data-size-preset="${key}">${label}</button>`).join('')}
         </div>
       </div>

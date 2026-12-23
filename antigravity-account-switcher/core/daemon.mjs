@@ -190,6 +190,17 @@ try {
   log(`Reverse proxy startup check warning: ${err.message}`);
 }
 
+// Sync opt-in standalone desktop floating pet window on daemon boot (default OFF).
+try {
+  if (suiteSettings.readSettings().geminiPet) {
+    import(pathToFileURL(path.resolve(__dirname, '../../suite/api.mjs')).href)
+      .then((m) => m.syncDesktopPetRuntime?.())
+      .catch((err) => log(`Desktop pet auto-start warning: ${err.message}`));
+  }
+} catch (err) {
+  log(`Desktop pet startup check warning: ${err.message}`);
+}
+
 // Recovery is optional. Without it, an installed suite backend retires when
 // its app is closed, rather than becoming an unwanted permanent background job.
 if ((process.platform === 'win32' || process.platform === 'darwin') && !globalThis.__AGY_INPROC_SWITCHER__) {

@@ -396,7 +396,16 @@
     const cascade = document.querySelector('[data-cascade-id]')?.getAttribute('data-cascade-id');
     if (cascade) return cascade;
     const match = location.pathname.match(/\/c\/([^/?#]+)/);
-    return match ? match[1] : 'auto';
+    if (match) return match[1];
+    if (location.pathname === '/' || location.pathname === '') return 'home';
+    return 'auto';
+  }
+
+  function detectActiveModelLabel() {
+    const btn = document.querySelector('button[data-testid="model-selector-trigger"]');
+    if (!btn) return '';
+    const custom = btn.querySelector('.agy-ms-trigger-custom-label');
+    return (custom ? custom.textContent : (btn.innerText || btn.textContent || '')).replace(/\s+/g, ' ').trim();
   }
 
   function estimateFallbackDomTokens() {
@@ -535,9 +544,11 @@
     const seq = ++refreshSeq;
     const cid = selectedConvId === 'auto' ? detectActiveConversationId() : selectedConvId;
     const est = estimateFallbackDomTokens();
+    const uiModel = detectActiveModelLabel();
     const qs = new URLSearchParams();
     if (cid && cid !== 'auto') qs.set('convId', cid);
     if (workspacePath) qs.set('workspace', workspacePath);
+    if (uiModel) qs.set('model', uiModel);
     if (est > 0) qs.set('fallbackEst', String(est));
 
     try {

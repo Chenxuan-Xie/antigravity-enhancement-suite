@@ -15,21 +15,22 @@ const path = require('node:path');
 const DEFAULT_DAEMON_PORT = Number(process.env.AGY_SWITCHER_PORT || 19823);
 
 function computeWindowDims(prefs = {}) {
-  const sizePx = Math.max(64, Math.min(180, Math.round(Number(prefs.sizePx) || 96)));
+  const sizePx = Math.max(64, Math.min(320, Math.round(Number(prefs.sizePx) || 96)));
   const showBubbles = prefs.showBubbles !== false;
-  const wideWidth = Math.ceil(sizePx * 1.8) + 28;
+  const wideWidth = Math.ceil(sizePx * 2.42) + 28;
+  const wideHeight = Math.ceil(sizePx * 1.36);
   if (showBubbles) {
     return {
       sizePx,
-      width: Math.max(250, sizePx + 148, wideWidth),
-      height: sizePx + 114,
+      width: Math.max(280, sizePx + 160, wideWidth),
+      height: Math.max(wideHeight, sizePx + 114),
       bottomMargin: 14,
     };
   }
   return {
     sizePx,
-    width: Math.max(120, wideWidth),
-    height: Math.max(120, sizePx + 42),
+    width: Math.max(160, wideWidth),
+    height: Math.max(150, wideHeight),
     bottomMargin: 12,
   };
 }
@@ -262,6 +263,8 @@ function createDesktopPetManager(options = {}) {
             { label: cn ? '精致 96px' : 'Compact 96px', type: 'radio', checked: curSize === 96, click: () => sendMenuAction({ type: 'setSize', sizePx: 96, preset: 'compact' }) },
             { label: cn ? '标准 122px' : 'Standard 122px', type: 'radio', checked: curSize === 122, click: () => sendMenuAction({ type: 'setSize', sizePx: 122, preset: 'standard' }) },
             { label: cn ? '大图 152px' : 'Large 152px', type: 'radio', checked: curSize === 152, click: () => sendMenuAction({ type: 'setSize', sizePx: 152, preset: 'large' }) },
+            { label: cn ? '超大 200px' : 'X-Large 200px', type: 'radio', checked: curSize === 200, click: () => sendMenuAction({ type: 'setSize', sizePx: 200, preset: 'xlarge' }) },
+            { label: cn ? '巨无霸 260px' : 'XX-Large 260px', type: 'radio', checked: curSize === 260, click: () => sendMenuAction({ type: 'setSize', sizePx: 260, preset: 'xxlarge' }) },
           ],
         },
         {
