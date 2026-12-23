@@ -1168,7 +1168,10 @@ function buildRecommendations({ context, cache, bloat, ignore }) {
 
 function diagnose(options = {}) {
   const brainDir = options.brainDir ? path.resolve(options.brainDir) : getBrainDir();
-  const transcript = readTranscriptMetrics(options.convId || 'auto', { brainDir });
+  const isHomeNewChat = options.convId === 'home';
+  const transcript = isHomeNewChat
+    ? { found: false, convId: 'home', model: '', steps: [], bytesReadIncremental: 0 }
+    : readTranscriptMetrics(options.convId || 'auto', { brainDir });
   const cache = analyzeCacheHealth(transcript.steps);
   const bloat = analyzeBloat({ workspace: options.workspace || '' });
   const ignore = inspectIgnore(options.workspace || '');
@@ -1178,7 +1181,8 @@ function diagnose(options = {}) {
     mtimeMs: c.mtimeMs
   }));
 
-  const effectiveModel = options.model || transcript.model || '';
+  // 优先保留历史会话自身记录的 model，避免查看历史时被当前输入框模型名覆盖
+  const effectiveModel = transcript.model || options.model || '';
   const contextWindow = resolveContextWindow(effectiveModel, options.contextWindow);
 
   const latestStep = transcript.steps.length > 0 ? transcript.steps[transcript.steps.length - 1] : null;
