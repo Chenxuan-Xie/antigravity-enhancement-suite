@@ -565,6 +565,22 @@ try {
       usage: { input_tokens: 800, output_tokens: 400, cache_read_input_tokens: 9200 },
     });
     fs.writeFileSync(chLog, step1 + '\n');
+    const home = contextHealth.readTranscriptMetrics('home');
+    check(home.convId === 'home' && !home.found && home.steps.length === 0, 'new chat never picks up a previous transcript');
+    check(['gemini-pro-orchestrator','gemini-helium-test','Orchestrator (Neon)'].every(name =>
+      contextHealth.resolveContextWindow(name) === 1000000) &&
+      contextHealth.resolveContextWindow('unrelated-neon') === 200000 &&
+      contextHealth.resolveContextWindow('gemini-helium-test',270000) === 270000,
+      'known context aliases are estimated conservatively and explicit limits win');
+    for (const [dir,file] of [['config/skills/user','SKILL.md'],['config/plugins/tool/skills/helper','SKILL.md'],
+        ['antigravity/builtin/skills/demo','SKILL.md'],['config/plugins/tool/rules','tool.md']]) {
+      fs.mkdirSync(path.join(geminiDir,dir),{recursive:true});
+      fs.writeFileSync(path.join(geminiDir,dir,file),'fixture');
+    }
+    const diag = contextHealth.diagnose({convId:'home',model:'custom',contextWindow:270000});
+    check(diag.context.windowSource==='configured' && diag.context.usedTokens===0 && diag.context.contextWindow===270000 &&
+      diag.bloat.skills.count>=3 && diag.bloat.rules.items.some(rule=>rule.name==='tool.md'),
+      'home report uses configured model window and includes plugin rules, user and built-in skills');
     const m1 = contextHealth.readTranscriptMetrics(chConvId);
     const m1Again = contextHealth.readTranscriptMetrics(chConvId);
     check(

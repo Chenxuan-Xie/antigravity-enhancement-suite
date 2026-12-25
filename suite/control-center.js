@@ -181,6 +181,8 @@
     #agy-suite-center [role=status][data-error=true]{color:#c55745;opacity:1}
     #agy-suite-close{position:absolute;right:18px;top:18px;border:0;background:transparent;color:inherit;border-radius:6px;font-size:20px;line-height:24px;width:32px;height:32px;padding:2px;cursor:pointer}
     #agy-suite-close:hover,#agy-suite-close:focus-visible{background:#8882;outline:none}
+    #agy-suite-sidebar-tools{display:flex;flex-direction:column;gap:1px;min-width:0;max-height:min(42vh,420px);overflow:auto;scrollbar-width:thin}
+    #agy-suite-sidebar-tools>*{flex:none}
     #agy-suite-sidebar-button{display:flex;align-items:center;gap:8px;width:100%;height:32px;padding:4px 8px;border:0;border-radius:8px;background:transparent;color:inherit;text-align:left;cursor:pointer;font:inherit}
     #agy-suite-sidebar-button:hover,#agy-suite-sidebar-button:focus-visible{background:var(--sidebar-muted,#8882);outline:none}
     #agy-suite-sidebar-button svg{flex-shrink:0}
@@ -483,13 +485,36 @@
     return node;
   }
 
+  // Antigravity 2.43 removed the Customizations link. Keep the native
+  // navigation and Settings row outside the scrollable suite group.
+  function sidebarTools() {
+    const navigation = document.querySelector('[data-testid="sidebar-navigation-items"]');
+    const settingsButton = navigation ? null : document.querySelector(
+      ':is(.bg-sidebar,nav,aside,[role="navigation"]) [data-testid="settings-button"]'
+    );
+    const footer = settingsButton && resolveSidebarAnchorRow(settingsButton);
+    const parent = navigation || footer?.parentElement;
+    if (!parent) return null;
+    let tools = document.getElementById('agy-suite-sidebar-tools');
+    if (!tools) {
+      tools = document.createElement('div');
+      tools.id = 'agy-suite-sidebar-tools';
+    }
+    if (footer) {
+      if (footer.previousElementSibling !== tools) footer.before(tools);
+    } else if (tools.parentElement !== parent) {
+      parent.appendChild(tools);
+    }
+    return tools;
+  }
+
   function mountSidebar() {
     const api = document.querySelector('[data-agy-custom-api-nav="1"]');
     const custom = document.querySelector('a[href="/customizations"]');
     const apiRow = api ? resolveSidebarAnchorRow(api) : null;
     const customRow = custom ? resolveSidebarAnchorRow(custom) : null;
-    const anchor = apiRow || customRow;
-    if (!anchor?.parentElement) return;
+    const tools = customRow ? null : sidebarTools();
+    if (!tools && !apiRow && !customRow) return;
     let button = document.getElementById('agy-suite-sidebar-button');
     if (!button) {
       button = document.createElement('button');
@@ -503,10 +528,15 @@
     }
     const name = text('增强套件控制中心', 'Enhancement Suite');
     if (button.lastElementChild.textContent !== name) button.lastElementChild.textContent = name;
-    if (apiRow) {
-      if (button.nextElementSibling !== apiRow) apiRow.before(button);
-    } else if (customRow.nextElementSibling !== button) {
-      customRow.after(button);
+    if (button.title !== name + ' (Alt+,)') button.title = name + ' (Alt+,)';
+    if (!button.hasAttribute('aria-keyshortcuts')) button.setAttribute('aria-keyshortcuts', 'Alt+,');
+    if (tools) {
+      if (tools.firstElementChild !== button) tools.prepend(button);
+    } else if (customRow) {
+      if (customRow.nextElementSibling !== button) customRow.after(button);
+      document.getElementById('agy-suite-sidebar-tools')?.remove();
+    } else if (button.nextElementSibling !== apiRow) {
+      apiRow.before(button);
     }
   }
 
@@ -597,6 +627,14 @@
 
   function onKey(event) {
     const center = document.getElementById('agy-suite-center');
+    if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey &&
+        (event.code === 'Comma' || event.key === ',') && !event.isComposing &&
+        !event.repeat && !event.defaultPrevented && settings && !document.querySelector(HIGHER_OVERLAY_SELECTOR)) {
+      event.preventDefault();
+      if (center) closeCenter();
+      else openCenter();
+      return;
+    }
     if (!center) return;
     if (event.key === 'Escape') {
       if (event.defaultPrevented || document.querySelector(HIGHER_OVERLAY_SELECTOR)) return;
@@ -1486,6 +1524,7 @@
     document.getElementById('agy-suite-center')?.remove();
     document.getElementById('agy-suite-backdrop')?.remove();
     document.getElementById('agy-suite-sidebar-button')?.remove();
+    document.getElementById('agy-suite-sidebar-tools')?.remove();
     composerBar.cleanup();
     delete window.__agyComposerBar;
     delete window.__agySuite;

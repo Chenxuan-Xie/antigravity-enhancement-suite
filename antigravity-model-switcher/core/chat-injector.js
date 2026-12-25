@@ -3,7 +3,7 @@
  * --------------------------------------------------------------------------
  * 核心功能：
  * 1. 在左侧边栏【个性化定制】下方挂载【接入中转 API】功能入口（与原生导航项样式完全一致）；
- * 2. 点击【接入中转 API】打开中转模型管理面板：支持添加模型（显示名称、Model ID、Base URL、API Key、协议类型）、一键【🔌 测试连接】、编辑与【🗑️ 删除】模型；
+ * 2. 点击【接入中转 API】打开中转模型管理面板：支持添加模型（显示名称、Model ID、Base URL、API Key、协议类型）、一键【测试连接】、编辑与【🗑️ 删除】模型；
  * 3. 添加后的模型自动以原生菜单项样式展示在聊天框的模型选择面板 (`[data-testid="model-selector-panel"]`) 中（未添加任何模型时不显示多余区块或按钮，输入框加号旁也不显示任何多余按钮）；
  * 4. 实现 WorkBuddy 风格的同会话双向无缝切换：
  *    - 当切换到【自定义中转模型】时：自动提取当前对话的官方历史（经无状态消毒，剥离加密签名与不兼容工具块），发送给中转 API 并在当前对话流中直接渲染回复气泡；
@@ -28,6 +28,7 @@
     let refreshSequence = 0;
     let selectionSequence = 0;
     let selectionPending = false;
+    let pendingOfficialConversation = null;
     let selectionQueue = Promise.resolve();
     let activeChatController = null;
     let activeChatConversationId = null;
@@ -402,8 +403,15 @@
         const insertedBefore = ordered.filter(exchange => (exchange.afterOfficialStepIndex ?? -1) < start - 1).reduce((n, exchange) => n + nativeExchangeStepCount(exchange), 0);
         const steps = [];
         let position = start + insertedBefore;
+        // Index once per projection rather than filtering the entire chat for every step.
+        const byAnchor = new Map();
+        for (const exchange of ordered) {
+            const anchor = exchange.afterOfficialStepIndex ?? -1;
+            if (!byAnchor.has(anchor)) byAnchor.set(anchor, []);
+            byAnchor.get(anchor).push(exchange);
+        }
         const append = anchor => {
-            for (const exchange of ordered.filter(item => (item.afterOfficialStepIndex ?? -1) === anchor)) {
+            for (const exchange of byAnchor.get(anchor) || []) {
                 const added = makeNativeExchangeSteps(exchange, cid, position, cache);
                 steps.push(...added); position += added.length;
             }
@@ -453,7 +461,9 @@
     function collectNativeExchanges(cid) {
         const persisted = state.bridge?.conversationId === cid ? state.bridge.exchanges || [] : nativeHistoryByConversation.get(cid) || [];
         const live = [...liveNativeTurns.values()].filter(exchange => exchange.conversationId === cid);
-        return [...persisted.filter(exchange => !live.some(item => item.id === exchange.id)), ...live];
+        if (!live.length) return persisted;
+        const liveIds = new Set(live.map(item => item.id));
+        return [...persisted.filter(exchange => !liveIds.has(exchange.id)), ...live];
     }
 
     const MAX_RETAINED_OFFICIAL_STEPS = 320;
@@ -801,17 +811,25 @@
         return false;
     }
 
-    /**
-     * 纵深防御：同时在 render.sendMessage 与 service.sendUserCascadeMessage 层兜底拦截，
-     * 确保无论通过哪种原生提交入口（快捷键、发送按钮右键菜单、首页启动、语音提交等），
-     * 只要处于自定义中转模式，绝不会漏发给 Google 官方接口扣除官方账号额度。
-     */
+    // 路由以当前会话为准。选择写入或导航刷新期间，原生发送入口也要暂停。
+    function waitingForRoute() {
+        return selectionPending || (state.models.length > 0 && state.bridge?.conversationId !== getActiveConversationId());
+    }
+
+    function needsOfficialSelection() {
+        if (selectionPending) return pendingOfficialConversation !== getActiveConversationId();
+        return state.activeMode !== 'official' || waitingForRoute();
+    }
+
     function adaptNativeSendService(existingContext = null) {
         const context = existingContext || nativeContext();
         const render = context.render;
         if (render?.sendMessage && !render.__agySendAdapted) {
             const send = render.sendMessage;
             render.sendMessage = async message => {
+                if (!disposed && !replayingOfficial && waitingForRoute()) {
+                    throw new Error('模型正在切换，本次消息未发送，请等切换完成后重试');
+                }
                 if (replayingOfficial || state.activeMode !== 'custom' || !getActiveModelObj() || isOfficialOnlyNativeRequest(message)) {
                     if (state.activeMode !== 'custom' && state.bridge?.conversationId === message?.cascadeId && state.bridge.unsyncedCustomCount > 0) {
                         const consumed = await apiFetch('/bridge/consume', { method: 'POST', body: { conversationId: message.cascadeId, markAsSynced: false } });
@@ -832,6 +850,9 @@
         if (service?.sendUserCascadeMessage && !service.__agySendCascadeAdapted) {
             const originalSend = service.sendUserCascadeMessage;
             service.sendUserCascadeMessage = async function (request, ...rest) {
+                if (!disposed && !replayingOfficial && waitingForRoute()) {
+                    throw new Error('模型正在切换，本次消息未发送，请等切换完成后重试');
+                }
                 if (disposed || replayingOfficial || state.activeMode !== 'custom' || !getActiveModelObj() || isOfficialOnlyNativeRequest(request)) {
                     return originalSend.call(this, request, ...rest);
                 }
@@ -883,6 +904,7 @@
             document.body.appendChild(notice);
         }
         notice.setAttribute('data-agy-conversation-id', conversationId);
+        delete notice.dataset.routing;
         notice.textContent = message;
     }
 
@@ -1028,6 +1050,8 @@
         const sequence = ++selectionSequence;
         selectionPending = true;
         const conversationId = getActiveConversationId();
+        pendingOfficialConversation = mode === 'official' ? conversationId : null;
+        document.querySelector('button[data-testid="model-selector-trigger"]')?.setAttribute('data-agy-routing', 'pending');
         const endpoint = serviceTier !== undefined ? '/service-tier' : (effort !== undefined ? '/reasoning' : '/select');
         const payload = serviceTier !== undefined
             ? { modelId, serviceTier, activate: true, conversationId }
@@ -1041,16 +1065,18 @@
         try {
             const data = await operation;
             if (!data.ok) throw new Error(data.error || '模型切换失败');
-            if (disposed || sequence !== selectionSequence) return;
+            if (disposed || sequence !== selectionSequence || conversationId !== getActiveConversationId()) return;
             state.activeMode = data.state.activeMode;
             state.activeModelId = data.state.activeModelId;
             if (Array.isArray(data.state.models)) state.models = data.state.models;
             syncAllUI();
         } catch (err) {
-            if (!disposed && sequence === selectionSequence) showError(`模型切换失败：${err.message}`);
+            if (!disposed && sequence === selectionSequence) showError(`模型切换失败：${err.message}`, conversationId);
         } finally {
             if (sequence === selectionSequence) {
                 selectionPending = false;
+                pendingOfficialConversation = null;
+                if (!disposed) syncComposerFooterUI();
                 await refreshState();
             }
         }
@@ -1062,7 +1088,11 @@
         const selectionVersion = selectionSequence;
         try {
             const cid = getActiveConversationId();
-            const data = await apiFetch(`?conversationId=${encodeURIComponent(cid)}&client=renderer`);
+            const params = new URLSearchParams({ conversationId: cid, client: 'renderer' });
+            if (state.bridge?.conversationId === cid && state.bridge.revision) {
+                params.set('bridgeRevision', state.bridge.revision);
+            }
+            const data = await apiFetch('?' + params);
             if (disposed || selectionPending || selectionVersion !== selectionSequence || sequence !== refreshSequence || cid !== getActiveConversationId()) return;
             if (data && data.ok) {
                 state.activeMode = data.activeMode || 'official';
@@ -1112,6 +1142,15 @@
             div[data-testid="model-selector-panel"].agy-ms-panel-custom-active div[role="menuitem"]:not([data-agy-custom-item="true"]) > span.ml-auto {
                 display: none !important;
             }
+            button[data-agy-routing="pending"]::after {
+                content: "切换中…"; font-size: 11px; opacity: .75; white-space: nowrap;
+            }
+            .agy-ms-modal .agy-ms-select { min-width:0; }
+            .agy-ms-modal .agy-ms-preset-chip { color:inherit; }
+            .agy-ms-modal [hidden] { display:none !important; }
+            .agy-ms-modal input[type="search"] { color:inherit; }
+            .agy-ms-modal .agy-ms-form-card { min-width:0; }
+            .agy-ms-modal .agy-ms-model-card > div:first-child { flex-basis:230px !important; overflow-wrap:anywhere; }
             /* Modal 弹窗样式 - 完美适配 Claude 暖色浅色主题与深色主题 */
             .agy-ms-modal-backdrop {
                 position: fixed;
@@ -1144,14 +1183,23 @@
                 justify-content: space-between;
                 padding: 14px 18px;
                 border-bottom: 1px solid var(--border, rgba(31, 30, 27, 0.1));
-                background: var(--secondary, rgba(0, 0, 0, 0.03));
+                background: var(--background);
             }
+            .agy-ms-modal :is(button,input,select):focus-visible { outline:2px solid #c96442; outline-offset:2px; }
+            :is(html.dark,body.theme-dark) .agy-ms-modal .agy-ms-btn.success { color:#77e2b3; }
+            :is(html.dark,body.theme-dark) .agy-ms-modal .agy-ms-btn.danger { color:#fda4a4; }
+            .agy-ms-modal .agy-ms-form-card p { margin:0; }
+            .agy-ms-modal .agy-ms-images p { margin-top:6px; }
+            .agy-ms-modal .agy-ms-model-card > div:last-child { flex-wrap:wrap; }
+            .agy-ms-modal .agy-ms-model-card .agy-ms-btn { padding:5px 9px; }
+            .agy-ms-modal .agy-ms-model-card .agy-ms-btn.danger { background:transparent; border-color:transparent; }
+            .agy-ms-modal .agy-ms-modal-title > span { font-size:17px; }
             .agy-ms-modal-title {
                 font-size: 15px;
                 font-weight: 600;
                 display: flex;
                 align-items: center;
-                gap: 8px;
+                gap: 16px;
             }
             .agy-ms-modal-close {
                 background: transparent;
@@ -1169,6 +1217,7 @@
             .agy-ms-modal-body {
                 padding: 16px 18px;
                 overflow-y: auto;
+                overscroll-behavior: contain;
                 display: flex;
                 flex-direction: column;
                 gap: 14px;
@@ -1180,17 +1229,30 @@
                 padding: 14px;
                 display: flex;
                 flex-direction: column;
-                gap: 10px;
+                gap: 14px;
             }
             .agy-ms-grid-2 {
                 display: grid;
-                grid-template-columns: 1fr 1fr;
+                grid-template-columns: repeat(auto-fit,minmax(min(100%,225px),1fr));
                 gap: 10px;
             }
+            .agy-ms-images { border:0; padding:0; margin:0; min-width:0; font-size:12px; }
+            .agy-ms-images legend { padding:0; font-weight:500; margin-bottom:5px; }
+            .agy-ms-images > div { display:grid; grid-template-columns:repeat(3,minmax(0,1fr));
+                background:var(--secondary,#8881); border-radius:9px; padding:3px; gap:3px; }
+            .agy-ms-images label { position:relative; cursor:pointer; }
+            .agy-ms-images input { position:absolute; opacity:0; width:1px; height:1px; }
+            .agy-ms-images span { display:block; text-align:center; border-radius:6px; padding:7px 2px; }
+            .agy-ms-images input:checked + span { background:var(--card,Canvas); font-weight:600;
+                box-shadow:0 1px 4px #0002,inset 0 0 0 1px var(--border,#8883); }
+            .agy-ms-images input:checked + span::before { content:"✓ "; color:var(--foreground,currentColor); }
+            .agy-ms-images input:focus-visible + span { outline:2px solid #c96442; outline-offset:1px; }
+            .agy-ms-images p, #agy-ms-provider-hint { color:var(--muted-foreground,inherit); font-size:11.5px; line-height:1.5; margin:5px 0 0; }
             .agy-ms-field {
                 display: flex;
                 flex-direction: column;
-                gap: 4px;
+                min-width: 0;
+                gap: 6px;
             }
             .agy-ms-field label {
                 font-size: 12px;
@@ -1265,17 +1327,17 @@
                 cursor: not-allowed;
             }
             .agy-ms-btn.primary {
-                background: #c96442;
-                border-color: #b85737;
+                background: #b64e2f;
+                border-color: #aa462a;
                 color: #ffffff;
             }
             .agy-ms-btn.primary:hover:not(:disabled) {
-                background: #b55434;
+                background: #9e4127;
             }
             .agy-ms-btn.success {
                 background: rgba(16, 185, 129, 0.14);
                 border-color: rgba(16, 185, 129, 0.4);
-                color: #059669;
+                color: #086647;
             }
             .agy-ms-btn.success:hover:not(:disabled) {
                 background: rgba(16, 185, 129, 0.22);
@@ -1289,16 +1351,15 @@
                 background: rgba(239, 68, 68, 0.2);
             }
             .agy-ms-tag {
-                font-size: 10.5px;
+                font-size: 11px;
                 padding: 1px 6px;
                 border-radius: 999px;
                 background: var(--secondary, rgba(0, 0, 0, 0.07));
-                color: var(--muted-foreground, #6b665e);
+                color: var(--foreground, inherit);
                 white-space: nowrap;
             }
             .agy-ms-tag.ok {
                 background: rgba(16, 185, 129, 0.15);
-                color: #059669;
             }
             .agy-ms-test-banner {
                 padding: 9px 12px;
@@ -1332,6 +1393,7 @@
                 gap: 8px;
             }
             .agy-ms-model-card {
+                flex-wrap: wrap;
                 display: flex;
                 align-items: center;
                 justify-content: space-between;
@@ -1641,7 +1703,7 @@
     }
 
     /**
-     * 在左侧边栏【个性化定制】(`a[href="/customizations"]`) 的正下方注入【接入中转 API】入口按钮及纯 API 会话列表
+     * 在控制中心下方注入中转入口和独立会话，兼容旧版个性化定制和新版导航。
      */
     function injectSidebarNavEntry() {
         ensureStyles();
@@ -1682,8 +1744,10 @@
             return node;
         };
 
-        const customizationsLinks = document.querySelectorAll('a[href="/customizations"]');
-        customizationsLinks.forEach((linkEl) => {
+        const linkEl = document.querySelector('a[href="/customizations"]') ||
+            document.getElementById('agy-suite-sidebar-button') ||
+            document.querySelector('[data-testid="sidebar-navigation-items"] [data-testid="new-conversation-button"]');
+        if (linkEl) {
             const anchorRow = resolveSidebarAnchorRow(linkEl);
             const parent = anchorRow?.parentElement;
             if (!parent) return;
@@ -1740,7 +1804,9 @@
                 localBox.className = 'agy-ms-local-sessions-box';
             }
             const usageBox = parent.querySelector(':scope > #agy-ms-usage');
-            const localAnchor = usageBox || navBtn;
+            // Keep the session list after other modules so their observers never fight for the same position.
+            const localAnchor = parent.querySelector(':scope > #agy-tstats-sidebar-btn') ||
+                parent.querySelector(':scope > #agy-rp-sidebar-btn') || usageBox || navBtn;
             if (localBox.parentElement !== parent || localAnchor.nextElementSibling !== localBox) {
                 localAnchor.insertAdjacentElement('afterend', localBox);
             }
@@ -1782,7 +1848,7 @@
                     localBox.appendChild(item);
                 });
             }
-        });
+        }
     }
 
     /**
@@ -1796,6 +1862,8 @@
         if (!triggerBtn) return;
 
         const activeCustom = getActiveModelObj();
+        if (waitingForRoute()) triggerBtn.setAttribute('data-agy-routing', 'pending');
+        else triggerBtn.removeAttribute('data-agy-routing');
         let customLabelEl = triggerBtn.querySelector('.agy-ms-trigger-custom-label');
 
         if (state.activeMode === 'custom' && activeCustom) {
@@ -1871,7 +1939,14 @@
         }
         closeReasoningMenu(panel);
         item.setAttribute('aria-expanded', 'true');
+        // 滚动面板可能透明，外层弹窗才是实际绘制背景的容器。
         const panelStyle = getComputedStyle(panel);
+        const popupStyle = getComputedStyle(popup);
+        const visible = color => color && color !== 'transparent' &&
+            !/^rgba\([^)]*(?:,|\/)\s*0(?:\.0+)?%?\s*\)$/i.test(color);
+        const background = visible(panelStyle.backgroundColor) ? panelStyle.backgroundColor :
+            visible(popupStyle.backgroundColor) ? 'inherit' : 'var(--popover, var(--background, Canvas))';
+        const hasRadius = radius => radius && !/^0(?:px|%)?$/.test(radius);
         const menu = document.createElement('div');
         // 与官方下拉面板保持完全一致的羊皮纸浅色 / 暖炭黑深色底色、字体与圆角阴影
         menu.className = 'agy-ms-effort-submenu text-foreground border border-border shadow-md p-1 flex flex-col gap-px';
@@ -1880,14 +1955,17 @@
         menu.setAttribute('data-agy-model-id', model.id);
         menu.setAttribute(SKIP_I18N_ATTR, 'true');
         const bounds = popup.getBoundingClientRect(), row = item.getBoundingClientRect();
-        popup.style.position = 'relative';
+        if (popupStyle.position === 'static') popup.style.position = 'relative';
         const estHeight = (options.length + tierOptions.length) * 30 + (options.length && tierOptions.length ? 76 : 36);
         Object.assign(menu.style, {
             position: 'absolute', zIndex: '100', minWidth: '148px', maxHeight: 'min(380px, 82vh)', overflowY: 'auto',
-            backgroundColor: panelStyle.backgroundColor || 'var(--popover, var(--background))',
-            borderColor: panelStyle.borderColor || 'var(--border)',
-            borderRadius: panelStyle.borderRadius || '12px',
-            boxShadow: panelStyle.boxShadow || '',
+            backgroundColor: background,
+            borderColor: panelStyle.borderTopStyle !== 'none' ? panelStyle.borderTopColor :
+                popupStyle.borderTopStyle !== 'none' ? 'inherit' : 'var(--border, currentColor)',
+            borderRadius: hasRadius(panelStyle.borderRadius) ? panelStyle.borderRadius :
+                hasRadius(popupStyle.borderRadius) ? 'inherit' : '12px',
+            boxShadow: panelStyle.boxShadow !== 'none' ? panelStyle.boxShadow :
+                popupStyle.boxShadow !== 'none' ? 'inherit' : '0 4px 14px #0002',
             fontFamily: panelStyle.fontFamily || 'inherit',
             fontSize: panelStyle.fontSize || '13px',
             top: `${Math.max(0, Math.min(row.top - bounds.top, window.innerHeight - bounds.top - estHeight))}px`,
@@ -1986,7 +2064,7 @@
                     : null;
                 if (!row || !panel.contains(row)) return;
                 closeReasoningMenu(panel);
-                if (state.activeMode !== 'official') {
+                if (needsOfficialSelection()) {
                     await selectModel('official');
                 }
             };
@@ -2020,6 +2098,7 @@
                 providerName: m.providerName || '',
                 isProviderDefault: Boolean(m.isProviderDefault),
                 contextWindow: m.contextWindow || null,
+                imagePolicy: m.imagePolicy,
                 reasoningEffort: m.reasoningEffort, reasoningOptions: m.reasoningOptions,
                 serviceTier: m.serviceTier, serviceTierOptions: m.serviceTierOptions
             }))
@@ -2071,6 +2150,7 @@
                     ${starMark}
                     ${providerTag}
                     ${ctxTag}
+                    ${m.imagePolicy === 'off' ? '<span class="shrink-0 opacity-70 text-xs">仅文字</span>' : ''}
                     ${effortLabel ? `<span class="shrink-0 opacity-70 text-xs">${escapeHtml(effortLabel)}</span>` : ''}
                     ${tierLabel ? `<span class="shrink-0 opacity-80 text-xs" style="color:#d97757;">⚡${escapeHtml(tierLabel)}</span>` : ''}
                 </span>
@@ -2128,6 +2208,15 @@
     /**
      * 打开自定义中转模型配置与连接测试弹窗（从左侧边栏【个性化定制】下方的【接入中转 API】进入）
      */
+    const IMAGE_POLICIES = [
+        { value: 'current', label: '仅本次图片', hint: '只发送本次添加的图片，保留文字上下文。适合经常切换模型的会话。' },
+        { value: 'recent', label: '带上历史图片', hint: '还会发送最近两个带图轮次的图片，包括切换模型或服务商之前的图片。' },
+        { value: 'off', label: '仅文字', hint: '不发送历史图片。输入框有图片时会暂停发送并保留草稿。' }
+    ];
+    function imagePolicyLabel(value) {
+        return (IMAGE_POLICIES.find(p => p.value === value) || IMAGE_POLICIES[0]).label;
+    }
+
     function openModelManagerModal(editModel = null) {
         ensureStyles();
         let existing = document.getElementById('agy-model-manager-backdrop');
@@ -2142,43 +2231,48 @@
 
         const modal = document.createElement('div');
         modal.className = 'agy-ms-modal';
+        modal.setAttribute('role', 'dialog');
+        modal.setAttribute('aria-modal', 'true');
+        modal.setAttribute('aria-labelledby', 'agy-ms-dialog-title');
         modal.addEventListener('click', e => e.stopPropagation());
 
         modal.innerHTML = `
             <div class="agy-ms-modal-header">
                 <div class="agy-ms-modal-title">
-                    <span>🔌 接入中转 API / 自定义模型管理</span>
-                    <span class="agy-ms-tag ok">同会话无缝切换已启用</span>
+                    <span id="agy-ms-dialog-title">中转模型</span>
+                    <button type="button" class="agy-ms-btn" id="agy-ms-jump-saved" ${state.models.length ? '' : 'hidden'}>查找模型 · ${state.models.length}</button>
                 </div>
-                <button type="button" class="agy-ms-modal-close" id="agy-ms-close-btn">✕</button>
+                <button type="button" class="agy-ms-modal-close" aria-label="关闭" id="agy-ms-close-btn">✕</button>
             </div>
             <div class="agy-ms-modal-body">
                 <!-- 新增 / 编辑模型表单 -->
-                <div class="agy-ms-form-card">
+                <div class="agy-ms-form-card" id="agy-ms-form">
                     <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;">
                         <span style="font-size:13px;font-weight:600;" id="agy-ms-form-heading">
-                            ${editModel ? `✏️ 编辑模型：${escapeHtml(editModel.name)}` : '➕ 添加新的中转 API 模型'}
+                            ${editModel ? `编辑 · ${escapeHtml(editModel.name)}` : '添加模型'}
                         </span>
-                        <div class="agy-ms-presets" id="agy-ms-presets-bar">
+                        <div class="agy-ms-presets" id="agy-ms-presets-bar" ${editModel ? 'hidden' : ''}>
                             <span style="font-size:11px;opacity:0.65;">快捷预设:</span>
                         </div>
                     </div>
 
                     <div class="agy-ms-field">
-                        <label>服务商（同一站点的模型共享地址和密钥）</label>
+                        <label for="agy-ms-provider">服务商</label>
+                        <div class="agy-ms-grid-2">
                         <select class="agy-ms-select" id="agy-ms-provider"><option value="">新服务商 / 自定义</option></select>
                         <select class="agy-ms-select" id="agy-ms-provider-preset" aria-label="服务商预设"><option value="">主流服务商一键预设</option></select>
-                        <p id="agy-ms-provider-hint" style="font-size:11px;opacity:.7;">编辑已保存服务商的地址或 Key，会同步更新该服务商下所有模型。</p>
+                        </div>
+                        <p id="agy-ms-provider-hint">修改服务商地址、协议或密钥会影响同一服务商下的所有模型。</p>
                     </div>
                     <div class="agy-ms-grid-2">
                         <div class="agy-ms-field">
-                            <label>显示名称 (添加后显示在模型选择列表中)</label>
+                            <label for="agy-ms-input-name">显示名称</label>
                             <input type="text" class="agy-ms-input" id="agy-ms-input-name" placeholder="例如：Claude 3.7 Sonnet / DeepSeek V3" value="${escapeHtml(editModel?.name || '')}" />
                         </div>
                         <div class="agy-ms-field">
-                            <div style="display:flex;align-items:center;justify-content:space-between;">
-                                <label>模型标识 (Model ID) *</label>
-                                <span id="agy-ms-discover-btn" style="font-size:11px;color:#c96442;cursor:pointer;user-select:none;">🔍 从接口获取列表</span>
+                            <div style="display:flex;align-items:center;justify-content:space-between;height:18px;">
+                                <label for="agy-ms-input-model-id">模型 ID *</label>
+                                <button type="button" class="agy-ms-mini-link" id="agy-ms-discover-btn">获取列表</button>
                             </div>
                             <input type="text" class="agy-ms-input" id="agy-ms-input-model-id" list="agy-ms-discovered-models-list" placeholder="例如：claude-3-7-sonnet-20250219 或 gpt-4o" value="${escapeHtml(editModel?.modelId || '')}" />
                             <datalist id="agy-ms-discovered-models-list"></datalist>
@@ -2187,11 +2281,11 @@
 
                     <div class="agy-ms-grid-2">
                         <div class="agy-ms-field">
-                            <label>中转站接口地址 (Base URL) *</label>
+                            <label for="agy-ms-input-base-url">接口地址 (Base URL) *</label>
                             <input type="text" class="agy-ms-input" id="agy-ms-input-base-url" placeholder="例如：https://api.xxx.com/v1 或 https://api.xxx.com" value="${escapeHtml(editModel?.baseUrl || '')}" />
                         </div>
                         <div class="agy-ms-field">
-                            <label>接口协议类型</label>
+                            <label for="agy-ms-input-protocol">接口协议</label>
                             <select class="agy-ms-select" id="agy-ms-input-protocol">
                                 <option value="auto" ${(!editModel || editModel.protocol === 'auto') ? 'selected' : ''}>自动识别 (智能兼容 OpenAI 与 Claude 协议)</option>
                                 <option value="openai" ${editModel?.protocol === 'openai' ? 'selected' : ''}>OpenAI 兼容协议 (/v1/chat/completions)</option>
@@ -2203,14 +2297,27 @@
 
                     <div class="agy-ms-grid-2">
                         <div class="agy-ms-field">
-                            <label>上下文窗口 (tokens，可选)</label>
-                            <input type="number" min="1024" step="1000" class="agy-ms-input" id="agy-ms-input-context-window" placeholder="例如：270000" value="${escapeHtml(editModel?.contextWindow || '')}" />
+                            <label for="agy-ms-input-context-window">上下文窗口 (tokens)</label>
+                            <input type="number" min="1" step="1" max="10000000" class="agy-ms-input" id="agy-ms-input-context-window" placeholder="例如：270000" value="${escapeHtml(editModel?.contextWindow || '')}" />
                         </div>
                         <div class="agy-ms-field">
-                            <label>自动压缩阈值 (tokens，可选)</label>
-                            <input type="number" min="1024" step="1000" class="agy-ms-input" id="agy-ms-input-compact-threshold" placeholder="例如：250000" value="${escapeHtml(editModel?.autoCompactThreshold || '')}" />
+                            <label for="agy-ms-input-compact-threshold">自动压缩阈值 (tokens)</label>
+                            <input type="number" min="1" step="1" max="10000000" class="agy-ms-input" id="agy-ms-input-compact-threshold" placeholder="例如：250000" value="${escapeHtml(editModel?.autoCompactThreshold || '')}" />
                         </div>
                     </div>
+
+                    <fieldset class="agy-ms-images" aria-describedby="agy-ms-image-hint">
+                        <legend>图片发送范围</legend>
+                        <div>
+                            ${IMAGE_POLICIES.map(p => `
+                                <label>
+                                    <input type="radio" name="agy-ms-image-policy" value="${p.value}"
+                                        ${(editModel?.imagePolicy || 'current') === p.value ? 'checked' : ''} />
+                                    <span>${p.label}</span>
+                                </label>`).join('')}
+                        </div>
+                        <p id="agy-ms-image-hint" aria-live="polite"></p>
+                    </fieldset>
 
                     <div class="agy-ms-field" style="flex-direction:row;align-items:center;gap:6px;">
                         <input type="checkbox" id="agy-ms-input-provider-default" ${editModel?.isProviderDefault ? 'checked' : ''} />
@@ -2218,38 +2325,40 @@
                     </div>
 
                     <div class="agy-ms-field">
-                        <label>API Key *</label>
+                        <label for="agy-ms-input-api-key">API Key *</label>
                         <div style="display:flex;gap:8px;">
                             <input type="password" class="agy-ms-input" id="agy-ms-input-api-key" placeholder="${editModel ? `已保存 (${editModel.apiKeyMasked})，留空则保持原密钥不变` : 'sk-...'}" value="" />
-                            <button type="button" class="agy-ms-btn" id="agy-ms-toggle-key-btn" style="white-space:nowrap;">👁️ 显示</button>
+                            <button type="button" class="agy-ms-btn" id="agy-ms-toggle-key-btn" style="white-space:nowrap;">显示</button>
                         </div>
                     </div>
 
                     <div id="agy-ms-discovered-chips" style="display:none;flex-wrap:wrap;gap:5px;padding:7px 9px;border-radius:7px;background:rgba(128,128,128,0.06);max-height:184px;overflow-y:auto;"></div>
                     <button type="button" class="agy-ms-btn" id="agy-ms-import-btn" style="display:none;">批量导入勾选模型</button>
-                    <div id="agy-ms-test-result-banner" class="agy-ms-test-banner"></div>
+                    <div id="agy-ms-test-result-banner" role="status" class="agy-ms-test-banner"></div>
 
                     <div class="agy-ms-btn-row">
                         <div style="display:flex;gap:8px;align-items:center;">
-                            <button type="button" class="agy-ms-btn success" id="agy-ms-test-btn">🔌 测试连接</button>
+                            <button type="button" class="agy-ms-btn success" id="agy-ms-test-btn">测试连接</button>
                             ${editModel ? `<button type="button" class="agy-ms-btn" id="agy-ms-cancel-edit-btn">取消编辑</button>` : ''}
                         </div>
                         <button type="button" class="agy-ms-btn primary" id="agy-ms-save-btn">
-                            ${editModel ? '💾 保存修改' : '➕ 添加到模型选择列表'}
+                            ${editModel ? '保存并选用' : '添加并选用'}
                         </button>
                     </div>
                 </div>
 
                 <!-- 已添加模型列表（支持并发测速赛马、一键优选最低延迟节点、测试、编辑、删除） -->
-                <div>
+                <div id="agy-ms-library" hidden>
                     <div style="font-size:13px;font-weight:600;margin-bottom:8px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
                         <span id="agy-ms-saved-heading">📋 已添加的模型 (${state.models.length})</span>
                         <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-                            <button type="button" class="agy-ms-btn" id="agy-ms-benchmark-all-btn" style="padding:4px 10px;font-size:11.5px;display:none;">🏁 并发测速</button>
+                            <button type="button" class="agy-ms-btn" id="agy-ms-benchmark-all-btn" style="padding:4px 10px;font-size:11.5px;display:none;">全部测速</button>
                             <button type="button" class="agy-ms-btn success" id="agy-ms-pick-fastest-btn" style="padding:4px 10px;font-size:11.5px;display:none;"></button>
-                            <span style="font-size:11.5px;opacity:0.72;">添加后自动出现在聊天模型列表</span>
+
                         </div>
                     </div>
+                    <input type="search" class="agy-ms-input" id="agy-ms-filter" autocomplete="off" aria-label="搜索已保存的模型"
+                        placeholder="搜索模型名称、ID 或服务商" style="margin-bottom:8px;" />
                     <div class="agy-ms-model-list" id="agy-ms-saved-list"></div>
                 </div>
             </div>
@@ -2261,7 +2370,8 @@
         // 渲染预设按钮
         const presetsBar = modal.querySelector('#agy-ms-presets-bar');
         MODEL_PRESETS.forEach((preset) => {
-            const chip = document.createElement('span');
+            const chip = document.createElement('button');
+            chip.type = 'button';
             chip.className = 'agy-ms-preset-chip';
             chip.textContent = preset.label;
             chip.addEventListener('click', () => {
@@ -2275,21 +2385,72 @@
             presetsBar.appendChild(chip);
         });
 
-        backdrop.addEventListener('click', () => backdrop.remove());
-        modal.querySelector('#agy-ms-close-btn').addEventListener('click', () => backdrop.remove());
+        const returnFocus = document.activeElement;
+        const closeDialog = () => {
+            backdrop.remove();
+            if (returnFocus?.isConnected) returnFocus.focus();
+        };
+        backdrop.addEventListener('click', closeDialog);
+        modal.querySelector('#agy-ms-close-btn').addEventListener('click', closeDialog);
+        modal.querySelector('#agy-ms-close-btn').focus({preventScroll:true});
 
+        const imagePolicy = () => modal.querySelector('input[name="agy-ms-image-policy"]:checked')?.value || 'current';
+        function syncImageHint() {
+            modal.querySelector('#agy-ms-image-hint').textContent = IMAGE_POLICIES.find(p => p.value === imagePolicy()).hint;
+        }
+        modal.querySelector('.agy-ms-images').addEventListener('change', syncImageHint);
+        syncImageHint();
         const keyInput = modal.querySelector('#agy-ms-input-api-key');
         const toggleKeyBtn = modal.querySelector('#agy-ms-toggle-key-btn');
         toggleKeyBtn.addEventListener('click', () => {
             if (keyInput.type === 'password') {
                 keyInput.type = 'text';
-                toggleKeyBtn.textContent = '🙈 隐藏';
+                toggleKeyBtn.textContent = '隐藏';
             } else {
                 keyInput.type = 'password';
-                toggleKeyBtn.textContent = '👁️ 显示';
+                toggleKeyBtn.textContent = '显示';
             }
         });
 
+        const filter = modal.querySelector('#agy-ms-filter');
+        filter.addEventListener('input', () => renderSavedModelsList(modal));
+        const form = modal.querySelector('#agy-ms-form');
+        const library = modal.querySelector('#agy-ms-library');
+        const jump = modal.querySelector('#agy-ms-jump-saved');
+        function showLibrary(visible) {
+            form.hidden = visible;
+            library.hidden = !visible;
+            jump.textContent = visible ? (editModel ? '返回编辑' : '添加模型') : `查找模型 · ${state.models.length}`;
+            if (visible) {
+                filter.before(bannerEl);
+                renderSavedModelsList(modal);
+                filter.focus();
+            } else {
+                form.querySelector('.agy-ms-btn-row').before(bannerEl);
+                modal.querySelector('#agy-ms-input-name').focus();
+            }
+            modal.querySelector('.agy-ms-modal-body').scrollTop = 0;
+        }
+        jump.onclick = () => showLibrary(library.hidden);
+        modal.addEventListener('keydown', event => {
+            if (event.key === 'Tab') {
+                const visible = [...modal.querySelectorAll('button:not(:disabled),input:not(:disabled),select:not(:disabled)')]
+                    .filter(el => el.getClientRects().length && (el.type !== 'radio' || el.checked));
+                const first = visible[0], last = visible.at(-1);
+                if (first && event.target === (event.shiftKey ? first : last)) {
+                    event.preventDefault();
+                    (event.shiftKey ? last : first).focus();
+                }
+                return;
+            }
+            if (event.key !== 'Escape' || event.isComposing) return;
+            event.preventDefault();
+            event.stopPropagation();
+            if (event.target === filter && filter.value) {
+                filter.value = '';
+                renderSavedModelsList(modal);
+            } else closeDialog();
+        });
         const cancelEditBtn = modal.querySelector('#agy-ms-cancel-edit-btn');
         if (cancelEditBtn) {
             cancelEditBtn.addEventListener('click', () => openModelManagerModal(null));
@@ -2341,6 +2502,7 @@
                 baseUrl,
                 apiKey,
                 protocol,
+                imagePolicy: imagePolicy(),
                 contextWindow: ctxWinRaw ? Number(ctxWinRaw) : null,
                 autoCompactThreshold: compactRaw ? Number(compactRaw) : null,
                 isProviderDefault: isProviderDefault || undefined,
@@ -2452,7 +2614,7 @@
                 bannerEl.className = 'agy-ms-test-banner err';
                 bannerEl.textContent = `❌ 获取模型列表失败: ${err.message || err}`;
             } finally {
-                discoverBtn.textContent = '🔍 从接口获取列表';
+                discoverBtn.textContent = '获取列表';
             }
         });
 
@@ -2471,8 +2633,8 @@
                     b.className = 'agy-ms-test-banner ok';
                     const activeObj = getActiveModelObj();
                     b.innerHTML = res.activated && activeObj
-                        ? `✅ 已导入 <b>${res.models?.length || 0}</b> 个模型并自动切换至 <b>${escapeHtml(activeObj.name)}</b>！现在发送消息将直连中转站（不消耗 Google 官方额度）。`
-                        : `✅ 已导入 <b>${res.models?.length || 0}</b> 个模型！可在下方列表点击「选用」或在聊天框左下角模型菜单切换。`;
+                        ? `✅ 已导入 <b>${res.models?.length || 0}</b> 个模型并自动切换至 <b>${escapeHtml(activeObj.name)}</b>。发送前请确认输入框下方的模型，原生命令仍使用官方服务。`
+                        : `✅ 已导入 <b>${res.models?.length || 0}</b> 个模型。点「查找模型」即可选用，也可以从聊天输入框切换。`;
                 }
             }
             catch(error){bannerEl.className='agy-ms-test-banner err';bannerEl.textContent=error.message;}
@@ -2512,7 +2674,7 @@
                 bannerEl.textContent = `❌ 本地服务通信异常: ${err.message || err}`;
             } finally {
                 testBtn.disabled = false;
-                testBtn.textContent = '🔌 测试连接';
+                testBtn.textContent = '测试连接';
             }
         });
 
@@ -2524,6 +2686,7 @@
                 bannerEl.textContent = '❌ 请填写完整的【模型标识 (Model ID)】、【中转站接口地址 (Base URL)】和【API Key】。';
                 return;
             }
+            const saveLabel = saveBtn.textContent;
             saveBtn.disabled = true;
             saveBtn.textContent = '⏳ 正在保存...';
             try {
@@ -2543,7 +2706,7 @@
                     const b = newModal.querySelector('#agy-ms-test-result-banner');
                     if (b) {
                         b.className = 'agy-ms-test-banner ok';
-                        b.innerHTML = `✅ 已添加模型 <b>${escapeHtml(res.model.name)}</b>！现在可以直接在聊天框的模型选择列表中选择它。`;
+                        b.innerHTML = `已保存并选用 <b>${escapeHtml(res.model.name)}</b>。`;
                     }
                 }
             } catch (err) {
@@ -2551,6 +2714,7 @@
                 bannerEl.textContent = `❌ 保存失败: ${err.message || err}`;
             } finally {
                 saveBtn.disabled = false;
+                saveBtn.textContent = saveLabel;
             }
         });
 
@@ -2574,7 +2738,7 @@
                     renderSavedModelsList(modal);
                 } finally {
                     benchAllBtn.disabled = false;
-                    benchAllBtn.textContent = '🏁 并发测速';
+                    benchAllBtn.textContent = '全部测速';
                 }
             });
         }
@@ -2631,7 +2795,15 @@
         listEl.innerHTML = '';
 
         const headingEl = modal.querySelector('#agy-ms-saved-heading');
-        if (headingEl) headingEl.textContent = `📋 已添加的模型 (${state.models.length})`;
+        const filter = modal.querySelector('#agy-ms-filter');
+        filter.hidden = state.models.length === 0;
+        const terms = filter.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+        const models = terms.length ? state.models.filter(m => {
+            const label = [m.name, m.modelId, m.providerName].join(' ').toLowerCase();
+            return terms.every(term => label.includes(term));
+        }) : state.models;
+        if (headingEl) headingEl.textContent = terms.length
+            ? `匹配 ${models.length} / ${state.models.length}` : `已添加的模型 (${models.length})`;
 
         const benchBtn = modal.querySelector('#agy-ms-benchmark-all-btn');
         if (benchBtn) benchBtn.style.display = state.models.length > 0 ? 'inline-flex' : 'none';
@@ -2656,7 +2828,11 @@
             return;
         }
 
-        for (const m of state.models) {
+        if (!models.length) {
+            listEl.textContent = '没有匹配的模型，试试其他名称或服务商。';
+            return;
+        }
+        for (const m of models) {
             const isCurrent = state.activeMode === 'custom' && state.activeModelId === m.id;
             const card = document.createElement('div');
             card.className = `agy-ms-model-card${isCurrent ? ' active' : ''}`;
@@ -2691,6 +2867,7 @@
                         ${providerBadge}
                         <span class="agy-ms-tag">${escapeHtml(protoLabel)}</span>
                         ${ctxBadge}
+                        <span class="agy-ms-tag">${imagePolicyLabel(m.imagePolicy)}</span>
                         ${statusBadge}
                     </div>
                     <div style="font-size:11.5px;opacity:0.68;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
@@ -2701,9 +2878,9 @@
                     <button type="button" class="agy-ms-btn ${isCurrent ? 'success' : ''}" data-act="use">
                         ${isCurrent ? '✓ 当前选中' : '选用'}
                     </button>
-                    <button type="button" class="agy-ms-btn" data-act="test">🔌 测试</button>
-                    <button type="button" class="agy-ms-btn" data-act="edit">✏️ 编辑</button>
-                    <button type="button" class="agy-ms-btn danger" data-act="del">🗑️ 删除</button>
+                    <button type="button" class="agy-ms-btn" data-act="test">测试</button>
+                    <button type="button" class="agy-ms-btn" data-act="edit">编辑</button>
+                    <button type="button" class="agy-ms-btn danger" data-act="del">删除</button>
                 </div>
             `;
 
@@ -2736,7 +2913,7 @@
                     renderSavedModelsList(modal);
                 } finally {
                     itemTestBtn.disabled = false;
-                    itemTestBtn.textContent = '🔌 测试';
+                    itemTestBtn.textContent = '测试';
                 }
             });
 
@@ -2745,6 +2922,7 @@
             });
 
             card.querySelector('[data-act="del"]').addEventListener('click', async () => {
+                if (!window.confirm(`删除模型“${m.name}”？同一服务商的其他模型将保留。`)) return;
                 await apiFetch('/delete', {
                     method: 'POST',
                     body: { id: m.id }
@@ -3493,6 +3671,10 @@
             ? preExtractedImages
             : extractComposerImages(composerBox);
 
+        if (activeModel.imagePolicy === 'off' && (images.length || composerBox?.querySelector('[data-testid="input-attachment"] img, img[alt="Image attachment"]'))) {
+            showError('当前模型设为仅文字。请移除图片或切换模型，草稿和附件已保留。');
+            return;
+        }
         const cleanPrompt = stripBridgeMarkers(promptText) || (images.length > 0 ? '[附带截图]' : '');
         if (!cleanPrompt && images.length === 0) return;
 
@@ -4018,7 +4200,15 @@
             e?.stopPropagation?.();
             e?.stopImmediatePropagation?.();
         };
-        if (selectionPending || bridgingOfficial || state.isSendingCustomChat) {
+        if (waitingForRoute()) {
+            blockEvent();
+            showError('正在确认当前会话的模型，消息尚未发送。请稍后重试。');
+            const pendingNotice = document.getElementById('agy-ms-error-notice');
+            if (pendingNotice) pendingNotice.dataset.routing = 'pending';
+            if (!selectionPending) pollRefreshState();
+            return true;
+        }
+        if (bridgingOfficial || state.isSendingCustomChat) {
             blockEvent();
             return true;
         }
@@ -4026,7 +4216,14 @@
         const rawPrompt = stripBridgeMarkers(editorEl ? (editorEl.textContent || '') : '');
         const attachedImages = extractComposerImages(composerBox);
 
-        if (!rawPrompt && attachedImages.length === 0) return false;
+        if (!rawPrompt && attachedImages.length === 0) {
+            if (state.activeMode === 'custom' && composerBox?.querySelector('[data-testid="input-attachment"] img, img[alt="Image attachment"]')) {
+                blockEvent();
+                showError('图片尚未准备好，消息未发送。请稍后重试。');
+                return true;
+            }
+            return false;
+        }
 
         // 仅键盘回车时需要避让原生 / 动作菜单或 @ 上下文菜单；显式点击「发送按钮」不应被菜单误拦。
         if (fromKeyboard && isNativeComposerMenuOpen(editorEl)) return false;
@@ -4216,7 +4413,7 @@
         if (target.closest('[data-agy-custom-item="true"], .agy-ms-effort-submenu')) return;
         const officialOption = target.closest('[data-testid="model-selector-effort-option"], [data-testid="orchestrator-picker-default"]');
         if (!officialOption) return;
-        if (state.activeMode !== 'official') {
+        if (needsOfficialSelection()) {
             selectModel('official');
         }
     }
@@ -4255,7 +4452,8 @@
         if (disposed) return;
         syncRunStatus();
         const notice = document.getElementById('agy-ms-error-notice');
-        if (notice && notice.getAttribute('data-agy-conversation-id') !== getActiveConversationId()) notice.remove();
+        if (notice && (notice.getAttribute('data-agy-conversation-id') !== getActiveConversationId()
+            || (notice.dataset.routing && !waitingForRoute()))) notice.remove();
         for (const cid of deletedConversations) {
             try {
                 if (JSON.parse(localStorage.getItem('agy-ms-pending-deletes') || '[]').includes(cid)) persistNativeDeletion(cid).catch(() => {});
@@ -4295,6 +4493,7 @@
     window.addEventListener('change', onGlobalFileInputChange, true);
 
     let syncTimerScheduled = false;
+    let lastObservedRoute = getActiveConversationId();
     const observer = new MutationObserver(() => {
         if (syncTimerScheduled) return;
         syncTimerScheduled = true;
@@ -4303,6 +4502,11 @@
             syncTimerScheduled = false;
             try {
                 pruneDisconnectedNativeListeners();
+                const route = getActiveConversationId();
+                if (route !== lastObservedRoute) {
+                    lastObservedRoute = route;
+                    if (!selectionPending && !nativeCreation && waitingForRoute()) pollRefreshState();
+                }
                 injectSidebarNavEntry();
                 syncUsageDisplay();
                 if (document.querySelector('div[data-testid="model-selector-panel"]')) {
@@ -4408,6 +4612,7 @@
         hookedLexicalUnregisters.clear();
         observer.disconnect();
         clearInterval(pollTimer);
+        document.querySelectorAll('button[data-agy-routing]').forEach(button => button.removeAttribute('data-agy-routing'));
         document.getElementById('agy-model-manager-backdrop')?.remove();
         document.getElementById('agy-ms-error-notice')?.remove();
         document.querySelectorAll('.agy-ms-image-preview-overlay').forEach(el => { el._agyClose ? el._agyClose() : el.remove(); });

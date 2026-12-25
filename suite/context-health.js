@@ -20,6 +20,7 @@
   let selectedConvId = 'auto';
   let workspacePath = '';
   let refreshSeq = 0;
+  let lastContextKey = '';
   let dataVersion = 0;
   let activeBloatTab = 'rules'; // 'rules' | 'mcp' | 'skills'
   let selectedIgnorePatterns = new Set();
@@ -393,10 +394,26 @@
   }
 
   function detectActiveConversationId() {
-    const cascade = document.querySelector('[data-cascade-id]')?.getAttribute('data-cascade-id');
-    if (cascade) return cascade;
+    if (location.pathname === '/' || !location.pathname) return 'home';
     const match = location.pathname.match(/\/c\/([^/?#]+)/);
-    return match ? match[1] : 'auto';
+    return match?.[1] || document.querySelector('[data-testid="conversation-view"][data-cascade-id]')?.getAttribute('data-cascade-id') || 'auto';
+  }
+
+  function currentModel(cid) {
+    const api = window.__AGY_MODEL_SWITCHER;
+    const state = api?.getState?.();
+    const liveId = cid === 'home' ? api?.getActiveConversationId?.() : cid;
+    if (state?.activeMode === 'custom' && state.bridge?.conversationId === liveId) {
+      const active = state.models?.find(m => m.id === state.activeModelId);
+      if (active) return { model: active.modelId, contextWindow: active.contextWindow };
+    }
+    // Native display names may be localized. Prefer transcript metadata.
+    return {};
+  }
+
+  function activeContextKey() {
+    const cid = detectActiveConversationId();
+    return JSON.stringify([cid, currentModel(cid)]);
   }
 
   function estimateFallbackDomTokens() {
@@ -410,8 +427,11 @@
   }
 
   function buildOfflineFallbackReport() {
-    const estTokens = estimateFallbackDomTokens();
-    const win = 200000;
+    const live = selectedConvId === 'auto';
+    const convId = live ? detectActiveConversationId() : selectedConvId;
+    const active = live ? currentModel(convId) : {};
+    const estTokens = live && convId !== 'home' ? estimateFallbackDomTokens() : 0;
+    const win = active.contextWindow || 200000;
     const pct = Math.round(Math.min(100, (estTokens / win) * 100) * 10) / 10;
     const defaultPatterns = [
       { pattern: 'node_modules/', reasonZh: '前端依赖目录', reasonEn: 'JS dependencies', detectedInWorkspace: false },
@@ -427,9 +447,10 @@
       generatedAt: Date.now(),
       offlineFallback: true,
       context: {
-        convId: detectActiveConversationId(),
+        convId,
         transcriptFound: false,
-        model: text('本地估算', 'Local Estimate'),
+        model: active.model || text('本地估算', 'Local Estimate'),
+        windowSource: active.contextWindow ? 'configured' : 'estimated',
         calibrated: false,
         usedTokens: estTokens,
         cachedTokens: 0,
@@ -533,9 +554,16 @@
     if (typeof options.workspace === 'string') workspacePath = options.workspace.trim();
 
     const seq = ++refreshSeq;
-    const cid = selectedConvId === 'auto' ? detectActiveConversationId() : selectedConvId;
-    const est = estimateFallbackDomTokens();
+    const live = selectedConvId === 'auto';
+    const cid = live ? detectActiveConversationId() : selectedConvId;
+    const est = live && cid !== 'home' ? estimateFallbackDomTokens() : 0;
     const qs = new URLSearchParams();
+    if (live) {
+      lastContextKey = activeContextKey();
+      const active = currentModel(cid);
+      if (active.model) qs.set('model', active.model);
+      if (active.contextWindow) qs.set('contextWindow', String(active.contextWindow));
+    }
     if (cid && cid !== 'auto') qs.set('convId', cid);
     if (workspacePath) qs.set('workspace', workspacePath);
     if (est > 0) qs.set('fallbackEst', String(est));
@@ -547,7 +575,7 @@
       });
       const data = await res.json();
       if (!res.ok || !data.ok || !data.report) throw new Error(data.error || 'Context health unavailable');
-      if (disposed || seq !== refreshSeq) return data.report;
+      if (disposed || seq !== refreshSeq || (live && cid !== detectActiveConversationId())) return data.report;
       report = data.report;
       dataVersion++;
       syncSelectedIgnorePatterns(report);
@@ -557,7 +585,7 @@
     } catch {
       if (disposed || seq !== refreshSeq) return getReport();
       const fb = buildOfflineFallbackReport();
-      if (!report) report = fb;
+      if (!report || report.context?.convId !== cid || live) report = fb;
       dataVersion++;
       syncSelectedIgnorePatterns(report);
       renderAllPills();
@@ -895,7 +923,8 @@
     meterBig.textContent = `${ctx.occupancyPct}%`;
     const meterMeta = document.createElement('div');
     meterMeta.className = 'agy-ch-meter-meta';
-    meterMeta.textContent = `${formatCompact(ctx.usedTokens)} / ${formatCompact(ctx.contextWindow)} tok · ${ctx.model}`;
+    const source = ctx.windowSource === 'configured' ? text('已配置窗口', 'Configured limit') : text('估算窗口', 'Estimated limit');
+    meterMeta.textContent = `${formatCompact(ctx.usedTokens)} / ${formatCompact(ctx.contextWindow)} tok · ${ctx.model} · ${source}`;
     meterTop.append(meterBig, meterMeta);
 
     const progWrap = document.createElement('div');
@@ -1444,6 +1473,12 @@
     if (disposed || mountTimer) return;
     mountTimer = setTimeout(() => {
       mountTimer = null;
+      if (!mockReportOverride && selectedConvId === 'auto' && lastContextKey !== activeContextKey()
+          && window.__agySuiteSettings?.contextHealth !== false) {
+        report = null;
+        dataVersion++;
+        refresh();
+      }
       renderAllPills();
     }, 150);
   }
@@ -1458,6 +1493,12 @@
     document.getElementById('agy-context-health-backdrop')?.remove();
     returnFocus?.focus?.();
     returnFocus = null;
+    if (!disposed && selectedConvId !== 'auto') {
+      selectedConvId = 'auto';
+      report = null;
+      dataVersion++;
+      refresh();
+    }
   }
 
   function open(options = {}) {
@@ -1560,6 +1601,7 @@
   window.addEventListener('resize', hideCacheTooltip);
 
   renderAllPills();
+  scheduleMountPills();
 
   const api = {
     open,

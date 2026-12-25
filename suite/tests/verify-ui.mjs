@@ -636,6 +636,24 @@ try{
     const rCust=custLink.getBoundingClientRect(),rSuite=sbSuite.getBoundingClientRect(),rTs=sbTs.getBoundingClientRect();
     assert(rCust.width>=200&&rSuite.top>=rCust.bottom-1&&rTs.top>rSuite.bottom-1&&rTs.right<=colWrap.getBoundingClientRect().right+2,'sidebar entries stack vertically at full width below Plugins row without horizontal squishing or right-edge clipping');
     colWrap.before(custLink);colWrap.remove();custLink.style.cssText='';
+    const modern=d.createElement('div');
+    modern.dataset.testid='sidebar-navigation-items';
+    modern.appendChild(d.querySelector('[data-testid="new-conversation-button"]'));
+    custLink.replaceWith(modern);
+    await pause(520);
+    const group=modern.querySelector('#agy-suite-sidebar-tools');
+    assert(group?.firstElementChild?.id==='agy-suite-sidebar-button'&&group.children[1]?.id==='agy-sidebar-custom-api-btn'&&group.querySelector('#agy-tstats-sidebar-btn'),'2.43 navigation without Customizations recovers suite, relay and stats');
+    group.firstElementChild.click();await pause(40);
+    assert(!!d.getElementById('agy-suite-center'),'restored sidebar button opens Control Center');
+    w.__agySuite.closeCenter();
+    modern.replaceChildren(modern.firstElementChild);
+    await pause(420);
+    assert(d.querySelectorAll('#agy-suite-sidebar-button').length===1&&modern.querySelector('#agy-sidebar-custom-api-btn'),'React sidebar remount restores a single set of entries');
+    modern.remove();
+    d.dispatchEvent(new w.KeyboardEvent('keydown',{altKey:true,code:'Comma',key:',',bubbles:true,cancelable:true}));
+    assert(!!d.getElementById('agy-suite-center'),'Alt+Comma opens Control Center with the sidebar removed');
+    w.__agySuite.closeCenter();
+    navBar.prepend(modern.firstElementChild,custLink);
     await w.__agySuite.save({api:false,showUsage:false,reverseProxy:false});await pause(60);
 
     // (h) Unified Z-Index layering & single-layer Escape (closing top overlay must never cascade-close lower modals)

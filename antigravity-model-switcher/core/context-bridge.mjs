@@ -373,6 +373,16 @@ export function readSanitizedOfficialTranscript(conversationId, maxTurns = 24) {
     };
 }
 
+// Renderer polling reuses a snapshot until the transcript or relay file changes.
+export function getBridgeRevision(conversationId) {
+    function stamp(file) {
+        if (!file) return '-';
+        const stat = fs.statSync(file, { bigint: true, throwIfNoEntry: false });
+        return stat ? [stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join('.') : '-';
+    }
+    return [conversationId, stamp(getBridgeFilePath(conversationId)), stamp(findTranscriptPath(conversationId))].join(':');
+}
+
 // Only a bridge block present in the official transcript confirms delivery.
 // This also carries local API history into a newly created official conversation.
 function reconcileBridgeReceipt(content, targetCid, stepIndex) {
@@ -528,7 +538,8 @@ export function updateCustomBridgeExchange(conversationId, exchangeId, patch = {
 export function buildUnifiedConversationHistory(conversationId, {
     maxTurns = 20,
     maxCharsPerTurn = 6000,
-    includeImages = true
+    includeImages = true,
+    hydrateExchanges = true
 } = {}) {
     const cid = resolveConversationId(conversationId);
     const official = readSanitizedOfficialTranscript(cid, maxTurns);
@@ -661,7 +672,7 @@ export function buildUnifiedConversationHistory(conversationId, {
     const hydratedExchanges = bridge.exchanges
         .filter(ex => ex && (ex.assistantReply || ex.reasoning))
         .map(ex => {
-            if (Array.isArray(ex.images) && ex.images.length > 0) {
+            if (hydrateExchanges && Array.isArray(ex.images) && ex.images.length > 0) {
                 const hydratedImgs = ex.images
                     .map(img => {
                         const loaded = loadMediaFileAsImageObj(img.filePath || img.dataUrl, img.mediaType);
@@ -764,7 +775,7 @@ export function consumeUnsyncedCustomTurns(conversationId, { markAsSynced = true
     const cid = resolveConversationId(conversationId);
     readSanitizedOfficialTranscript(cid, 1);
     const state = readBridgeState(cid);
-    const unsynced = state.deletedAt ? [] : state.exchanges.filter(e => !e.syncedToOfficial);
+    const unsynced = state.deletedAt ? [] : state.exchanges.filter(e => e && !e.syncedToOfficial && (e.assistantReply || e.reasoning));
 
     if (unsynced.length === 0) {
         return {
@@ -791,7 +802,7 @@ export function consumeUnsyncedCustomTurns(conversationId, { markAsSynced = true
     lines.push('<!-- ANTIGRAVITY_BRIDGE_SYNC_END -->');
 
     if (markAsSynced) {
-        for (const ex of state.exchanges) {
+        for (const ex of unsynced) {
             ex.syncedToOfficial = true;
         }
         writeBridgeState(cid, state);

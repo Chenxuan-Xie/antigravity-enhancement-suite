@@ -24,6 +24,7 @@ import {
     resolveConversationId,
     sanitizeUserContent,
     buildUnifiedConversationHistory,
+    getBridgeRevision,
     appendCustomBridgeExchange,
     updateCustomBridgeExchange,
     consumeUnsyncedCustomTurns,
@@ -321,14 +322,17 @@ export async function handleModelApiRequest(req, res, pathname, searchParams = n
                 lastRendererHeartbeatAt = Date.now();
             }
             const cid = resolveConversationId(searchParams.get('conversationId') || 'auto');
-            const historyInfo = buildUnifiedConversationHistory(cid, { maxTurns: 6 });
+            const revision = getBridgeRevision(cid);
+            const unchanged = searchParams.get('client') === 'renderer' && searchParams.get('bridgeRevision') === revision;
+            const historyInfo = unchanged ? null : buildUnifiedConversationHistory(cid, { maxTurns: 6, includeImages: false });
             sendJson(res, 200, {
                 ok: true,
                 showUsage:suiteSettings.readSettings().showUsage,
                 rendererConnected: isRendererConnected(),
                 ...getSanitizedState(cid),
                 localSessions: listLocalCustomSessions(),
-                bridge: {
+                bridge: unchanged ? null : {
+                    revision,
                     conversationId: historyInfo.conversationId,
                     deletedAt: historyInfo.deletedAt || 0,
                     officialTurnCount: historyInfo.officialTurnCount,
@@ -468,6 +472,9 @@ export async function handleModelApiRequest(req, res, pathname, searchParams = n
                 return true;
             }
 
+            if (rawImages.length && targetModel.imagePolicy === 'off') {
+                throw new Error('该模型已设为仅文字。请移除图片或切换支持图片的模型。');
+            }
             lockConversation(cid);
             const includeHistory = body.includeHistory !== false;
 
@@ -477,7 +484,8 @@ export async function handleModelApiRequest(req, res, pathname, searchParams = n
             if (includeHistory) {
                 const unified = buildUnifiedConversationHistory(cid, {
                     maxTurns: body.maxTurns || 20,
-                    includeImages: true
+                    includeImages: targetModel.imagePolicy === 'recent',
+                    hydrateExchanges: false
                 });
                 messages = [...unified.messages];
                 historyMeta = {
@@ -740,6 +748,9 @@ export async function handleModelApiRequest(req, res, pathname, searchParams = n
                 return true;
             }
 
+            if (rawImages.length && targetModel.imagePolicy === 'off') {
+                throw new Error('该模型已设为仅文字。请移除图片或切换支持图片的模型。');
+            }
             lockConversation(cid);
             const includeHistory = body.includeHistory !== false;
 
@@ -756,7 +767,8 @@ export async function handleModelApiRequest(req, res, pathname, searchParams = n
             if (includeHistory) {
                 const unified = buildUnifiedConversationHistory(cid, {
                     maxTurns: body.maxTurns || 20,
-                    includeImages: true
+                    includeImages: targetModel.imagePolicy === 'recent',
+                    hydrateExchanges: false
                 });
                 messages = [...unified.messages];
                 historyMeta = {

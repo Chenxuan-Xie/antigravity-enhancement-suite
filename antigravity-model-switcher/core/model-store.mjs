@@ -162,6 +162,7 @@ export function sanitizeModelForView(model, includeFullKey = false, provider = n
     providerName,
     isProviderDefault,
     promptCacheRouting,
+    imagePolicy: model.imagePolicy || 'current',
     contextWindow: Number.isInteger(model.contextWindow) && model.contextWindow > 0 ? model.contextWindow : null,
     autoCompactThreshold: Number.isInteger(model.autoCompactThreshold) && model.autoCompactThreshold > 0 ? model.autoCompactThreshold : null,
     reasoningEffort: getReasoningValues(model).includes(model.reasoningEffort) ? model.reasoningEffort : 'default',
@@ -270,6 +271,9 @@ export function upsertModel(input, transaction = null) {
   if (input.promptCacheRouting !== undefined && !VALID_CACHE_ROUTING.includes(input.promptCacheRouting)) {
     throw new Error("不支持的 promptCacheRouting 策略");
   }
+  if (input.imagePolicy !== undefined && !['current', 'recent', 'off'].includes(input.imagePolicy)) {
+    throw new Error("不支持的图片发送方式");
+  }
   const parsedContextWindow = parseOptionalPositiveInt(input.contextWindow, "上下文窗口 (tokens)");
   const parsedCompactThreshold = parseOptionalPositiveInt(input.autoCompactThreshold, "自动压缩阈值 (tokens)");
   if (input.maxTokens !== undefined && (!Number.isInteger(Number(input.maxTokens)) || Number(input.maxTokens) <= 0)) {
@@ -354,6 +358,7 @@ export function upsertModel(input, transaction = null) {
 
   existing.reasoningEffort = reasoningEffort;
   existing.serviceTier = serviceTier;
+  existing.imagePolicy = input.imagePolicy ?? existing.imagePolicy ?? 'current';
   let shared=provider||store.providers.find(p=>p.baseUrl===baseUrl&&p.apiKey===finalApiKey&&p.protocol===protocol);
   if(!shared){shared={id:'prv_'+crypto.randomBytes(6).toString('hex'),name:input.providerName||new URL(baseUrl).host,promptCacheRouting:'auto',defaultModelId:null};store.providers.push(shared);}
   const nextCacheRouting = input.promptCacheRouting !== undefined ? input.promptCacheRouting : (VALID_CACHE_ROUTING.includes(shared.promptCacheRouting) ? shared.promptCacheRouting : 'auto');

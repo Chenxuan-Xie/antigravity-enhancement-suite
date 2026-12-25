@@ -65,6 +65,7 @@ const TOOLS = [
                     enum: ['auto', 'openai', 'openai-responses', 'anthropic'],
                     description: '协议类型：auto（自动识别）、openai（/v1/chat/completions）、openai-responses（/v1/responses）、anthropic（/v1/messages）'
                 },
+                imagePolicy: { type: 'string', enum: ['current', 'recent', 'off'], description: '图片发送方式，默认仅本次附件。recent 允许历史图片，off 禁止图片。' },
                 contextWindow: { type: 'number', description: '可选：模型上下文窗口大小（tokens）' },
                 autoCompactThreshold: { type: 'number', description: '可选：长对话自动压缩阈值（tokens）' },
                 isProviderDefault: { type: 'boolean', description: '可选：是否设为该服务商默认模型（★）' },
@@ -166,7 +167,7 @@ async function handleToolCall(name, args = {}) {
     if (name === 'list_custom_models') {
         const state = getSanitizedState();
         const cid = resolveConversationId(args.conversationId || 'auto');
-        const bridge = buildUnifiedConversationHistory(cid, { maxTurns: 6 });
+        const bridge = buildUnifiedConversationHistory(cid, { maxTurns: 6, includeImages: false, hydrateExchanges: false });
         return {
             ...state,
             bridge: {
@@ -185,6 +186,7 @@ async function handleToolCall(name, args = {}) {
             baseUrl: args.baseUrl,
             apiKey: args.apiKey,
             protocol: args.protocol || 'auto',
+            imagePolicy: args.imagePolicy,
             contextWindow: args.contextWindow,
             autoCompactThreshold: args.autoCompactThreshold,
             isProviderDefault: args.isProviderDefault,
@@ -276,7 +278,9 @@ async function handleToolCall(name, args = {}) {
         const includeHistory = args.includeHistory !== false;
         let messages = [];
         if (includeHistory) {
-            const unified = buildUnifiedConversationHistory(cid, { maxTurns: 20 });
+            const unified = buildUnifiedConversationHistory(cid, {
+                maxTurns: 20, includeImages: target.imagePolicy === 'recent', hydrateExchanges: false
+            });
             messages = [...unified.messages];
         }
         messages.push({ role: 'user', content: String(args.prompt || '') });

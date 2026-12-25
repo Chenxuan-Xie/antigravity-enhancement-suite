@@ -75,15 +75,19 @@ function estimateTokens(raw) {
   return Math.max(1, Math.round(cjk * 0.68 + rest * 0.27));
 }
 
+function validWindow(value) {
+  const n = Number(value);
+  return Number.isInteger(n) && n > 0 && n <= 10000000;
+}
+
 function resolveContextWindow(modelName = '', explicitOverride = null) {
-  const override = Number(explicitOverride);
-  if (Number.isFinite(override) && override >= 4096 && override <= 10000000) {
-    return Math.round(override);
-  }
+  if (validWindow(explicitOverride)) return Number(explicitOverride);
   const lower = String(modelName || '').toLowerCase();
   if (!lower) return 200000;
   if (/\[1m\]|\b1m\b/.test(lower)) return 1000000;
   if (/gemini-(?:4|3|2\.5|2\.0|1\.5)/.test(lower)) return 1000000;
+  if (/^gemini-(?:helium|neon|carbon|hydrogen|argon|pro-orchestrator)\b/.test(lower) ||
+      /^orchestrator\s*\((?:neon|carbon|argon)\)$/.test(lower)) return 1000000;
   if (/claude/.test(lower)) return 200000;
   if (/gpt-5/.test(lower)) return 400000;
   if (/gpt-4|gpt-oss|o1|o3|o4|deepseek/.test(lower)) return 128000;
@@ -339,7 +343,9 @@ function readTranscriptMetrics(convId, options = {}) {
   let targetConvId = '';
   let filePath = '';
 
-  if (convId && convId !== 'auto' && convId !== 'home') {
+  if (convId === 'home') {
+    targetConvId = 'home';
+  } else if (convId && convId !== 'auto') {
     targetConvId = validateConvId(convId);
     filePath = findTranscriptPathForConv(targetConvId, brainDir);
   } else {
@@ -753,11 +759,29 @@ function analyzeBloat(options = {}) {
     collectRuleFilesInDir(path.join(workspaceDir, '.agent', 'rules'), 'workspace', workspaceDir, workspaceDir, rules);
     collectRuleFilesInDir(path.join(workspaceDir, '.gemini', 'rules'), 'workspace', workspaceDir, workspaceDir, rules);
   }
+  const skills = [];
+  if (realGeminiRoot) {
+    const config = resolveContainedRealDir(path.join(realGeminiRoot, 'config'), realGeminiRoot);
+    if (config) {
+      collectSkillsInDir(path.join(config, 'skills'), 'global', config, workspaceDir, skills);
+      const plugins = resolveContainedRealDir(path.join(config, 'plugins'), config);
+      if (plugins) {
+        let entries = [];
+        try { entries = fs.readdirSync(plugins, { withFileTypes: true }); } catch {}
+        for (const entry of entries) {
+          if (!entry.isDirectory() || entry.isSymbolicLink()) continue;
+          const dir = resolveContainedRealDir(path.join(plugins, entry.name), plugins);
+          if (!dir) continue;
+          collectSkillsInDir(path.join(dir, 'skills'), 'global', dir, workspaceDir, skills);
+          collectRuleFilesInDir(path.join(dir, 'rules'), 'global', dir, workspaceDir, rules);
+        }
+      }
+    }
+  }
   rules.sort((a, b) => b.estimatedTokens - a.estimatedTokens);
 
-  // Skills
-  const skills = [];
   if (realAgyRoot) {
+    collectSkillsInDir(path.join(realAgyRoot, 'builtin', 'skills'), 'global', realAgyRoot, workspaceDir, skills);
     collectSkillsInDir(path.join(realAgyRoot, 'skills'), 'global', realAgyRoot, workspaceDir, skills);
   }
   if (workspaceDir) {
@@ -1178,6 +1202,7 @@ function diagnose(options = {}) {
     freshTokens,
     lastOutputTokens,
     contextWindow,
+    windowSource: validWindow(options.contextWindow) ? 'configured' : 'estimated',
     remainingTokens: Math.max(0, contextWindow - usedTokens),
     occupancyPct,
     status,

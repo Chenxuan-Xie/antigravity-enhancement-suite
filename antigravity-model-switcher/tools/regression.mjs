@@ -221,6 +221,122 @@ const runAgent = async (stream, script) => {
 };
 
 try {
+    await check('image policy is scoped to a model, survives edits, and rejects unknown values', async () => {
+        fresh();
+        const a = store.upsertModel({...config('image-a'), imagePolicy:'recent'});
+        const b = store.upsertModel({...config('image-b'), providerId:a.providerId});
+        assert.equal(store.getModelById(b.id).imagePolicy,'current');
+        store.upsertModel({...config('image-a'), id:a.id, name:'renamed'});
+        assert.equal(store.getModelById(a.id).imagePolicy,'recent');
+        assert.throws(() => store.upsertModel({...config(),imagePolicy:'invalid'}),/图片/);
+    });
+
+    for (const stream of [false, true]) {
+        await check((stream ? 'SSE' : 'JSON') + ' applies image policy before upstream calls and retains current attachments', async () => {
+            fresh();
+            const cid = 'media-policy-' + stream;
+            const img = {mediaType:'image/png', dataUrl:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='};
+            bridge.appendCustomBridgeExchange(cid, {userPrompt:'old screenshot', assistantReply:'ok', images:[img]});
+            const save = imagePolicy => store.upsertModel({...config('vision-' + imagePolicy),imagePolicy});
+            const current = save('current'), recent = save('recent'), off = save('off');
+            async function ask(model, images, blocked = false) {
+                const start = requests.length;
+                const body = {conversationId:cid,modelId:model.id,prompt:'describe',images,enableTools:false};
+                const res = await fetch(apiUrl + (stream ? '/chat/stream' : '/chat'), {method:'POST',body:JSON.stringify(body)});
+                const raw = await res.text();
+                if (blocked) {
+                    assert.match(raw,/仅文字/);
+                    assert.equal(res.status,stream ? 200 : 400);
+                    assert.equal(requests.length,start);
+                    return;
+                }
+                assert.ok(stream ? raw.includes('event: done') : JSON.parse(raw).ok,raw.slice(0,250));
+                assert.ok(requests.length > start);
+                return requests.at(-1).body.messages.flatMap(m=>Array.isArray(m.content)?m.content:[]).filter(p=>p.type==='image_url').length;
+            }
+            await ask(off,[img],true);
+            assert.equal(bridge.readBridgeState(cid).exchanges.length,1);
+            assert.equal(await ask(current,[]),0);
+            assert.equal(await ask(off,[]),0);
+            assert.equal(await ask(recent,[]),1);
+            assert.equal(await ask(current,[img]),1);
+        });
+    }
+
+    await check('receipt and UI agree on interrupted turns without output', async () => {
+        const cid = 'sync-mixed-turns';
+        bridge.appendCustomBridgeExchange(cid,{userPrompt:'failed prompt',completionStatus:'incomplete'});
+        bridge.appendCustomBridgeExchange(cid,{userPrompt:'answered prompt',assistantReply:'ok'});
+        const count = bridge.buildUnifiedConversationHistory(cid).unsyncedCustomCount;
+        const receipt = bridge.consumeUnsyncedCustomTurns(cid);
+        assert.equal(count,1);
+        assert.equal(receipt.count,count);
+        assert.doesNotMatch(receipt.bridgeBlock,/failed prompt/);
+        assert.equal(bridge.readBridgeState(cid).exchanges[0].syncedToOfficial,false);
+    });
+
+    await check('unchanged renderer polls skip snapshots and invalidate on bridge, transcript and conversation changes', async () => {
+        fresh();
+        const cid='snapshot-regression';
+        const poll = async (id,rev='') => (await callApi('?'+new URLSearchParams({client:'renderer',conversationId:id,bridgeRevision:rev}))).data;
+        bridge.appendCustomBridgeExchange(cid,{userPrompt:'prompt',assistantReply:'response '.repeat(12000)});
+        const first=await poll(cid);
+        assert.ok(first.bridge.revision);
+        const again=await poll(cid,first.bridge.revision);
+        assert.equal(again.bridge,null);
+        assert.ok(Array.isArray(again.models));
+        assert.ok(JSON.stringify(again).length < JSON.stringify(first).length / 10);
+        console.log('Snapshot bytes (full / unchanged):',Buffer.byteLength(JSON.stringify(first)),Buffer.byteLength(JSON.stringify(again)));
+        assert.ok((await poll('snapshot-elsewhere',first.bridge.revision)).bridge);
+        const file=path.join(process.env.AGY_MODEL_BRAIN_DIR,cid,'.system_generated','logs','transcript.jsonl');
+        fs.mkdirSync(path.dirname(file),{recursive:true});
+        fs.writeFileSync(file,'{}\n');
+        const next=await poll(cid,first.bridge.revision);
+        assert.notEqual(next.bridge.revision,first.bridge.revision);
+        bridge.clearBridgeState(cid);
+        const cleared=await poll(cid,next.bridge.revision);
+        assert.equal(cleared.bridge.exchanges.length,0);
+        assert.ok((await callApi('?conversationId='+cid)).data.bridge);
+    });
+
+    await check('pending selections block both native sends and honor a subsequent official click', async () => {
+        const vm = await import('node:vm');
+        const src = fs.readFileSync(new URL('../core/chat-injector.js',import.meta.url),'utf8');
+        function section(begin,end) {
+            const i=src.indexOf(begin), j=src.indexOf(end,i+1);
+            assert.ok(i>=0 && j>i,begin);
+            return src.slice(i,j);
+        }
+        const state={models:[{id:'relay'}],activeMode:'official',bridge:{conversationId:'first-id'}};
+        let cid='first-id', sent=0, resolveSelection;
+        class Element { closest(selector){return selector.includes('model-selector-effort-option')?this:null;} }
+        const env = { state, Element, selectionPending:false, selectionQueue:Promise.resolve(), pendingOfficialConversation:null,
+            disposed:false, replayingOfficial:false, nativeCreation:null, selectionSequence:0, nativeAdapterCleanups:[],
+            getActiveConversationId:()=>cid, document:{querySelector:()=>null}, syncAllUI(){}, syncComposerFooterUI(){},
+            refreshState(){},showError:assert.fail,apiFetch:(_url,{body})=>body.mode==='official'
+                ? Promise.resolve({ok:true,state:{activeMode:'official'}}) : new Promise(resolve=>{resolveSelection=resolve;}) };
+        vm.runInNewContext(section('function extractNativeRequestText','const nativeListenerCleanups')+
+            section('function getActiveModelObj','async function apiFetch')+section('async function selectModel','async function refreshState')+
+            section('function onOfficialPortalItemClick','function syncUsageDisplay'),env);
+        const target={render:{sendMessage(){sent++;}},service:{sendUserCascadeMessage(){sent++;}}};
+        env.adaptNativeSendService(target);
+        const first=env.selectModel('custom','relay');
+        await assert.rejects(target.render.sendMessage({}),/未发送/);
+        await assert.rejects(target.service.sendUserCascadeMessage({}),/未发送/);
+        env.onOfficialPortalItemClick({target:new Element()});
+        env.onOfficialPortalItemClick({target:new Element()});
+        assert.equal(env.selectionSequence,2);
+        resolveSelection({ok:true,state:{activeMode:'custom',activeModelId:'relay'}});
+        await first; await until(() => !env.selectionPending);
+        assert.equal(state.activeMode,'official');
+        assert.equal(sent,0);
+        await target.render.sendMessage({});
+        assert.equal(sent,1);
+        cid='second-id';
+        await assert.rejects(target.render.sendMessage({}),/未发送/);
+        assert.equal(sent,1);
+    });
+
     await check('model selection is scoped to each conversation', async () => {
         fresh();
         const first = store.upsertModel(config('per-conversation-a'));
