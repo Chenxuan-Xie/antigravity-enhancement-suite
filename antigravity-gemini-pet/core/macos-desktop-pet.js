@@ -59,19 +59,20 @@ function clampOriginToScreens(x, y, width, height) {
 }
 
 function computeWindowDims(opts) {
-  var sizePx = Math.max(64, Math.min(180, Math.round(Number(opts && opts.sizePx) || 96)));
+  var sizePx = Math.max(64, Math.min(320, Math.round(Number(opts && opts.sizePx) || 96)));
   var showBubbles = !opts || opts.showBubbles !== false;
-  // 预留 16:9 宽画幅动画宽度，防止 WebGL 宽幅动作被窗口裁切
-  var wideWidth = Math.ceil(sizePx * 1.8) + 28;
+  // 预留 16:9 宽画幅动画宽度与高度，防止 WebGL 宽幅动作被窗口裁切
+  var wideWidth = Math.ceil(sizePx * 2.42) + 28;
+  var wideHeight = Math.ceil(sizePx * 1.36);
   if (showBubbles) {
     return {
-      width: Math.max(250, sizePx + 148, wideWidth),
-      height: sizePx + 114,
+      width: Math.max(280, sizePx + 160, wideWidth),
+      height: Math.max(wideHeight, sizePx + 114),
     };
   }
   return {
-    width: Math.max(120, wideWidth),
-    height: Math.max(120, sizePx + 42),
+    width: Math.max(160, wideWidth),
+    height: Math.max(150, wideHeight),
   };
 }
 
