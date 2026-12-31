@@ -1,0 +1,77 @@
+name: Bug report
+description: Report a reproducible problem with the enhancement suite
+title: "[Bug]: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please remove account emails, OAuth codes, API keys, tokens, cookies, and full credential files before submitting.
+  - type: input
+    id: suite-version
+    attributes:
+      label: Suite version
+      description: The release tag or commit shown by the installer.
+      placeholder: v2.43.2
+    validations:
+      required: true
+  - type: input
+    id: antigravity-version
+    attributes:
+      label: Antigravity version
+      placeholder: 2.43.1
+    validations:
+      required: true
+  - type: dropdown
+    id: operating-system
+    attributes:
+      label: Operating system
+      options:
+        - Windows 11
+        - Windows 10
+        - macOS Apple Silicon
+        - macOS Intel
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: installation
+    attributes:
+      label: Installation method
+      options:
+        - Windows release zip
+        - macOS release tar.gz
+        - Online installer
+        - Local development checkout
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Reproduction steps
+      description: Include the smallest sequence that reproduces the problem.
+      placeholder: |
+        1. Enable ...
+        2. Open ...
+        3. Click ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: Include the exact error text and a short, redacted log excerpt when available.
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostic details
+      description: Paste only redacted output from Network Doctor or relevant regression checks. Never include credentials.
+      render: text
