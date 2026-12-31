@@ -1,4 +1,4 @@
-(()=>{if(window.__agyRendererBundleId==="62226bd0989074068df2e2f7b6ce104199816e3be1948be42d6a474f165d6251"&&window.__agySuite)return;if(window.__AGY_MODEL_SWITCHER?.getState().isSendingCustomChat)return;
+(()=>{if(window.__agyRendererBundleId==="0c46fc10591781d911b1c129530048be556be63aba756f9f2ea8431fac53f721"&&window.__agySuite)return;if(window.__AGY_MODEL_SWITCHER?.getState().isSendingCustomChat)return;
 window.__agySuiteModules={i18n:function(){
 '__ANTIGRAVITY_CHINESE_LOCALIZATION_START__';
 (() => {
@@ -31427,6 +31427,11 @@ window.__agySuiteModules.commandPalette=function(){
     'commandPalette',
   ];
   const BACKGROUND_KEYS = ['showOutlinePill', 'showQuota', 'showUsage', 'quotaReminder', 'guardian'];
+  const TRANSFER_SAFE_KEYS = new Set([
+    ...Object.keys(labels),
+    ...LOCAL_APPEARANCE_KEYS,
+    'installedModules',
+  ]);
 
   const DEFAULT_ON_KEYS = new Set([
     'outline',
@@ -31458,6 +31463,81 @@ window.__agySuiteModules.commandPalette=function(){
   function isSwitchChecked(key, val) {
     if (DEFAULT_ON_KEYS.has(key)) return val !== false;
     return Boolean(val);
+  }
+
+  function buildTransferSettings(source = settings) {
+    const out = {};
+    for (const key of TRANSFER_SAFE_KEYS) {
+      if (!Object.prototype.hasOwnProperty.call(source || {}, key)) continue;
+      const value = source[key];
+      if (key === 'installedModules') {
+        out[key] = value === null ? null : Array.isArray(value) ? value.filter((id) => labels[id]) : null;
+      } else if (typeof value === 'boolean' || ['themeMode', 'replyFont', 'replySize', 'readingWidth'].includes(key)) {
+        out[key] = value;
+      }
+    }
+    return out;
+  }
+
+  function setTransferStatus(message, isError = false) {
+    statusMessage = message;
+    statusError = isError;
+    renderCenter(false);
+  }
+
+  function exportSettingsFile() {
+    const payload = {
+      format: 'antigravity-enhancement-suite-settings',
+      schemaVersion: 1,
+      exportedAt: new Date().toISOString(),
+      settings: buildTransferSettings(),
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2) + '\n'], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+    link.href = url;
+    link.download = `antigravity-suite-settings-${stamp}.json`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 0);
+    setTransferStatus(text('已导出设置（不含账号、密钥和聊天记录）', 'Settings exported without accounts, keys or chat history'));
+  }
+
+  async function importSettingsFile(file) {
+    if (Number.isFinite(file?.size) && file.size > 512 * 1024) {
+      throw Error(text('设置文件过大，最大支持 512 KB', 'The settings file is too large. Maximum size is 512 KB'));
+    }
+    const raw = await file.text();
+    const payload = JSON.parse(raw);
+    if (!payload || payload.format !== 'antigravity-enhancement-suite-settings' || payload.schemaVersion !== 1) {
+      throw Error(text('这不是可识别的套件设置文件', 'This is not a recognized suite settings file'));
+    }
+    if (!payload.settings || typeof payload.settings !== 'object' || Array.isArray(payload.settings)) {
+      throw Error(text('设置文件内容无效', 'The settings file is invalid'));
+    }
+    const patch = {};
+    for (const key of TRANSFER_SAFE_KEYS) {
+      if (!Object.prototype.hasOwnProperty.call(payload.settings, key)) continue;
+      const value = payload.settings[key];
+      if (key === 'installedModules') {
+        if (value === null) patch[key] = null;
+        else if (Array.isArray(value)) patch[key] = value.filter((id) => labels[id]);
+      } else if (typeof value === 'boolean' || ['themeMode', 'replyFont', 'replySize', 'readingWidth'].includes(key)) {
+        patch[key] = value;
+      }
+    }
+    if (!Object.keys(patch).length) throw Error(text('设置文件没有可导入的内容', 'The settings file has no importable settings'));
+    const risky = ['guardian', 'reverseProxy'].filter((key) => patch[key] === true);
+    if (risky.length && !window.confirm(text(
+      '该文件会开启更新自愈守护或本地反代，请确认这是你想要的设置。账号和密钥不会被导入。',
+      'This file enables update recovery or the local reverse proxy. Confirm if that is intended. Accounts and keys are never imported.'
+    ))) return;
+    await save(patch);
+    const applied = Object.entries(patch).every(([key, value]) => JSON.stringify(settings?.[key]) === JSON.stringify(value));
+    if (!applied && !statusNetworkError) throw Error(text('设置未能应用，请检查后台服务状态', 'Settings could not be applied. Check the local service status'));
+    setTransferStatus(statusNetworkError
+      ? text('设置已应用到当前界面，后台恢复后会自动同步', 'Settings applied to this view and will sync when the local service reconnects')
+      : text('设置已导入并保存', 'Settings imported and saved'));
   }
 
   const style = document.createElement('style');
@@ -31505,6 +31585,11 @@ window.__agySuiteModules.commandPalette=function(){
     #agy-suite-center .suite-form{padding:4px 14px;border:1px solid #8882;border-radius:13px}
     #agy-suite-center .suite-form .suite-row{padding:10px 0}
     #agy-suite-center .suite-form .suite-row+.suite-row{border-top:1px solid #8881}
+    #agy-suite-center .agy-suite-transfer-row{align-items:flex-start}
+    #agy-suite-center .agy-suite-transfer-actions{display:flex;gap:6px;flex-shrink:0}
+    #agy-suite-center .agy-suite-transfer-btn{border:1px solid #8884;border-radius:8px;background:rgba(136,136,136,.08);color:inherit;padding:6px 9px;font:600 11px/1.2 system-ui,sans-serif;cursor:pointer;white-space:nowrap}
+    #agy-suite-center .agy-suite-transfer-btn:hover,#agy-suite-center .agy-suite-transfer-btn:focus-visible{background:rgba(217,119,87,.12);border-color:rgba(217,119,87,.48);color:#D97757;outline:none}
+    :is(body.theme-dark,html.dark) #agy-suite-center .agy-suite-transfer-btn{background:rgba(255,255,255,.06);border-color:rgba(236,233,226,.16)}
     #agy-suite-center input[type=checkbox]{appearance:none;width:38px;height:22px;border-radius:12px;background:#8887;cursor:pointer;position:relative;flex-shrink:0;transition:background .15s}
     #agy-suite-center input[type=checkbox]:after{content:'';position:absolute;width:16px;height:16px;left:3px;top:3px;background:#fff;border-radius:50%;transition:left .15s}
     #agy-suite-center input[type=checkbox]:checked{background:#bd684b}
@@ -32281,6 +32366,44 @@ window.__agySuiteModules.commandPalette=function(){
     for (const key of WORKBENCH_KEYS) workbenchSection.appendChild(buildSwitchRow(key, true));
     for (const key of BACKGROUND_KEYS) backgroundSection.appendChild(buildSwitchRow(key, false));
 
+    const transferRow = document.createElement('div');
+    transferRow.className = 'suite-row agy-suite-transfer-row';
+    const transferLabel = document.createElement('span');
+    transferLabel.textContent = text('配置迁移与备份', 'Settings transfer & backup');
+    const transferDesc = document.createElement('small');
+    transferDesc.className = 'suite-description';
+    transferDesc.textContent = text('只包含套件偏好与开关，不包含账号、密钥、聊天记录，也不会安装模块文件', 'Preferences and switches only. Accounts, keys and chat history are excluded. Module files are not installed');
+    transferLabel.appendChild(transferDesc);
+    const transferActions = document.createElement('div');
+    transferActions.className = 'agy-suite-transfer-actions';
+    const exportBtn = document.createElement('button');
+    exportBtn.type = 'button';
+    exportBtn.className = 'agy-suite-transfer-btn';
+    exportBtn.textContent = text('导出', 'Export');
+    exportBtn.onclick = exportSettingsFile;
+    const importBtn = document.createElement('button');
+    importBtn.type = 'button';
+    importBtn.className = 'agy-suite-transfer-btn';
+    importBtn.textContent = text('导入', 'Import');
+    const fileInput = document.createElement('input');
+    fileInput.type = 'file';
+    fileInput.accept = 'application/json,.json';
+    fileInput.hidden = true;
+    importBtn.onclick = () => fileInput.click();
+    fileInput.onchange = async () => {
+      const file = fileInput.files?.[0];
+      fileInput.value = '';
+      if (!file) return;
+      try {
+        await importSettingsFile(file);
+      } catch (error) {
+        setTransferStatus(error?.message || text('设置导入失败', 'Settings import failed'), true);
+      }
+    };
+    transferActions.append(exportBtn, importBtn, fileInput);
+    transferRow.append(transferLabel, transferActions);
+    backgroundSection.appendChild(transferRow);
+
     const skinInstalled = isModuleInstalled('skin', settings);
     for (const [key, cn, en, selectOptions] of [
       [
@@ -32873,4 +32996,4 @@ if(!window.__agyReverseProxy&&window.__agySuiteModules?.reverseProxy&&(!Array.is
 
 if(!window.__agyCommandPalette&&window.__agySuiteSettings?.commandPalette!==false&&window.__agySuiteModules?.commandPalette&&(!Array.isArray(window.__agySuiteSettings?.installedModules)||window.__agySuiteSettings.installedModules.includes('commandPalette'))){window.__agySuiteModules.commandPalette();}
 
-window.__agyRendererBundleId="62226bd0989074068df2e2f7b6ce104199816e3be1948be42d6a474f165d6251";})();
+window.__agyRendererBundleId="0c46fc10591781d911b1c129530048be556be63aba756f9f2ea8431fac53f721";})();
