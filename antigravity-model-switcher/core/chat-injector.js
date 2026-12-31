@@ -811,9 +811,14 @@
         return false;
     }
 
-    // 路由以当前会话为准。选择写入或导航刷新期间，原生发送入口也要暂停。
+    // 路由以当前会话为准。只有中转模式需要等待 bridge 跟上当前会话。
+    // 官方模式没有本地 bridge 记录。新建对话时原生会先把首页切到 /c/<id>，
+    // 如果仍要求 bridge.conversationId 相等，会把首条官方消息误判为“正在切换”，
+    // 原生已经创建的空会话也会因此残留。
     function waitingForRoute() {
-        return selectionPending || (state.models.length > 0 && state.bridge?.conversationId !== getActiveConversationId());
+        return selectionPending ||
+            (state.activeMode === 'custom' && state.models.length > 0 &&
+                state.bridge?.conversationId !== getActiveConversationId());
     }
 
     function needsOfficialSelection() {

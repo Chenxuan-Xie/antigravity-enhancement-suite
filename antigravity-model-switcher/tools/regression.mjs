@@ -333,8 +333,13 @@ try {
         await target.render.sendMessage({});
         assert.equal(sent,1);
         cid='second-id';
+        // Native creates /c/<id> before sending the first official message.
+        // An absent relay bridge on that fresh route must not block it.
+        await target.render.sendMessage({});
+        assert.equal(sent,2);
+        state.activeMode='custom';
         await assert.rejects(target.render.sendMessage({}),/未发送/);
-        assert.equal(sent,1);
+        assert.equal(sent,2);
     });
 
     await check('model selection is scoped to each conversation', async () => {

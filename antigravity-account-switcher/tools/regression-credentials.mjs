@@ -14,6 +14,7 @@ const {
   credentialTargets,
   credentialScopeForAccount,
   oauthAudienceForAccount,
+  extractOfficialOAuthClients,
   getAntigravityClientUserAgent,
   inferQuotaWindow,
   buildGeminiQuotaGroup,
@@ -40,6 +41,18 @@ assert.equal(credentialScopeForAccount({ credential_scope: 'u-saved-scope' }), '
 assert.equal(oauthAudienceForAccount({ id_token: `header.${payload}.signature` }), '');
 const audPayload = Buffer.from(JSON.stringify({ aud: '1071006060591-fixture.apps.googleusercontent.com' })).toString('base64url');
 assert.equal(oauthAudienceForAccount({ id_token: `header.${audPayload}.signature` }), '1071006060591-fixture.apps.googleusercontent.com');
+const oauthClientIdA = '1071006060591-' + 'a'.repeat(32) + '.apps.googleusercontent.com';
+const oauthClientIdB = '1234567890123-' + 'b'.repeat(32) + '.apps.googleusercontent.com';
+const oauthClientSecretA = 'GOCSPX-' + 'a'.repeat(28);
+const oauthClientSecretB = 'GOCSPX-' + 'b'.repeat(28);
+const oauthFixture = [oauthClientIdA, oauthClientIdB, oauthClientSecretA, oauthClientSecretB, oauthClientSecretA].join(' ');
+const oauthCandidates = extractOfficialOAuthClients(oauthFixture);
+assert.equal(oauthCandidates.length, 4);
+assert.deepEqual([...new Set(oauthCandidates.map((client) => client.clientId))].sort(), [
+  oauthClientIdA,
+  oauthClientIdB
+].sort());
+assert.equal(new Set(oauthCandidates.map((client) => client.clientSecret)).size, 2);
 
 const nowMs = Date.parse('2026-11-18T05:00:00Z');
 assert.equal(inferQuotaWindow('2026-11-18T09:30:00Z', '', nowMs), '5h');
@@ -155,4 +168,4 @@ assert.match(classifyRefreshError('HTTP 400: {"error":"invalid_grant"}'), /inval
 assert.match(classifyRefreshError('HTTP 401: unauthorized_client'), /OAuth/);
 
 fs.rmSync(root, { recursive: true, force: true });
-console.log('22 credential, hot-switch v2 & Gemini weekly/5h quota checks passed.');
+console.log('26 credential, OAuth candidate, hot-switch v2 & Gemini weekly/5h quota checks passed.');

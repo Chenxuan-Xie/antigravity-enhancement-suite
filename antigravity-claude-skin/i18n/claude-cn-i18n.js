@@ -1,4 +1,4 @@
-(()=>{if(window.__agyRendererBundleId==="4f3b70124dc09c4e27e5a0b5068e08adf0de3f73d35ede22bb8b3ecf2be27a77"&&window.__agySuite)return;if(window.__AGY_MODEL_SWITCHER?.getState().isSendingCustomChat)return;
+(()=>{if(window.__agyRendererBundleId==="62226bd0989074068df2e2f7b6ce104199816e3be1948be42d6a474f165d6251"&&window.__agySuite)return;if(window.__AGY_MODEL_SWITCHER?.getState().isSendingCustomChat)return;
 window.__agySuiteModules={i18n:function(){
 '__ANTIGRAVITY_CHINESE_LOCALIZATION_START__';
 (() => {
@@ -6488,9 +6488,14 @@ window.__agySuiteModules.api=function(){
         return false;
     }
 
-    // 路由以当前会话为准。选择写入或导航刷新期间，原生发送入口也要暂停。
+    // 路由以当前会话为准。只有中转模式需要等待 bridge 跟上当前会话。
+    // 官方模式没有本地 bridge 记录。新建对话时原生会先把首页切到 /c/<id>，
+    // 如果仍要求 bridge.conversationId 相等，会把首条官方消息误判为“正在切换”，
+    // 原生已经创建的空会话也会因此残留。
     function waitingForRoute() {
-        return selectionPending || (state.models.length > 0 && state.bridge?.conversationId !== getActiveConversationId());
+        return selectionPending ||
+            (state.activeMode === 'custom' && state.models.length > 0 &&
+                state.bridge?.conversationId !== getActiveConversationId());
     }
 
     function needsOfficialSelection() {
@@ -32868,4 +32873,4 @@ if(!window.__agyReverseProxy&&window.__agySuiteModules?.reverseProxy&&(!Array.is
 
 if(!window.__agyCommandPalette&&window.__agySuiteSettings?.commandPalette!==false&&window.__agySuiteModules?.commandPalette&&(!Array.isArray(window.__agySuiteSettings?.installedModules)||window.__agySuiteSettings.installedModules.includes('commandPalette'))){window.__agySuiteModules.commandPalette();}
 
-window.__agyRendererBundleId="4f3b70124dc09c4e27e5a0b5068e08adf0de3f73d35ede22bb8b3ecf2be27a77";})();
+window.__agyRendererBundleId="62226bd0989074068df2e2f7b6ce104199816e3be1948be42d6a474f165d6251";})();

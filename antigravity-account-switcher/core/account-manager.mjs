@@ -88,6 +88,7 @@ const requireCjs = createRequire(import.meta.url);
 // Dynamically resolve OAuth 2.0 Client Config from env or local Antigravity installation (zero hardcoded secrets in repo)
 let cachedOAuthClients = null;
 let cachedClientUserAgent = "";
+const verifiedOAuthClientSecrets = new Map();
 
 export function getAntigravityClientUserAgent() {
   if (cachedClientUserAgent) return cachedClientUserAgent;
@@ -106,6 +107,16 @@ export function getAntigravityClientUserAgent() {
   return cachedClientUserAgent;
 }
 
+export function extractOfficialOAuthClients(content) {
+  const source = String(content || "");
+  // Client IDs and secrets are emitted from separate Go constant pools. Their
+  // textual order is not a stable pairing, so keep every candidate combination
+  // and verify the pair against Google's token endpoint when it is used.
+  const clientIds = [...new Set(source.match(/\d{12,16}-[a-z0-9]{32}\.apps\.googleusercontent\.com/g) || [])];
+  const clientSecrets = [...new Set(source.match(/GOCSPX-[A-Za-z0-9_-]{28}/g) || [])];
+  return clientIds.flatMap((clientId) => clientSecrets.map((clientSecret) => ({ clientId, clientSecret })));
+}
+
 function readOfficialOAuthClients() {
   if (cachedOAuthClients) return cachedOAuthClients;
   if (process.env.AGY_OAUTH_CLIENT_ID && process.env.AGY_OAUTH_CLIENT_SECRET) {
@@ -121,13 +132,9 @@ function readOfficialOAuthClients() {
     const lsBin = resolveLanguageServerBin(resourcesDir);
     if (fs.existsSync(lsBin)) {
       const content = fs.readFileSync(lsBin, "latin1");
-      // Antigravity 2.28 carries multiple OAuth clients (legacy and current);
+      // Antigravity 2.28 carries multiple OAuth clients (legacy and current).
       // 13-digit project numbers must not be truncated to 12 digits.
-      const clientIds = [...new Set(content.match(/\d{12,16}-[a-z0-9]{32}\.apps\.googleusercontent\.com/g) || [])];
-      const clientSecrets = [...new Set(content.match(/GOCSPX-[A-Za-z0-9_-]{28}/g) || [])];
-      const clients = clientIds
-        .map((clientId, index) => ({ clientId, clientSecret: clientSecrets[index] || "" }))
-        .filter((client) => client.clientSecret);
+      const clients = extractOfficialOAuthClients(content);
       if (clients.length > 0) {
         cachedOAuthClients = clients;
         return cachedOAuthClients;
@@ -579,11 +586,15 @@ export async function refreshGoogleToken(refreshToken, accountOrAudience = "") {
   const ordered = [];
   const seen = new Set();
   const add = (client) => {
-    if (!client || seen.has(client.clientId)) return;
-    seen.add(client.clientId);
+    if (!client || !client.clientId || !client.clientSecret) return;
+    const key = client.clientId + "\u0000" + client.clientSecret;
+    if (seen.has(key)) return;
+    seen.add(key);
     ordered.push(client);
   };
-  add(getOfficialOAuthClient(hintedAudience));
+  const preferred = getOfficialOAuthClient(hintedAudience);
+  const preferredSecret = verifiedOAuthClientSecrets.get(preferred.clientId);
+  add(preferredSecret ? { clientId: preferred.clientId, clientSecret: preferredSecret } : preferred);
   for (const client of clients) add(client);
 
   let lastError = null;
@@ -604,6 +615,7 @@ export async function refreshGoogleToken(refreshToken, accountOrAudience = "") {
     });
 
     if (res.status === 200 && res.json && res.json.access_token) {
+      verifiedOAuthClientSecrets.set(clientId, clientSecret);
       const expiresIn = Number(res.json.expires_in || 3599);
       const expiryIso = new Date(Date.now() + expiresIn * 1000).toISOString();
       return {
@@ -618,7 +630,7 @@ export async function refreshGoogleToken(refreshToken, accountOrAudience = "") {
     lastError = `Token 刷新失败 (HTTP ${res.status}): ${res.text.slice(0, 240)}`;
     // A refresh token is bound to the OAuth client that issued it. If this
     // client does not match, try the other Antigravity clients in the binary.
-    if (!/unauthorized_client/i.test(String(res.text || ""))) break;
+    if (!/unauthorized_client|invalid_client/i.test(String(res.text || ""))) break;
   }
   throw new Error(lastError || "Token 刷新失败：没有可用的 OAuth 客户端");
 }
@@ -626,47 +638,64 @@ export async function refreshGoogleToken(refreshToken, accountOrAudience = "") {
 /**
  * Exchange authorization code for tokens
  */
-export async function exchangeCodeForTokens(code, redirectUri) {
-  const { clientId, clientSecret } = getOfficialOAuthClient();
-  const params = new URLSearchParams({
-    client_id: clientId,
-    client_secret: clientSecret,
-    code,
-    redirect_uri: redirectUri,
-    grant_type: "authorization_code",
-  });
+export async function exchangeCodeForTokens(code, redirectUri, clientIdHint = '') {
+  const clients = readOfficialOAuthClients();
+  const hinted = String(clientIdHint || '').trim();
+  const ordered = [];
+  const seen = new Set();
+  const add = (client) => {
+    if (!client || !client.clientId || !client.clientSecret) return;
+    const key = client.clientId + "\u0000" + client.clientSecret;
+    if (seen.has(key)) return;
+    seen.add(key);
+    ordered.push(client);
+  };
+  if (hinted) {
+    const preferredSecret = verifiedOAuthClientSecrets.get(hinted);
+    if (preferredSecret) add({ clientId: hinted, clientSecret: preferredSecret });
+    for (const client of clients) if (client.clientId === hinted) add(client);
+  }
+  for (const client of clients) add(client);
 
-  const res = await httpsRequestJson(OAUTH_TOKEN_URL, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/x-www-form-urlencoded",
-    },
-    body: params.toString(),
-  });
+  let lastError = null;
+  for (const { clientId, clientSecret } of ordered) {
+    const params = new URLSearchParams({
+      client_id: clientId,
+      client_secret: clientSecret,
+      code,
+      redirect_uri: redirectUri,
+      grant_type: 'authorization_code',
+    });
+    const res = await httpsRequestJson(OAUTH_TOKEN_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: params.toString(),
+    });
+    if (res.status === 200 && res.json && res.json.access_token) {
+      verifiedOAuthClientSecrets.set(clientId, clientSecret);
+      return finishOAuthTokenResponse(res.json);
+    }
+    lastError = '授权码换取 Token 失败 (HTTP ' + res.status + '): ' + res.text.slice(0, 240);
+    if (!/unauthorized_client|invalid_client/i.test(String(res.text || ''))) break;
+  }
+  throw new Error(lastError || '授权码换取 Token 失败：没有可用的 OAuth 客户端');
+}
 
-  if (res.status !== 200 || !res.json || !res.json.access_token) {
+function finishOAuthTokenResponse(tokenJson) {
+  if (!tokenJson.refresh_token) {
     throw new Error(
-      `授权码换取 Token 失败 (HTTP ${res.status}): ${res.text.slice(0, 240)}`
+      'Google 未返回 refresh_token，请在授权页面确保勾选同意离线访问权限后再试。'
     );
   }
-
-  if (!res.json.refresh_token) {
-    throw new Error(
-      "Google 未返回 refresh_token，请在授权页面确保勾选同意离线访问权限后再试。"
-    );
-  }
-
-  const expiresIn = Number(res.json.expires_in || 3599);
+  const expiresIn = Number(tokenJson.expires_in || 3599);
   const expiryIso = new Date(Date.now() + expiresIn * 1000).toISOString();
-
   return {
-    access_token: res.json.access_token,
-    refresh_token: res.json.refresh_token,
-    id_token: res.json.id_token || "",
+    access_token: tokenJson.access_token,
+    refresh_token: tokenJson.refresh_token,
+    id_token: tokenJson.id_token || '',
     expiry: expiryIso,
   };
 }
-
 /**
  * Fetch Google UserInfo using access_token
  */
@@ -1285,7 +1314,7 @@ export async function startOAuthAddAccountFlow(options = {}) {
         }
 
         if (flow) flow.status = "exchanging";
-        const tokens = await exchangeCodeForTokens(code, flow.redirectUri);
+        const tokens = await exchangeCodeForTokens(code, flow.redirectUri, flow.clientId);
         const claims = decodeJwtPayload(tokens.id_token);
         let email = (claims && claims.email) || "";
         let name = (claims && claims.name) || "";
@@ -1373,6 +1402,7 @@ export async function startOAuthAddAccountFlow(options = {}) {
         state,
         port,
         redirectUri,
+        clientId,
         authUrl,
         customLabel,
         status: "waiting",
@@ -1446,7 +1476,7 @@ export async function completeOAuthManually(codeOrUrl, customLabel = "") {
     throw new Error("未能从输入中解析出授权码 (code)");
   }
 
-  const tokens = await exchangeCodeForTokens(code, activeOAuthFlow.redirectUri);
+  const tokens = await exchangeCodeForTokens(code, activeOAuthFlow.redirectUri, activeOAuthFlow.clientId);
   const claims = decodeJwtPayload(tokens.id_token);
   let email = (claims && claims.email) || "";
   let name = (claims && claims.name) || "";
