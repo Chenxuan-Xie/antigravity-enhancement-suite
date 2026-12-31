@@ -200,11 +200,22 @@ try {
     });
     check(
       normResp.inputTokens === 1000 &&
+        normResp.freshInputTokens === 400 &&
         normResp.cacheReadTokens === 600 &&
+        normResp.cacheableInputTokens === 1000 &&
+        normResp.cacheHitRate === 0.6 &&
         normResp.outputTokens === 200 &&
         normResp.totalTokens === 1200,
       'OpenAI Responses input_tokens_details.cached_tokens is never double-counted into input or total tokens'
     );
+    const noCacheFields = tokenStats.normalizeUsage({ inputTokens: 1000, outputTokens: 200 });
+    check(noCacheFields.cacheHitRate === null && noCacheFields.cacheableInputTokens === null,
+      'missing cache fields remain unknown instead of being reported as a false 0% hit rate');
+    const speedA = tokenStats.sanitizeTurn({ turnId: 'speed-weight-1', source: 'relay', inputTokens: 100, outputTokens: 100, tokPerSec: 100, activeMs: 1000, calibrated: true });
+    const speedB = tokenStats.sanitizeTurn({ turnId: 'speed-weight-2', source: 'relay', inputTokens: 100, outputTokens: 900, tokPerSec: 100, activeMs: 9000, calibrated: true });
+    const weightedRate = (speedA.speedOutputTokens + speedB.speedOutputTokens) / ((speedA.speedGenerationMs + speedB.speedGenerationMs) / 1000);
+    check(weightedRate === 100 && speedA.speedEligible && speedB.speedEligible,
+      'aggregate output speed is weighted by total output and generation time instead of averaging request rates');
 
     // CSV (BOM + headers) & JSON export/import roundtrip
     const csv = tokenStats.exportCsv({ range: 'all', source: 'all' });
@@ -312,7 +323,7 @@ try {
     insStep.run(2, 15, metaStep2);
     insStep.run(3, 7, metaStep1); // non-PLANNER_RESPONSE step_type=7 must be ignored
 
-    // gen_metadata for step 1: TTFT 2.4s, streaming duration 1.5s -> 180 / 1.5s = 120.0 tok/s
+    // gen_metadata for step 1: TTFT 2.4s, streaming duration 1.5s -> output incl. hidden thinking 300 / 1.5s = 200.0 tok/s
     const genInner1 = Buffer.concat([
       pbVarint(3, 1535),
       pbBytes(11, Buffer.concat([pbVarint(1, 2), pbVarint(2, 400000000)])), // 2400 ms TTFT
@@ -363,7 +374,8 @@ try {
         t1.thinkingTokens === 120 &&
         t1.totalTokens === 16800 &&
         t1.ttftMs === 2400 &&
-        t1.tokPerSec === 120 &&
+        t1.tokPerSec === 200 &&
+        t1.freshInputTokens === 2000 &&
         t1.calibrated === true,
       'antigravity-telemetry decodes Protobuf UsageProto without double-counting and resolves Neon XHigh + TTFT + speed'
     );

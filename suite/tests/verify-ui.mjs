@@ -515,9 +515,9 @@ try{
     petPrefsStore={};
     assert(!!w.__agyGeminiPet&&!!d.getElementById('agy-gemini-pet-root'),'re-enabling geminiPet restores companion cleanly');
 
-    // (b) Token Usage Analytics Hub (tokenStats): Alt+T dashboard, 4 KPIs, SVG chart, model rank, live event update, 0-residual cleanup
+    // (b) Token Usage Analytics Hub (tokenStats): Alt+T dashboard, cache-aware KPIs, SVG chart, model rank, live event update, 0-residual cleanup
     d.dispatchEvent(new w.KeyboardEvent('keydown',{key:'t',altKey:true,bubbles:true}));await pause(60);
-    assert(!!d.getElementById('agy-token-stats-modal')&&d.querySelectorAll('#agy-token-stats-modal .agy-tstats-kpi').length===4&&!!d.querySelector('#agy-token-stats-modal svg')&&d.getElementById('agy-token-stats-modal').textContent.includes('Gemini 4 Pro'),'Alt+T opens Token Usage Analytics dashboard with 4 KPI cards, SVG trend chart, and model rankings');
+    assert(!!d.getElementById('agy-token-stats-modal')&&d.querySelectorAll('#agy-token-stats-modal .agy-tstats-kpi').length===5&&!!d.querySelector('#agy-token-stats-modal [data-kpi="cache"]')&&!!d.querySelector('#agy-token-stats-modal svg')&&d.getElementById('agy-token-stats-modal').textContent.includes('Gemini 4 Pro'),'Alt+T opens Token Usage Analytics dashboard with cache-aware KPI cards, SVG trend chart, and model rankings');
     const prevTurns=tokenStatEvents.length;
     w.dispatchEvent(new w.CustomEvent('agy-token-turn-recorded',{detail:{turnId:'live-e2e-1',source:'official',calibrated:false,modelName:'Gemini 4 Pro',conversationId:'conv-speed-a',outputTokens:500,inputTokens:1500,tokPerSec:91.0,peakTokPerSec:102.0,ttftMs:180,activeMs:5500,wallMs:5800}}));
     await pause(80);

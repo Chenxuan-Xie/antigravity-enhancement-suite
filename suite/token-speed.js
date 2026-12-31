@@ -628,6 +628,8 @@
           outputTokens: recordTurn.tokens,
           inputTokens: Number.isFinite(usage.inputTokens) ? Number(usage.inputTokens) : 0,
           cacheReadTokens: Number.isFinite(usage.cacheReadTokens) ? Number(usage.cacheReadTokens) : 0,
+          cacheWriteTokens: Number.isFinite(usage.cacheWriteTokens) ? Number(usage.cacheWriteTokens) : 0,
+          cacheDataAvailable: Object.prototype.hasOwnProperty.call(usage, 'cacheReadTokens') || Object.prototype.hasOwnProperty.call(usage, 'cacheWriteTokens'),
           thinkingTokens: Number.isFinite(usage.thinkingTokens) ? Number(usage.thinkingTokens) : 0,
           tokPerSec: recordTurn.tokPerSec,
           peakTokPerSec: recordTurn.peakTokPerSec,

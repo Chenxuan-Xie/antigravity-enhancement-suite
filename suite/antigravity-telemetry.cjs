@@ -30,9 +30,12 @@ const MEM_CACHE_TTL_MS = 3000;
 const MAX_POSITIVE_INT64 = 0x7fffffffffffffffn;
 const MAX_TOKEN_VALUE = 1e11;
 const MAX_REASONABLE_DURATION_MS = 3600000;
-const MAX_REASONABLE_SPEED = 500;
-const MIN_SPEED_STREAM_MS = 1000;
-const MIN_SPEED_RESPONSE_TOKENS = 20;
+// Match the usage dashboard's conservative eligibility rules while allowing
+// genuinely fast local models. Short or buffered bursts are still rejected by
+// the duration and rate checks below.
+const MAX_REASONABLE_SPEED = 10000;
+const MIN_SPEED_STREAM_MS = 100;
+const MIN_SPEED_RESPONSE_TOKENS = 100;
 
 let _sqliteLoaded = false;
 let _DatabaseSync = null;
@@ -1111,7 +1114,7 @@ function scanConversation(convId, dbPath, transcriptPath, brainDir, fallbackMtim
         });
 
         if (usage && usage.totalTokens > 0) {
-          const tokPerSec = computeSpeed(usage.responseOutputTokens, gm?.streamingDurationMs);
+          const tokPerSec = computeSpeed(usage.outputTokens, gm?.streamingDurationMs);
           turns.push({
             turnId: `agy:${convId}:${idx}`,
             ts,
@@ -1137,7 +1140,7 @@ function scanConversation(convId, dbPath, transcriptPath, brainDir, fallbackMtim
             wallMs: null,
           });
         } else if (trEntry && trEntry.totalTokens > 0) {
-          const tokPerSec = computeSpeed(trEntry.responseOutputTokens, gm?.streamingDurationMs);
+          const tokPerSec = computeSpeed(trEntry.outputTokens, gm?.streamingDurationMs);
           turns.push({
             turnId: `agy:${convId}:${idx}`,
             ts,

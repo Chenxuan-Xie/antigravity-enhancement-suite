@@ -218,7 +218,7 @@
     }
 
     .agy-tstats-kpi-grid {
-      display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 9px;
+      display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 9px;
     }
     .agy-tstats-kpi {
       position: relative; padding: 10px 12px; border-radius: 13px;
@@ -397,6 +397,9 @@
       box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28); font: 500 12px system-ui, sans-serif;
     }
 
+    @media (max-width: 980px) {
+      .agy-tstats-kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    }
     @media (max-width: 760px) {
       .agy-tstats-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .agy-tstats-lower-grid { grid-template-columns: 1fr; }
@@ -424,6 +427,13 @@
 
   function formatExact(n) {
     return (Number(n) || 0).toLocaleString(isCn() ? 'zh-CN' : 'en-US');
+  }
+
+  function formatCacheHitRate(rate) {
+    if (!Number.isFinite(Number(rate))) return '--';
+    const percent = Math.max(0, Math.min(100, Number(rate) * 100));
+    if (percent >= 100) return '100%';
+    return `${(Math.floor(percent * 10) / 10).toFixed(1)}%`;
   }
 
   function toLocalDateKey(ts) {
@@ -508,13 +518,45 @@
   function toOptPosRate(v) {
     if (v === null || v === undefined || v === '') return null;
     const n = Number(v);
-    return Number.isFinite(n) && n > 0 && n <= 100000 ? round1(n) : null;
+    return Number.isFinite(n) && n > 0 && n <= 10000 ? round1(n) : null;
   }
 
   function toOptInt(v) {
     if (v === null || v === undefined || v === '') return null;
     const n = Number(v);
     return Number.isFinite(n) && n >= 0 ? Math.round(n) : null;
+  }
+
+  function normalizeClientSpeed(raw, outputTokens, tokPerSec, ttftMs, activeMs, wallMs) {
+    const explicitMode = String(raw.speedMode || '').trim().toLowerCase();
+    const speedMode = ['measured', 'estimated', 'reported'].includes(explicitMode)
+      ? explicitMode
+      : activeMs !== null && activeMs > 0
+        ? 'measured'
+        : wallMs !== null && wallMs > 0
+          ? 'estimated'
+          : tokPerSec !== null
+            ? 'reported'
+            : null;
+    let generationMs = toOptInt(raw.speedGenerationMs);
+    if (generationMs === null) {
+      if (activeMs !== null && activeMs > 0) generationMs = activeMs;
+      else if (wallMs !== null && wallMs > 0) generationMs = ttftMs !== null && wallMs > ttftMs ? wallMs - ttftMs : wallMs;
+      else if (tokPerSec !== null && outputTokens > 0) generationMs = Math.round((outputTokens / tokPerSec) * 1000);
+    }
+    if (generationMs !== null && generationMs < 100) generationMs = null;
+    const rate = tokPerSec !== null && generationMs !== null && generationMs > 0
+      ? outputTokens / (generationMs / 1000)
+      : null;
+    const minOutput = speedMode === 'estimated' ? 200 : 100;
+    const eligible = outputTokens >= minOutput && generationMs !== null &&
+      generationMs >= 100 && Number.isFinite(rate) && rate > 0 && rate <= 10000;
+    return {
+      speedMode,
+      speedGenerationMs: eligible ? generationMs : null,
+      speedOutputTokens: eligible ? outputTokens : 0,
+      speedEligible: eligible
+    };
   }
 
   function normalizeClientTurn(raw) {
@@ -524,15 +566,39 @@
       || (raw.usageMetadata && typeof raw.usageMetadata === 'object' ? raw.usageMetadata : null)
       || raw;
     const isGemini = u.promptTokenCount !== undefined || u.candidatesTokenCount !== undefined || u.thoughtsTokenCount !== undefined;
-    const isAnthSnake = u.input_tokens !== undefined && u.inputTokens === undefined && u.prompt_tokens === undefined && !isGemini;
+    const isResponsesStyle = u.input_tokens_details !== undefined || u.output_tokens_details !== undefined || u.prompt_tokens_details !== undefined;
+    const isAnthSnake = u.input_tokens !== undefined && u.inputTokens === undefined && u.prompt_tokens === undefined && !isGemini && !isResponsesStyle;
 
-    const cacheReadTokens = toOptInt(u.cacheReadTokens ?? u.cache_read_input_tokens ?? u.cachedContentTokenCount ?? u.prompt_tokens_details?.cached_tokens ?? u.input_tokens_details?.cached_tokens ?? raw.cacheReadTokens) || 0;
+    const cacheReadSource = u.cacheReadTokens ?? u.cache_read_tokens ?? u.cache_read_input_tokens ?? u.cachedContentTokenCount ?? u.prompt_tokens_details?.cached_tokens ?? u.input_tokens_details?.cached_tokens ?? raw.cacheReadTokens;
+    const cacheReadTokens = toOptInt(cacheReadSource) || 0;
+    const cacheWriteSource = u.cacheWriteTokens ?? u.cacheCreationTokens ?? u.cache_creation_input_tokens ?? raw.cacheWriteTokens;
+    const cacheWriteTokens = toOptInt(cacheWriteSource) || 0;
+    const cacheDataAvailable = raw.cacheDataAvailable === true ||
+      u.cacheReadTokens !== undefined || u.cache_read_tokens !== undefined || u.cache_read_input_tokens !== undefined ||
+      u.cachedContentTokenCount !== undefined || u.prompt_tokens_details?.cached_tokens !== undefined ||
+      u.input_tokens_details?.cached_tokens !== undefined || u.cacheWriteTokens !== undefined || u.cacheCreationTokens !== undefined ||
+      u.cache_creation_input_tokens !== undefined || cacheReadTokens > 0 || cacheWriteTokens > 0;
     const thinkingTokens = toOptInt(u.thinkingTokens ?? u.thoughtsTokenCount ?? u.reasoning_tokens ?? u.completion_tokens_details?.reasoning_tokens ?? u.output_tokens_details?.reasoning_tokens ?? raw.thinkingTokens) || 0;
 
+    const explicitFresh = toOptInt(u.freshInputTokens ?? u.fresh_input_tokens ?? raw.freshInputTokens);
+    const inputSemantics = String(u.inputTokenSemantics ?? u.input_token_semantics ?? raw.inputTokenSemantics ?? '').trim().toLowerCase();
     let inputTokens = toOptInt(u.inputTokens ?? u.prompt_tokens ?? u.promptTokenCount ?? u.input_tokens ?? raw.inputTokens);
+    const rawInputBeforeAnthropicCache = inputTokens;
     // 仅累加 Anthropic 专属未计入字段，避免误加 OpenAI Responses API 的 input_tokens_details.cached_tokens
     if (isAnthSnake && inputTokens !== null) {
       inputTokens += (toOptInt(u.cache_read_input_tokens) || 0) + (toOptInt(u.cache_creation_input_tokens) || 0);
+    }
+    let freshInputTokens;
+    if (explicitFresh !== null) {
+      freshInputTokens = explicitFresh;
+      inputTokens = Math.max(inputTokens || 0, explicitFresh + cacheReadTokens + cacheWriteTokens);
+    } else if (inputSemantics === 'fresh') {
+      freshInputTokens = inputTokens || 0;
+      inputTokens = freshInputTokens + cacheReadTokens + cacheWriteTokens;
+    } else if (isAnthSnake && rawInputBeforeAnthropicCache !== null) {
+      freshInputTokens = rawInputBeforeAnthropicCache;
+    } else {
+      freshInputTokens = Math.max(0, (inputTokens || 0) - cacheReadTokens - cacheWriteTokens);
     }
     inputTokens = inputTokens ?? 0;
 
@@ -548,6 +614,9 @@
 
     const explicitTotal = toOptInt(u.totalTokens ?? u.total_tokens ?? u.totalTokenCount ?? raw.totalTokens);
     const totalTokens = explicitTotal !== null ? Math.max(explicitTotal, inputTokens + outputTokens) : (inputTokens + outputTokens);
+    const cacheableInputTokens = cacheDataAvailable ? freshInputTokens + cacheReadTokens + cacheWriteTokens : null;
+    const cacheHitRate = cacheableInputTokens > 0 ? cacheReadTokens / cacheableInputTokens : null;
+    const realTotalTokens = Math.max(totalTokens, freshInputTokens + cacheReadTokens + cacheWriteTokens + outputTokens);
     if (totalTokens <= 0) return null;
 
     let calibrated;
@@ -577,15 +646,22 @@
       conversationId: String(raw.conversationId || raw.convId || '').trim().slice(0, 96),
       protocol: String(raw.protocol || '').trim().toLowerCase().slice(0, 32),
       inputTokens,
+      freshInputTokens,
       outputTokens,
       cacheReadTokens,
+      cacheWriteTokens,
+      cacheDataAvailable,
+      cacheableInputTokens,
+      cacheHitRate,
       thinkingTokens,
       totalTokens,
+      realTotalTokens,
       tokPerSec,
       peakTokPerSec: tokPerSec !== null && peakTokPerSec !== null ? Math.max(tokPerSec, peakTokPerSec) : peakTokPerSec,
       ttftMs: toOptInt(raw.ttftMs),
       activeMs: toOptInt(raw.activeMs),
-      wallMs: toOptInt(raw.wallMs ?? raw.latencyMs)
+      wallMs: toOptInt(raw.wallMs ?? raw.latencyMs),
+      ...normalizeClientSpeed(raw, outputTokens, tokPerSec, toOptInt(raw.ttftMs), toOptInt(raw.activeMs), toOptInt(raw.wallMs ?? raw.latencyMs))
     };
   }
 
@@ -620,21 +696,42 @@
   function makeBucket() {
     return {
       inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, thinkingTokens: 0, totalTokens: 0,
+      freshInputTokens: 0, cacheWriteTokens: 0, realTotalTokens: 0, cacheableInputTokens: 0, cacheKnownTurns: 0,
       turns: 0, calibratedTurns: 0, estimatedTurns: 0, calibratedTokens: 0, estimatedTokens: 0,
-      speedSum: 0, speedCount: 0, peakTokPerSec: null, ttftSum: 0, ttftCount: 0
+      speedSum: 0, speedCount: 0, speedOutputTokens: 0, speedGenerationMs: 0, speedEligibleCount: 0,
+      estimatedSpeedOutputTokens: 0, estimatedSpeedGenerationMs: 0, estimatedSpeedEligibleCount: 0,
+      peakTokPerSec: null, ttftSum: 0, ttftCount: 0
     };
   }
 
   function pushBucket(b, r) {
     b.inputTokens += r.inputTokens;
+    b.freshInputTokens += r.freshInputTokens ?? Math.max(0, r.inputTokens - (r.cacheReadTokens || 0) - (r.cacheWriteTokens || 0));
     b.outputTokens += r.outputTokens;
     b.cacheReadTokens += r.cacheReadTokens;
+    b.cacheWriteTokens += r.cacheWriteTokens || 0;
     b.thinkingTokens += r.thinkingTokens;
     b.totalTokens += r.totalTokens;
+    b.realTotalTokens += r.realTotalTokens ?? r.totalTokens;
+    if (r.cacheDataAvailable) {
+      b.cacheKnownTurns += 1;
+      b.cacheableInputTokens += r.cacheableInputTokens ?? 0;
+    }
     b.turns += 1;
     if (r.calibrated) { b.calibratedTurns += 1; b.calibratedTokens += r.totalTokens; }
     else { b.estimatedTurns += 1; b.estimatedTokens += r.totalTokens; }
     if (Number.isFinite(r.tokPerSec) && r.tokPerSec > 0) { b.speedSum += r.tokPerSec; b.speedCount += 1; }
+    if (r.speedEligible && r.speedOutputTokens > 0 && r.speedGenerationMs > 0) {
+      if (r.speedMode === 'estimated') {
+        b.estimatedSpeedOutputTokens += r.speedOutputTokens;
+        b.estimatedSpeedGenerationMs += r.speedGenerationMs;
+        b.estimatedSpeedEligibleCount += 1;
+      } else {
+        b.speedOutputTokens += r.speedOutputTokens;
+        b.speedGenerationMs += r.speedGenerationMs;
+        b.speedEligibleCount += 1;
+      }
+    }
     const pk = Number.isFinite(r.peakTokPerSec) && r.peakTokPerSec > 0 ? r.peakTokPerSec : r.tokPerSec;
     if (Number.isFinite(pk) && pk > 0 && (b.peakTokPerSec === null || pk > b.peakTokPerSec)) b.peakTokPerSec = pk;
     if (Number.isFinite(r.ttftMs) && r.ttftMs >= 0) { b.ttftSum += r.ttftMs; b.ttftCount += 1; }
@@ -643,20 +740,32 @@
   function finishBucket(b) {
     return {
       inputTokens: b.inputTokens,
+      freshInputTokens: b.freshInputTokens,
       outputTokens: b.outputTokens,
       cacheReadTokens: b.cacheReadTokens,
+      cacheWriteTokens: b.cacheWriteTokens,
       thinkingTokens: b.thinkingTokens,
       totalTokens: b.totalTokens,
+      realTotalTokens: b.realTotalTokens || b.totalTokens,
+      cacheableInputTokens: b.cacheableInputTokens,
+      cacheKnownTurns: b.cacheKnownTurns,
+      cacheHitRate: b.cacheableInputTokens > 0 ? b.cacheReadTokens / b.cacheableInputTokens : null,
       turns: b.turns,
       calibratedTurns: b.calibratedTurns,
       estimatedTurns: b.estimatedTurns,
       calibratedTokens: b.calibratedTokens,
       estimatedTokens: b.estimatedTokens,
       calibratedRatio: b.turns > 0 ? round1((b.calibratedTurns / b.turns) * 100) : 0,
-      avgTokPerSec: b.speedCount > 0 ? round1(b.speedSum / b.speedCount) : null,
+      avgTokPerSec: b.speedGenerationMs > 0 ? round1(b.speedOutputTokens / (b.speedGenerationMs / 1000)) : null,
       peakTokPerSec: b.peakTokPerSec !== null ? round1(b.peakTokPerSec) : null,
       avgTtftMs: b.ttftCount > 0 ? Math.round(b.ttftSum / b.ttftCount) : null,
-      speedSamples: b.speedCount
+      speedSamples: b.speedEligibleCount,
+      speedOutputTokens: b.speedOutputTokens,
+      speedGenerationMs: b.speedGenerationMs,
+      estimatedAvgTokPerSec: b.estimatedSpeedGenerationMs > 0
+        ? round1(b.estimatedSpeedOutputTokens / (b.estimatedSpeedGenerationMs / 1000))
+        : null,
+      estimatedSpeedSamples: b.estimatedSpeedEligibleCount
     };
   }
 
@@ -931,8 +1040,10 @@
   function buildLocalCsv() {
     const headers = [
       'turnId', 'timestamp', 'date', 'source', 'calibration', 'modelName', 'modelId', 'protocol',
-      'inputTokens', 'outputTokens', 'cacheReadTokens', 'thinkingTokens', 'totalTokens',
-      'tokPerSec', 'peakTokPerSec', 'ttftMs', 'activeMs', 'wallMs', 'conversationId'
+      'inputTokens', 'freshInputTokens', 'outputTokens', 'cacheReadTokens', 'cacheWriteTokens',
+      'cacheableInputTokens', 'cacheHitRate', 'thinkingTokens', 'totalTokens', 'realTotalTokens',
+      'tokPerSec', 'peakTokPerSec', 'ttftMs', 'activeMs', 'wallMs', 'conversationId',
+      'speedMode', 'speedGenerationMs', 'speedOutputTokens'
     ];
     const rows = filterLocalEvents(activeRange, activeSource);
 
@@ -942,9 +1053,10 @@
         escapeCsvCell(r.turnId), escapeCsvCell(new Date(r.ts).toISOString()), escapeCsvCell(r.date),
         escapeCsvCell(r.source), escapeCsvCell(r.calibrated ? 'calibrated' : 'estimated'),
         escapeCsvCell(r.modelName), escapeCsvCell(r.modelId), escapeCsvCell(r.protocol),
-        r.inputTokens, r.outputTokens, r.cacheReadTokens, r.thinkingTokens, r.totalTokens,
+        r.inputTokens, r.freshInputTokens, r.outputTokens, r.cacheReadTokens, r.cacheWriteTokens,
+        r.cacheableInputTokens ?? '', r.cacheHitRate ?? '', r.thinkingTokens, r.totalTokens, r.realTotalTokens ?? r.totalTokens,
         r.tokPerSec ?? '', r.peakTokPerSec ?? '', r.ttftMs ?? '', r.activeMs ?? '', r.wallMs ?? '',
-        escapeCsvCell(r.conversationId)
+        escapeCsvCell(r.conversationId), r.speedMode ?? '', r.speedGenerationMs ?? '', r.speedOutputTokens || 0
       ].join(','));
     }
     return '\uFEFF' + lines.join('\r\n') + '\r\n';
@@ -1141,6 +1253,9 @@
       text('对话轮次', 'Turns'),
       `${item.turns} (${text('实测', 'Ver.')} ${item.calibratedTurns} / ${text('估算', 'Est.')} ${item.estimatedTurns})`
     );
+    if (item.cacheHitRate != null) {
+      addRow(text('缓存命中率', 'Cache Hit Rate'), `${formatCacheHitRate(item.cacheHitRate)} · ${formatExact(item.cacheReadTokens)} / ${formatExact(item.cacheableInputTokens)}`);
+    }
     if (Number.isFinite(item.avgTokPerSec) && item.avgTokPerSec > 0) {
       addRow(text('平均速率', 'Avg Speed'), `${item.avgTokPerSec.toFixed(1)} tok/s`);
     }
@@ -1463,7 +1578,7 @@
     const body = document.createElement('div');
     body.className = 'agy-tstats-body';
 
-    // 3A. 4 张核心 KPI 卡片
+    // 3A. 核心 KPI 卡片
     const kpiGrid = document.createElement('div');
     kpiGrid.className = 'agy-tstats-kpi-grid';
 
@@ -1547,25 +1662,49 @@
     }
     kpiTurns.append(k3Label, k3Val, k3Sub);
 
-    // KPI 4: 平均输出速率
+    // KPI 4: 缓存命中率。没有上游缓存字段时显示 --，避免把未知伪装成 0%。
+    const kpiCache = document.createElement('div');
+    kpiCache.className = 'agy-tstats-kpi';
+    kpiCache.dataset.kpi = 'cache';
+    const kCacheLabel = document.createElement('div');
+    kCacheLabel.className = 'agy-tstats-kpi-label';
+    kCacheLabel.textContent = text('缓存命中率', 'Cache Hit Rate');
+    const kCacheVal = document.createElement('div');
+    kCacheVal.className = 'agy-tstats-kpi-val';
+    kCacheVal.textContent = formatCacheHitRate(t.cacheHitRate);
+    kCacheVal.title = t.cacheHitRate == null
+      ? text('当前样本没有可用的缓存读写字段', 'Cache read/write fields are unavailable for the current samples')
+      : `${formatExact(t.cacheReadTokens)} / ${formatExact(t.cacheableInputTokens)} ${text('可缓存输入', 'cacheable input')}`;
+    const kCacheSub = document.createElement('div');
+    kCacheSub.className = 'agy-tstats-kpi-sub';
+    kCacheSub.textContent = t.cacheHitRate == null
+      ? text('无缓存字段样本', 'No cache fields')
+      : `${text('命中', 'Read')} ${formatCompact(t.cacheReadTokens)} · ${text('新输入', 'Fresh')} ${formatCompact(t.freshInputTokens)} · ${text('写入', 'Write')} ${formatCompact(t.cacheWriteTokens)}`;
+    kpiCache.append(kCacheLabel, kCacheVal, kCacheSub);
+
+    // KPI 5: 平均输出速率
     const kpiSpeed = document.createElement('div');
     kpiSpeed.className = 'agy-tstats-kpi';
     kpiSpeed.dataset.kpi = 'speed';
     const k4Label = document.createElement('div');
     k4Label.className = 'agy-tstats-kpi-label';
-    k4Label.textContent = text('平均输出速率', 'Avg Output Speed');
+    k4Label.textContent = text('加权平均输出速率', 'Weighted Output Speed');
     const k4Val = document.createElement('div');
     k4Val.className = 'agy-tstats-kpi-val';
-    k4Val.textContent = Number.isFinite(t.avgTokPerSec) ? `${t.avgTokPerSec.toFixed(1)} tok/s` : '-- tok/s';
+    k4Val.textContent = Number.isFinite(t.avgTokPerSec)
+      ? `${t.avgTokPerSec.toFixed(1)} tok/s`
+      : Number.isFinite(t.estimatedAvgTokPerSec) ? `≈ ${t.estimatedAvgTokPerSec.toFixed(1)} tok/s` : '-- tok/s';
     const k4Sub = document.createElement('div');
     k4Sub.className = 'agy-tstats-kpi-sub';
     const spdHints = [];
     if (Number.isFinite(t.peakTokPerSec)) spdHints.push(`${text('峰值', 'Peak')} ${t.peakTokPerSec.toFixed(1)} tok/s`);
     if (Number.isFinite(t.avgTtftMs)) spdHints.push(`${text('首字', 'TTFT')} ${(t.avgTtftMs / 1000).toFixed(1)}s`);
+    if (t.speedSamples > 0) spdHints.push(`${text('样本', 'Samples')} ${t.speedSamples}`);
+    if (t.estimatedSpeedSamples > 0) spdHints.push(`≈ ${text('估算', 'Est.')} ${t.estimatedSpeedSamples}`);
     k4Sub.textContent = spdHints.length ? spdHints.join(' · ') : text('等待测速样本', 'Awaiting speed samples');
     kpiSpeed.append(k4Label, k4Val, k4Sub);
 
-    kpiGrid.append(kpiTotal, kpiSplit, kpiTurns, kpiSpeed);
+    kpiGrid.append(kpiTotal, kpiSplit, kpiTurns, kpiCache, kpiSpeed);
     body.appendChild(kpiGrid);
 
     // 3B. SVG 趋势柱状图卡片

@@ -59,7 +59,9 @@ function toOptNonNegInt(value) {
 function toOptPosRate(value) {
   if (value === null || value === undefined || value === '') return null;
   const n = Number(value);
-  if (!Number.isFinite(n) || n <= 0 || n > 100000) return null;
+  // CC Switch treats an implausibly high burst as buffered relay output and
+  // excludes it from aggregate speed. Keep the same ceiling at ingestion.
+  if (!Number.isFinite(n) || n <= 0 || n > 10000) return null;
   return Math.round(n * 10) / 10;
 }
 
@@ -139,26 +141,51 @@ function normalizeUsage(raw, options = {}) {
     nested.thoughtsTokenCount !== undefined ||
     nested.totalTokenCount !== undefined;
 
+  const isResponsesStyle = Boolean(
+    nested.input_tokens_details !== undefined ||
+      nested.output_tokens_details !== undefined ||
+      nested.prompt_tokens_details !== undefined
+  );
+
   const isAnthropicSnake =
     nested.input_tokens !== undefined &&
     nested.inputTokens === undefined &&
     nested.prompt_tokens === undefined &&
-    !isGemini;
+    !isGemini &&
+    !isResponsesStyle;
 
-  const cacheRead = toOptNonNegInt(
+  const cacheReadSource =
     nested.cacheReadTokens ??
+      nested.cache_read_tokens ??
       nested.cache_read_input_tokens ??
       nested.cachedContentTokenCount ??
       nested.prompt_tokens_details?.cached_tokens ??
       nested.input_tokens_details?.cached_tokens ??
-      src.cacheReadTokens
-  );
+      src.cacheReadTokens;
+  const cacheRead = toOptNonNegInt(cacheReadSource);
 
-  const cacheWrite = toOptNonNegInt(
+  const cacheWriteSource =
     nested.cacheWriteTokens ??
+      nested.cacheCreationTokens ??
       nested.cache_creation_input_tokens ??
-      src.cacheWriteTokens
-  );
+      src.cacheWriteTokens;
+  const cacheWrite = toOptNonNegInt(cacheWriteSource);
+
+  const hasCacheField =
+    src.cacheDataAvailable === true ||
+    (!options.fromStore && (
+      nested.cacheReadTokens !== undefined ||
+      nested.cache_read_tokens !== undefined ||
+      nested.cache_read_input_tokens !== undefined ||
+      nested.cachedContentTokenCount !== undefined ||
+      nested.prompt_tokens_details?.cached_tokens !== undefined ||
+      nested.input_tokens_details?.cached_tokens !== undefined ||
+      nested.cacheWriteTokens !== undefined ||
+      nested.cacheCreationTokens !== undefined ||
+      nested.cache_creation_input_tokens !== undefined ||
+      (cacheRead !== null && cacheRead > 0) ||
+      (cacheWrite !== null && cacheWrite > 0)
+    ));
 
   const thinking = toOptNonNegInt(
     nested.thinkingTokens ??
@@ -169,6 +196,20 @@ function normalizeUsage(raw, options = {}) {
       src.thinkingTokens
   );
 
+  const explicitFresh = toOptNonNegInt(
+    nested.freshInputTokens ??
+      nested.fresh_input_tokens ??
+      src.freshInputTokens
+  );
+
+  const inputSemantics = String(
+    nested.inputTokenSemantics ??
+      nested.input_token_semantics ??
+      src.inputTokenSemantics ??
+      options.inputTokenSemantics ??
+      ''
+  ).trim().toLowerCase();
+
   let input = toOptNonNegInt(
     nested.inputTokens ??
       nested.prompt_tokens ??
@@ -176,6 +217,7 @@ function normalizeUsage(raw, options = {}) {
       nested.input_tokens ??
       src.inputTokens
   );
+  const rawInputBeforeAnthropicCache = input;
 
   // Anthropic 原生协议的 input_tokens 不含专属 cache_read_input_tokens / cache_creation_input_tokens，
   // 仅累加这两项以与 usage.mjs 对齐，避免误加 OpenAI Responses API 的 input_tokens_details.cached_tokens。
@@ -183,6 +225,23 @@ function normalizeUsage(raw, options = {}) {
     const anthCacheRead = toOptNonNegInt(nested.cache_read_input_tokens) || 0;
     const anthCacheCreate = toOptNonNegInt(nested.cache_creation_input_tokens) || 0;
     input = Math.min(MAX_TOKEN_VALUE, input + anthCacheRead + anthCacheCreate);
+  }
+
+  const readTokens = cacheRead ?? 0;
+  const writeTokens = cacheWrite ?? 0;
+  let freshInputTokens;
+  if (explicitFresh !== null) {
+    freshInputTokens = explicitFresh;
+    input = Math.max(input ?? 0, explicitFresh + readTokens + writeTokens);
+  } else if (inputSemantics === 'fresh') {
+    freshInputTokens = input ?? 0;
+    input = Math.min(MAX_TOKEN_VALUE, freshInputTokens + readTokens + writeTokens);
+  } else if (isAnthropicSnake && rawInputBeforeAnthropicCache !== null) {
+    freshInputTokens = rawInputBeforeAnthropicCache;
+  } else {
+    // OpenAI Responses, Gemini and the Antigravity telemetry format report an
+    // input total that already includes cache read/write tokens.
+    freshInputTokens = Math.max(0, (input ?? 0) - readTokens - writeTokens);
   }
 
   let output = toOptNonNegInt(
@@ -218,6 +277,16 @@ function normalizeUsage(raw, options = {}) {
   const thinkingTokens = thinking ?? 0;
   const sumIO = Math.min(MAX_TOKEN_VALUE, inputTokens + outputTokens);
   const totalTokens = explicitTotal !== null ? Math.max(explicitTotal, sumIO) : sumIO;
+  const cacheableInputTokens = hasCacheField
+    ? Math.min(MAX_TOKEN_VALUE, freshInputTokens + cacheReadTokens + cacheWriteTokens)
+    : null;
+  const cacheHitRate = cacheableInputTokens > 0
+    ? cacheReadTokens / cacheableInputTokens
+    : null;
+  const realTotalTokens = Math.min(
+    MAX_TOKEN_VALUE,
+    Math.max(totalTokens, freshInputTokens + cacheReadTokens + cacheWriteTokens + outputTokens)
+  );
 
   const reportedByAccumulator =
     typeof nested.reportedRounds === 'number'
@@ -249,22 +318,64 @@ function normalizeUsage(raw, options = {}) {
 
   return {
     inputTokens,
+    freshInputTokens,
     outputTokens,
     cacheReadTokens,
     cacheWriteTokens,
+    cacheDataAvailable: hasCacheField,
+    cacheableInputTokens,
+    cacheHitRate,
     thinkingTokens,
     totalTokens,
+    realTotalTokens,
     calibrated
   };
 }
 
-function sanitizeTurn(raw) {
+function normalizeSpeed(raw, outputTokens, tokPerSec, ttftMs, activeMs, wallMs) {
+  const explicitMode = String(raw.speedMode || '').trim().toLowerCase();
+  const speedMode = ['measured', 'estimated', 'reported'].includes(explicitMode)
+    ? explicitMode
+    : activeMs !== null && activeMs > 0
+      ? 'measured'
+      : wallMs !== null && wallMs > 0
+        ? 'estimated'
+        : tokPerSec !== null
+          ? 'reported'
+          : null;
+  let generationMs = toOptNonNegInt(raw.speedGenerationMs);
+  if (generationMs === null) {
+    if (activeMs !== null && activeMs > 0) generationMs = activeMs;
+    else if (wallMs !== null && wallMs > 0) {
+      generationMs = ttftMs !== null && wallMs > ttftMs ? wallMs - ttftMs : wallMs;
+    } else if (tokPerSec !== null && outputTokens > 0) {
+      generationMs = Math.round((outputTokens / tokPerSec) * 1000);
+    }
+  }
+  if (generationMs !== null && generationMs < 100) generationMs = null;
+  const rate = tokPerSec !== null && generationMs !== null && generationMs > 0
+    ? outputTokens / (generationMs / 1000)
+    : null;
+  const minOutput = speedMode === 'estimated' ? 200 : 100;
+  const eligible = outputTokens >= minOutput && generationMs !== null &&
+    generationMs >= 100 && Number.isFinite(rate) && rate > 0 && rate <= 10000;
+  return {
+    speedMode,
+    speedGenerationMs: eligible ? generationMs : null,
+    speedOutputTokens: eligible ? outputTokens : 0,
+    speedEligible: eligible
+  };
+}
+
+function sanitizeTurn(raw, options = {}) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     throw new Error('Invalid token stats turn payload');
   }
   const source = normalizeSource(raw.source);
   const usage = normalizeUsage(raw, {
     source,
+    fromStore: Boolean(options.fromStore),
+    inputTokenSemantics: options.inputTokenSemantics,
     calibrated: typeof raw.calibrated === 'boolean' ? raw.calibrated : undefined
   });
 
@@ -309,6 +420,7 @@ function sanitizeTurn(raw) {
   const ttftMs = toOptNonNegInt(raw.ttftMs);
   const activeMs = toOptNonNegInt(raw.activeMs);
   const wallMs = toOptNonNegInt(raw.wallMs ?? raw.latencyMs);
+  const speed = normalizeSpeed(raw, usage.outputTokens, tokPerSec, ttftMs, activeMs, wallMs);
 
   return {
     turnId,
@@ -321,27 +433,40 @@ function sanitizeTurn(raw) {
     conversationId,
     protocol,
     inputTokens: usage.inputTokens,
+    freshInputTokens: usage.freshInputTokens,
     outputTokens: usage.outputTokens,
     cacheReadTokens: usage.cacheReadTokens,
     cacheWriteTokens: usage.cacheWriteTokens,
+    cacheDataAvailable: usage.cacheDataAvailable,
+    cacheableInputTokens: usage.cacheableInputTokens,
+    cacheHitRate: usage.cacheHitRate,
     thinkingTokens: usage.thinkingTokens,
     totalTokens: usage.totalTokens,
+    realTotalTokens: usage.realTotalTokens,
     tokPerSec,
     peakTokPerSec,
     ttftMs,
     activeMs,
-    wallMs
+    wallMs,
+    speedMode: speed.speedMode,
+    speedGenerationMs: speed.speedGenerationMs,
+    speedOutputTokens: speed.speedOutputTokens,
+    speedEligible: speed.speedEligible
   };
 }
 
 function createEmptyBucket() {
   return {
     inputTokens: 0,
+    freshInputTokens: 0,
     outputTokens: 0,
     cacheReadTokens: 0,
     cacheWriteTokens: 0,
     thinkingTokens: 0,
     totalTokens: 0,
+    realTotalTokens: 0,
+    cacheableInputTokens: 0,
+    cacheKnownTurns: 0,
     turns: 0,
     calibratedTurns: 0,
     estimatedTurns: 0,
@@ -349,6 +474,12 @@ function createEmptyBucket() {
     estimatedTokens: 0,
     speedSum: 0,
     speedCount: 0,
+    speedOutputTokens: 0,
+    speedGenerationMs: 0,
+    speedEligibleCount: 0,
+    estimatedSpeedOutputTokens: 0,
+    estimatedSpeedGenerationMs: 0,
+    estimatedSpeedEligibleCount: 0,
     peakTokPerSec: null,
     ttftSum: 0,
     ttftCount: 0
@@ -372,11 +503,17 @@ function createEmptyArchived() {
 
 function addRecordToBucket(bucket, rec) {
   bucket.inputTokens += rec.inputTokens;
+  bucket.freshInputTokens += rec.freshInputTokens ?? Math.max(0, rec.inputTokens - (rec.cacheReadTokens || 0) - (rec.cacheWriteTokens || 0));
   bucket.outputTokens += rec.outputTokens;
   bucket.cacheReadTokens += rec.cacheReadTokens || 0;
   bucket.cacheWriteTokens += rec.cacheWriteTokens || 0;
   bucket.thinkingTokens += rec.thinkingTokens || 0;
   bucket.totalTokens += rec.totalTokens;
+  bucket.realTotalTokens += rec.realTotalTokens ?? rec.totalTokens;
+  if (rec.cacheDataAvailable) {
+    bucket.cacheKnownTurns += 1;
+    bucket.cacheableInputTokens += rec.cacheableInputTokens ?? 0;
+  }
   bucket.turns += 1;
   if (rec.calibrated) {
     bucket.calibratedTurns += 1;
@@ -388,6 +525,18 @@ function addRecordToBucket(bucket, rec) {
   if (Number.isFinite(rec.tokPerSec) && rec.tokPerSec > 0) {
     bucket.speedSum += rec.tokPerSec;
     bucket.speedCount += 1;
+  }
+  if (rec.speedEligible && Number.isFinite(rec.speedOutputTokens) && rec.speedOutputTokens > 0 &&
+      Number.isFinite(rec.speedGenerationMs) && rec.speedGenerationMs > 0) {
+    if (rec.speedMode === 'estimated') {
+      bucket.estimatedSpeedOutputTokens += rec.speedOutputTokens;
+      bucket.estimatedSpeedGenerationMs += rec.speedGenerationMs;
+      bucket.estimatedSpeedEligibleCount += 1;
+    } else {
+      bucket.speedOutputTokens += rec.speedOutputTokens;
+      bucket.speedGenerationMs += rec.speedGenerationMs;
+      bucket.speedEligibleCount += 1;
+    }
   }
   const peak = Number.isFinite(rec.peakTokPerSec) && rec.peakTokPerSec > 0
     ? rec.peakTokPerSec
@@ -404,11 +553,15 @@ function addRecordToBucket(bucket, rec) {
 function mergeBuckets(target, src) {
   if (!src) return;
   target.inputTokens += toNonNegInt(src.inputTokens);
+  target.freshInputTokens += toNonNegInt(src.freshInputTokens ?? Math.max(0, toNonNegInt(src.inputTokens) - toNonNegInt(src.cacheReadTokens) - toNonNegInt(src.cacheWriteTokens)));
   target.outputTokens += toNonNegInt(src.outputTokens);
   target.cacheReadTokens += toNonNegInt(src.cacheReadTokens);
   target.cacheWriteTokens += toNonNegInt(src.cacheWriteTokens);
   target.thinkingTokens += toNonNegInt(src.thinkingTokens);
   target.totalTokens += toNonNegInt(src.totalTokens);
+  target.realTotalTokens += toNonNegInt(src.realTotalTokens ?? src.totalTokens);
+  target.cacheKnownTurns += toNonNegInt(src.cacheKnownTurns);
+  target.cacheableInputTokens += toNonNegInt(src.cacheableInputTokens);
   target.turns += toNonNegInt(src.turns);
   target.calibratedTurns += toNonNegInt(src.calibratedTurns);
   target.estimatedTurns += toNonNegInt(src.estimatedTurns);
@@ -416,6 +569,12 @@ function mergeBuckets(target, src) {
   target.estimatedTokens += toNonNegInt(src.estimatedTokens);
   target.speedSum += Number.isFinite(Number(src.speedSum)) && Number(src.speedSum) >= 0 ? Number(src.speedSum) : 0;
   target.speedCount += toNonNegInt(src.speedCount);
+  target.speedOutputTokens += toNonNegInt(src.speedOutputTokens);
+  target.speedGenerationMs += toNonNegInt(src.speedGenerationMs);
+  target.speedEligibleCount += toNonNegInt(src.speedEligibleCount);
+  target.estimatedSpeedOutputTokens += toNonNegInt(src.estimatedSpeedOutputTokens);
+  target.estimatedSpeedGenerationMs += toNonNegInt(src.estimatedSpeedGenerationMs);
+  target.estimatedSpeedEligibleCount += toNonNegInt(src.estimatedSpeedEligibleCount);
   const srcPeak = toOptPosRate(src.peakTokPerSec);
   if (srcPeak !== null && (target.peakTokPerSec === null || srcPeak > target.peakTokPerSec)) {
     target.peakTokPerSec = srcPeak;
@@ -430,21 +589,36 @@ function finalizeBucket(bucket) {
     : 0;
   return {
     inputTokens: bucket.inputTokens,
+    freshInputTokens: bucket.freshInputTokens,
     outputTokens: bucket.outputTokens,
     cacheReadTokens: bucket.cacheReadTokens,
     cacheWriteTokens: bucket.cacheWriteTokens,
     thinkingTokens: bucket.thinkingTokens,
     totalTokens: bucket.totalTokens,
+    realTotalTokens: bucket.realTotalTokens || bucket.totalTokens,
+    cacheableInputTokens: bucket.cacheableInputTokens,
+    cacheKnownTurns: bucket.cacheKnownTurns,
+    cacheHitRate: bucket.cacheableInputTokens > 0
+      ? bucket.cacheReadTokens / bucket.cacheableInputTokens
+      : null,
     turns: bucket.turns,
     calibratedTurns: bucket.calibratedTurns,
     estimatedTurns: bucket.estimatedTurns,
     calibratedTokens: bucket.calibratedTokens,
     estimatedTokens: bucket.estimatedTokens,
     calibratedRatio,
-    avgTokPerSec: bucket.speedCount > 0 ? round1(bucket.speedSum / bucket.speedCount) : null,
+    avgTokPerSec: bucket.speedGenerationMs > 0
+      ? round1(bucket.speedOutputTokens / (bucket.speedGenerationMs / 1000))
+      : null,
     peakTokPerSec: bucket.peakTokPerSec !== null ? round1(bucket.peakTokPerSec) : null,
     avgTtftMs: bucket.ttftCount > 0 ? Math.round(bucket.ttftSum / bucket.ttftCount) : null,
-    speedSamples: bucket.speedCount
+    speedSamples: bucket.speedEligibleCount,
+    speedOutputTokens: bucket.speedOutputTokens,
+    speedGenerationMs: bucket.speedGenerationMs,
+    estimatedAvgTokPerSec: bucket.estimatedSpeedGenerationMs > 0
+      ? round1(bucket.estimatedSpeedOutputTokens / (bucket.estimatedSpeedGenerationMs / 1000))
+      : null,
+    estimatedSpeedSamples: bucket.estimatedSpeedEligibleCount
   };
 }
 
@@ -602,7 +776,7 @@ function readStore() {
     if (Array.isArray(parsed?.events)) {
       for (const item of parsed.events) {
         try {
-          const clean = sanitizeTurn(item);
+          const clean = sanitizeTurn(item, { fromStore: true });
           if (seen.has(clean.turnId)) continue;
           seen.add(clean.turnId);
           events.push(clean);
@@ -1240,17 +1414,24 @@ const CSV_HEADERS = Object.freeze([
   'modelId',
   'protocol',
   'inputTokens',
+  'freshInputTokens',
   'outputTokens',
   'cacheReadTokens',
+  'cacheWriteTokens',
+  'cacheableInputTokens',
+  'cacheHitRate',
   'thinkingTokens',
   'totalTokens',
+  'realTotalTokens',
   'tokPerSec',
   'peakTokPerSec',
   'ttftMs',
   'activeMs',
   'wallMs',
   'conversationId',
-  'cacheWriteTokens'
+  'speedMode',
+  'speedGenerationMs',
+  'speedOutputTokens'
 ]);
 
 function exportCsv(options = {}) {
@@ -1272,17 +1453,24 @@ function exportCsv(options = {}) {
       escapeCsvCell(rec.modelId),
       escapeCsvCell(rec.protocol),
       rec.inputTokens,
+      rec.freshInputTokens,
       rec.outputTokens,
       rec.cacheReadTokens || 0,
+      rec.cacheWriteTokens || 0,
+      rec.cacheableInputTokens ?? '',
+      rec.cacheHitRate ?? '',
       rec.thinkingTokens || 0,
       rec.totalTokens,
+      rec.realTotalTokens ?? rec.totalTokens,
       rec.tokPerSec ?? '',
       rec.peakTokPerSec ?? '',
       rec.ttftMs ?? '',
       rec.activeMs ?? '',
       rec.wallMs ?? '',
       escapeCsvCell(rec.conversationId),
-      rec.cacheWriteTokens || 0
+      escapeCsvCell(rec.speedMode),
+      rec.speedGenerationMs ?? '',
+      rec.speedOutputTokens || 0
     ].join(','));
   }
 
